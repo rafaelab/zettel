@@ -1,6 +1,9 @@
 # Changelog
 
-## [current]
+
+
+
+## 0.1.0 - 2026-12-31
 
 ### Project
 
@@ -51,3 +54,10 @@
 
 - Added Crossref and DataCite request building and response parsing. TeX commands in provider text are reported (`provider.tex`). Crossref `article-number` is imported as `eid`.
 - Added `zettel fetch`, which retrieves the entry of a DOI over HTTPS (Cargo feature `fetch`, on by default).
+
+
+
+---
+## 0.0.0 - 2026-12-30
+
+Initial version
