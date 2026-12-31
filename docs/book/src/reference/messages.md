@@ -80,9 +80,6 @@ zettel sort s.bib --in-place --allow-loss bibtex.lossFreeText
 `--allow-loss all` accepts every loss that can be accepted. Use it with care.
 Three errors cannot be accepted, because the result would be unusable: `convert.duplicateKey`, `convert.textInNameField`, and `convert.unfaithful`.
 
-One loss escapes this safeguard.
-Comments in a YAML file (lines that begin with `#`) vanish without any message when the file is rewritten.
-
 ## The codes
 
 The word before the full stop says where the message comes from.
@@ -112,6 +109,7 @@ In the tables, "repair" means: correct the file at the place named.
 | `bibtex.tooManyErrors` | so many errors that reading stopped; nothing after this point was read | check that it really is a BibTeX file |
 | `bibtex.unclosedComment` | an `@comment` is never closed | close its brace |
 | `bibtex.commentedEntry` | an `@comment` holds what looks like an entry; zettel does not read it, although classic BibTeX would | move the entry out of the comment if you want it |
+| `yaml.lossComment` | the YAML file has comments, which are not copied | nothing, unless you want to keep them |
 | `bibtex.lossFreeText` | there is text between entries, which most commands do not copy | nothing, unless you want to keep it (see above) |
 | `bibtex.undefinedMacro` | an abbreviation is used but never defined with `@string` | define it, or put the text in braces |
 | `bibtex.redefinedMacro` | an abbreviation is defined twice; the second is renamed, so that each entry keeps its meaning | give the two different names |

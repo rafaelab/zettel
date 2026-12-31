@@ -110,7 +110,7 @@ These are gaps, and it is better to hear of them here than to discover them.
 - **`-o` onto another file.** An existing file that you name after `-o`, other than the one being read, is replaced without a question. So is a file named after `--removed`.
 - **The `.bbl` file of LaTeX.** `zettel bbl paper.aux` writes `paper.bbl` even without `-o`, replacing the one that is there. See [Use zettel with LaTeX](../tasks/latex.md).
 - **Loose text, when writing a new file.** With `-o`, the lines that belong to no entry are left out, and you get only an `info` message. The exception is `zettel convert` from BibTeX to BibTeX, which keeps them.
-- **Comments in YAML.** Lines beginning with `#` are dropped without any message, even with `--in-place`.
+- **YAML comments, when writing a new file.** With `-o`, the text after a `#` is left out, and you get only an `info` message.
 - **Appearance.** `--in-place` rewrites the whole file in zettel's own layout, with accented letters as letters.
 
 The habit that covers all of these is to keep a copy, or to keep the file under version control such as `git`.

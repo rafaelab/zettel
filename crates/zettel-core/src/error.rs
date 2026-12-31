@@ -289,9 +289,9 @@ impl Diagnostic {
 	/// Whether writing the bibliography over its source would delete part of the input.
 	///
 	/// # Output
-	/// Returns `true` for text between entries, which the bibliography does not hold (`bibtex.lossFreeText`), and for what `isSkippedInput` covers.
+	/// Returns `true` for what the bibliography does not hold, which is text between BibTeX entries (`bibtex.lossFreeText`) and YAML comments (`yaml.lossComment`), and for what `isSkippedInput` covers.
 	pub fn isDiscardingInput(&self) -> bool {
-		return self.code == "bibtex.lossFreeText" || self.isSkippedInput();
+		return matches!(self.code, "bibtex.lossFreeText" | "yaml.lossComment") || self.isSkippedInput();
 	}
 
 	/// Whether reading left out something that was meant to be read. Only permissive reading gives such a diagnostic without failing.

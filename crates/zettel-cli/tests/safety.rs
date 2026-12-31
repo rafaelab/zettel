@@ -150,6 +150,23 @@ fn inPlaceKeepsAFileThatWasNotReadWhole() {
 
 
 #[test]
+fn inPlaceKeepsYamlComments() {
+	let scratch = Scratch::new("inPlaceYamlComments");
+	let text = "# checked by me\n- key: b\n  type: misc\n  fields: {title: B} # see a\n- key: a\n  type: misc\n  fields: {title: \"# not a comment\"}\n";
+	let file = scratch.write("lib.yaml", text);
+	let refused = runZettel(scratch.getPath(), &["sort", &file, "--in-place"]);
+	expectStatus(&refused, 3);
+	assert!(refused.stderr.contains("the 2 comments are not kept"), "{}", refused.stderr);
+	assert_eq!(scratch.read("lib.yaml"), text);
+	let run = runZettel(scratch.getPath(), &["sort", &file, "-o", "other.yaml"]);
+	expectStatus(&run, 0);
+	assert!(run.stderr.contains("info[yaml.lossComment]"), "{}", run.stderr);
+	expectStatus(&runZettel(scratch.getPath(), &["sort", &file, "--in-place", "--allow-loss", "yaml.lossComment"]), 0);
+	assert!(scratch.read("lib.yaml").contains("# not a comment"));
+}
+
+
+#[test]
 fn inPlaceKeepsTextBetweenEntries() {
 	let scratch = Scratch::new("inPlaceFreeText");
 	let text = "% checked by me\n@misc{b, title={B}}\n@misc{a, title={A}}\n";

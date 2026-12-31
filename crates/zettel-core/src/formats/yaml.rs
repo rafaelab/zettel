@@ -56,8 +56,11 @@ pub(crate) fn parse(input: &[u8], options: &ParseOptions) -> Result<Parsed<Bibli
 	// A byte order mark is accepted and dropped, as in JSON.
 	let input = input.strip_prefix(b"\xef\xbb\xbf").unwrap_or(input);
 	let text = std::str::from_utf8(input).map_err(|error| Diagnostic::new("encoding.notUtf8", Severity::Error, "the input is not valid UTF-8").attachLocation(Location::buildFromOffset(input, error.valid_up_to())))?;
-	let node = Tree { text, events: Parser::new_from_str(text) }.readDocument()?;
-	return parseNode(&node, options);
+	let mut tree = Tree::new(text);
+	let node = tree.readDocument()?;
+	let mut parsed = parseNode(&node, options)?;
+	parsed.diagnostics.extend(tree.reportComments());
+	return Ok(parsed);
 }
 
 
@@ -76,7 +79,7 @@ pub(crate) fn parse(input: &[u8], options: &ParseOptions) -> Result<Parsed<Bibli
 pub(crate) fn detectProfile(input: &[u8]) -> Option<Profile> {
 	let input = input.strip_prefix(b"\xef\xbb\xbf").unwrap_or(input);
 	let text = std::str::from_utf8(input).ok()?;
-	let mut tree = Tree { text, events: Parser::new_from_str(text) };
+	let mut tree = Tree::new(text);
 	return tree.readDocument().ok().map(|node| getLayout(&node));
 }
 
@@ -116,12 +119,33 @@ pub(crate) fn render(bibliography: &Bibliography, options: &RenderOptions) -> Re
 ///
 /// `text` is the source, which locates errors.
 /// `events` is the event stream of the parser.
+/// `comments` counts the comments passed over, and `firstComment` is the byte offset of the first.
 struct Tree<'a> {
 	text: &'a str,
 	events: Parser<'a, StrInput<'a>>,
+	comments: usize,
+	firstComment: Option<usize>,
 }
 
 impl<'a> Tree<'a> {
+	/// Returns a reader at the start of `text`.
+	fn new(text: &'a str) -> Self {
+		return Self { text, events: Parser::new_from_str(text), comments: 0, firstComment: None };
+	}
+
+	/// Reports the comments that reading passed over, since the bibliography does not hold them.
+	///
+	/// # Output
+	/// Returns one `yaml.lossComment` diagnostic, located at the first comment, or `None` when there was none.
+	fn reportComments(&self) -> Option<Diagnostic> {
+		let at = self.firstComment?;
+		let message = match self.comments {
+			1 => "the comment is not kept".to_owned(),
+			n => format!("the {n} comments are not kept"),
+		};
+		return Some(Diagnostic::new("yaml.lossComment", Severity::Info, message).attachLocation(Location::buildFromOffset(self.text.as_bytes(), at)));
+	}
+
 	/// Reads the single YAML document of the input.
 	///
 	/// # Output
@@ -288,7 +312,7 @@ impl<'a> Tree<'a> {
 		return Ok(());
 	}
 
-	/// Returns the next event that is not a comment.
+	/// Returns the next event that is not a comment, counting the comments passed over.
 	///
 	/// # Output
 	/// Returns the event and its span.
@@ -298,7 +322,10 @@ impl<'a> Tree<'a> {
 	fn getNextEvent(&mut self) -> Result<(Event<'a>, Span), Failure> {
 		loop {
 			match self.events.next() {
-				Some(Ok((Event::Comment { .. }, _))) => {}
+				Some(Ok((Event::Comment { .. }, span))) => {
+					self.comments += 1;
+					self.firstComment.get_or_insert(getOffset(&span));
+				}
 				Some(Ok(item)) => return Ok(item),
 				Some(Err(error)) => {
 					let offset = error.marker().byte_offset().unwrap_or(0);

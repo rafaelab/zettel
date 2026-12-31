@@ -60,7 +60,7 @@ If something goes wrong, the old file is still there.
 
 `--in-place` is careful in one more way: if the change would delete something that zettel does not keep, such as notes written between two BibTeX entries, nothing is written, and the message names what you would lose.
 See [accepting a loss](messages.md#accepting-a-loss).
-One thing escapes this check: comments in a YAML file (the lines that begin with `#`) are deleted without a message whenever the file is rewritten.
+Comments in a YAML file (the text after a `#`) are among these.
 
 ### Which format is used
 

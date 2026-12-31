@@ -104,7 +104,7 @@ A `.bib` file can hold a few other things:
 | loose text between entries, such as a line beginning with `%` | kept by `convert` from BibTeX to BibTeX; otherwise left out, with a message |
 | the alignment of your lines | not kept: zettel writes its own layout |
 
-Comments in YAML files, the lines beginning with `#`, are *not* kept, and zettel says nothing about it.
+Comments in YAML files, the text after a `#`, are *not* kept. zettel mentions this, and `--in-place` refuses to delete them unless you say so with `--allow-loss yaml.lossComment`.
 
 ## Accented letters
 
