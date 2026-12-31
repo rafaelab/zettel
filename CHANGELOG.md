@@ -5,6 +5,7 @@
 ### Project
 
 - The package is called `zettel`, in lower case, also in the `User-Agent` of DOI requests.
+- Added GitHub workflows: CI on Ubuntu and macOS, a documentation build, and a release for each new version in `Cargo.toml`.
 
 ### Documentation
 

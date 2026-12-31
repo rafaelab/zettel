@@ -1,0 +1,133 @@
+name: Release
+
+# Publishes the GitHub release `v<version>` when `main` carries a version of the
+# workspace (Cargo.toml) that has neither a release nor a tag yet.
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+# One run at a time; a running release is never cancelled.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check the version
+    runs-on: ubuntu-latest
+    permissions:
+      # Nothing is written here, but only a writing token lists draft releases.
+      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.state.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Read the workspace version
+        id: version
+        shell: bash
+        run: |
+          version=$(awk '
+            /^\[/ { inside = ($0 ~ /^\[workspace\.package\][[:space:]]*$/) }
+            inside && /^version[[:space:]]*=/ {
+              split($0, part, "\"")
+              print part[2]
+              exit
+            }
+          ' Cargo.toml)
+          # The value becomes a tag name and a regular input of later steps.
+          if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::no valid version under [workspace.package] in Cargo.toml"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Look for the tag and the release
+        id: state
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          tag="v$VERSION"
+          # A failed query must stop the job, not count as "absent".
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
+          if grep -Fxq "refs/tags/$tag" <<< "$refs" || grep -Fxq "$tag" <<< "$releases"; then
+            echo "$tag exists already: nothing to do."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  test:
+    name: Test
+    needs: check
+    if: needs.check.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Run the tests
+        run: cargo test --workspace --locked
+
+  release:
+    name: Create the release
+    needs: [check, test]
+    runs-on: ubuntu-latest
+    # Separate from the tests, so that no build script sees a writing token.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Create the tag and the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          # The body of `## [<name>]`, up to the next `## ` heading, without
+          # blank lines at either end. `### ` subsections are part of it.
+          section() {
+            awk -v heading="## [$1]" '
+              /^## / { inside = (index($0, heading) == 1); next }
+              !inside { next }
+              /^[[:space:]]*$/ { if (started) blank = blank "\n"; next }
+              { printf "%s%s\n", blank, $0; blank = ""; started = 1 }
+            ' CHANGELOG.md
+          }
+
+          notes="$RUNNER_TEMP/notes.md"
+          section "$VERSION" > "$notes"
+          if [[ ! -s $notes ]]; then
+            section current > "$notes"
+          fi
+
+          if [[ -s $notes ]]; then
+            options=(--notes-file "$notes")
+          else
+            options=(--generate-notes)
+          fi
+          if [[ ${VERSION%%+*} == *-* ]]; then
+            options+=(--prerelease)
+          fi
+
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "v$VERSION" "${options[@]}"
