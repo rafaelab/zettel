@@ -254,7 +254,12 @@ pub(crate) fn parsedName(name: String, field: &str, report: &mut Report) -> Opti
 	let Some(([person], false)) = list.as_ref().map(|l| (l.getNames(), l.isTruncated())) else {
 		return buildLiteral(name, field, report);
 	};
-	report.add(Severity::Warning, "provider.parsedName", field, format!("{name:?} was split into parts by the rules of BibTeX"));
+	// A collaboration is kept whole, so nothing was split.
+	if matches!(person, Person::Literal(_)) {
+		report.add(Severity::Info, "provider.literalName", field, format!("{name:?} is kept as a literal name"));
+	} else {
+		report.add(Severity::Warning, "provider.parsedName", field, format!("{name:?} was split into parts by the rules of BibTeX"));
+	}
 	return Some(person.clone());
 }
 
