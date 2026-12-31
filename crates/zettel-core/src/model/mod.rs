@@ -9,6 +9,7 @@ mod identifier;
 mod person;
 mod value;
 
+pub(crate) use bibliography::Expansion;
 pub use bibliography::{Bibliography, LookupError, StringDefinition};
 pub use date::PartialDate;
 pub use entry::{CitationKey, Entry, EntryType, Fields, KnownType, NameFields};

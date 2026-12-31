@@ -9,7 +9,10 @@ license.workspace = true
 [dependencies]
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json.workspace = true
+serde-saphyr = "3.2.0"
 thiserror.workspace = true
 
 [dev-dependencies]
+biblatex = "0.12"
 jsonschema = { version = "0.68.0", default-features = false }
+serde_bibtex = "0.7"

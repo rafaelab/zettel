@@ -90,6 +90,15 @@ pub struct Location {
 }
 
 impl Location {
+    /// For a reader that keeps its own line index.
+    pub(crate) fn new(offset: usize, line: usize, column: usize) -> Self {
+        Self {
+            offset,
+            line,
+            column,
+        }
+    }
+
     /// Locates the byte `offset` of `input`. Lines and columns start at 1, and columns
     /// count Unicode scalar values. An offset past the end is clamped to the end.
     ///

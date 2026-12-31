@@ -20,3 +20,4 @@ Rust port of the core of Zettel.jl (`../Zettel.jl`). Nothing is implemented yet.
 - British spelling.
 - Cargo is in `~/.cargo/bin`, which may not be on `PATH`: start commands with `export PATH="$HOME/.cargo/bin:$PATH"`.
 - Before reporting, run `cargo test` and `cargo clippy`; say what you could not run.
+- Do not use worktree isolation (the repository is in Dropbox).

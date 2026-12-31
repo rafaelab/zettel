@@ -4,6 +4,7 @@
 //! and repeated members. Another format reads by building a `Node` and calling
 //! [`from_node`], and writes by emitting the result of [`to_node`].
 
+use std::cell::Cell;
 use std::collections::{BTreeSet, HashSet};
 use std::fmt;
 
@@ -12,7 +13,7 @@ use serde::ser::{Serialize, SerializeMap, Serializer};
 use serde_json::{Map, Number, Value, ser::PrettyFormatter};
 
 use super::legacy;
-use crate::model::{is_bibtex_name, is_reserved_type, repair_bibtex_name};
+use crate::model::{Expansion, is_bibtex_name, is_reserved_type, repair_bibtex_name};
 use crate::{
     Bibliography, CitationKey, Diagnostic, Entry, EntryType, Expression, Extensions, Failure,
     FieldValue, Location, LossPolicy, MacroMode, ModelError, NameFields, NameList, ParseOptions,
@@ -32,10 +33,6 @@ pub(super) enum Node {
     String(String),
     /// A scalar whose type is not fixed by its spelling, as a plain YAML scalar. String
     /// positions take `text`, the literal source; other positions take `resolved`.
-    #[allow(
-        dead_code,
-        reason = "JSON has no such scalar: the YAML reader builds it"
-    )]
     Plain {
         text: String,
         resolved: Value,
@@ -287,6 +284,7 @@ pub(super) fn to_node(
         bibliography,
         policy: &options.allow_loss,
         expand: options.macros == MacroMode::Expand,
+        expansion: Cell::default(),
         diagnostics: Vec::new(),
         blocked: false,
     };
@@ -948,6 +946,8 @@ pub(super) struct Writer<'a> {
     pub(super) bibliography: &'a Bibliography,
     policy: &'a LossPolicy,
     pub(super) expand: bool,
+    /// What macro expansion has used, over the whole document.
+    expansion: Cell<Expansion>,
     diagnostics: Vec<Diagnostic>,
     blocked: bool,
 }
@@ -981,9 +981,10 @@ impl Writer<'_> {
     }
 
     pub(super) fn resolve(&self, value: &FieldValue) -> Result<String, Failure> {
-        self.bibliography
-            .resolve(value)
-            .map_err(|e| Diagnostic::from(e).into())
+        let mut total = self.expansion.get();
+        let line = self.bibliography.resolve_within(value, &mut total);
+        self.expansion.set(total);
+        line.map_err(|e| Diagnostic::from(e).into())
     }
 
     /// A text value of version 1: a string or a concatenation.

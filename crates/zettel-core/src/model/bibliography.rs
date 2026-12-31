@@ -11,6 +11,16 @@ use crate::{Diagnostic, ModelError, Severity};
 /// Bounds on macro expansion, so that nested definitions cannot exhaust memory or time.
 const MAX_EXPANSION_BYTES: usize = 1 << 24;
 const MAX_EXPANSION_STEPS: usize = 1 << 20;
+/// Bounds on all the expansions of one conversion together.
+const MAX_TOTAL_BYTES: usize = 1 << 26;
+const MAX_TOTAL_STEPS: usize = 1 << 24;
+
+/// What the expansions of one conversion have used so far.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Expansion {
+    bytes: usize,
+    steps: usize,
+}
 
 /// The month macros predefined by the standard styles, with their expansions there.
 const MONTHS: [(&str, &str); 12] = [
@@ -167,6 +177,16 @@ impl Bibliography {
     /// it, so that expansion always terminates.
     /// The month macros are predefined.
     pub fn resolve(&self, value: &FieldValue) -> Result<String, ModelError> {
+        self.resolve_within(value, &mut Expansion::default())
+    }
+
+    /// [`Bibliography::resolve`], counted against the bounds that `total` shares between
+    /// the values of one conversion.
+    pub(crate) fn resolve_within(
+        &self,
+        value: &FieldValue,
+        total: &mut Expansion,
+    ) -> Result<String, ModelError> {
         let mut out = String::new();
         // Work list of (value, number of definitions visible to it), last item first.
         let mut work = Vec::new();
@@ -202,11 +222,15 @@ impl Bibliography {
             };
             if steps + work.len() > MAX_EXPANSION_STEPS
                 || out.len() + text.len() > MAX_EXPANSION_BYTES
+                || total.steps + steps + work.len() > MAX_TOTAL_STEPS
+                || total.bytes + out.len() + text.len() > MAX_TOTAL_BYTES
             {
                 return Err(ModelError::ExpansionLimit);
             }
             out.push_str(text);
         }
+        total.bytes += out.len();
+        total.steps += steps;
         Ok(out)
     }
 
