@@ -1,0 +1,41 @@
+name: Documentation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    name: Build documentation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install the stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache the Cargo registry and build artefacts
+        uses: Swatinem/rust-cache@v2
+
+      # Warnings are not denied: some public items link to private ones.
+      - name: Build the documentation
+        run: cargo doc --workspace --no-deps --locked
+
+      - name: Upload the HTML
+        uses: actions/upload-artifact@v7
+        with:
+          name: documentation
+          path: target/doc
+          if-no-files-found: error
