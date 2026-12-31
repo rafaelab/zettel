@@ -73,7 +73,7 @@ pub fn getParentDir(path: &Path) -> PathBuf {
 //
 /// The format named by the extension of `path`, ignoring case.
 ///
-/// `bib` and `bibtex` name BibTeX, `json` and `jsonl` name JSON, and `yaml` and `yml` name YAML.
+/// `bib` and `bibtex` name BibTeX, `json` names JSON, `jsonl` names JSON Lines, and `yaml` and `yml` name YAML.
 ///
 /// # Inputs
 /// - `path`: the path whose extension is examined.
@@ -84,7 +84,8 @@ pub fn formatOfPath(path: &Path) -> Option<FormatName> {
 	let extension = path.extension()?.to_str()?.to_ascii_lowercase();
 	return match extension.as_str() {
 		"bib" | "bibtex" => Some(FormatName::Bibtex),
-		"json" | "jsonl" => Some(FormatName::Json),
+		"json" => Some(FormatName::Json),
+		"jsonl" => Some(FormatName::Jsonl),
 		"yaml" | "yml" => Some(FormatName::Yaml),
 		_ => None,
 	};

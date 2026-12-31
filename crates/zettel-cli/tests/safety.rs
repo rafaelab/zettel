@@ -120,7 +120,55 @@ fn aJsonlFileHoldingOneDocumentIsJson() {
 	dir.write("two.jsonl", "{}\n{}\n");
 	let run = runZettel(dir.getPath(), &["convert", "two.jsonl", "--to", "bib"]);
 	expectStatus(&run, 1);
+	assert!(run.stderr.contains("two.jsonl:2:1: error[schema.missingMember]"), "{}", run.stderr);
+	dir.write("cut.jsonl", "{\"key\":\"a\",\"type\":\"misc\",\"fields\":{}}\n{\"key\":\n");
+	let run = runZettel(dir.getPath(), &["convert", "cut.jsonl", "--to", "bib"]);
+	expectStatus(&run, 1);
+	assert!(run.stderr.contains("cut.jsonl:2:"), "{}", run.stderr);
 	assert!(run.stderr.contains("json.syntax"), "{}", run.stderr);
+}
+
+
+#[test]
+fn jsonlHoldsOneEntryPerLine() {
+	let dir = Scratch::new("jsonl-lines");
+	dir.write("in.bib", "@article{b, author = {Ada {van} Roe and others}, title = {B}}\n@misc{a, title = {A}}\n");
+	expectStatus(&runZettel(dir.getPath(), &["convert", "in.bib", "-o", "out.jsonl"]), 0);
+	let written = dir.read("out.jsonl");
+	let lines: Vec<&str> = written.lines().collect();
+	assert_eq!(lines.len(), 2, "{written}");
+	assert!(lines.iter().all(|line| line.starts_with("{\"key\":") && line.ends_with('}')), "{written}");
+	let run = runZettel(dir.getPath(), &["convert", "out.jsonl", "--to", "bib"]);
+	expectStatus(&run, 0);
+	assert!(run.stdout.contains("and others"), "{}", run.stdout);
+	expectStatus(&runZettel(dir.getPath(), &["sort", "out.jsonl", "--in-place"]), 0);
+	let sorted = dir.read("out.jsonl");
+	assert_eq!(sorted.lines().collect::<Vec<_>>(), [lines[1], lines[0]]);
+}
+
+
+#[test]
+fn jsonlKeepsTheZettelJlShapeInPlace() {
+	let dir = Scratch::new("jsonl-legacy");
+	dir.write("l.jsonl", "{\"key\":\"b\",\"type\":\"misc\",\"fields\":{\"author\":[\"Roe, Ada\"]}}\n\n{\"key\":\"a\",\"type\":\"misc\",\"fields\":{}}\n");
+	expectStatus(&runZettel(dir.getPath(), &["sort", "l.jsonl", "--in-place"]), 0);
+	let written = dir.read("l.jsonl");
+	assert_eq!(written.lines().count(), 2, "{written}");
+	assert!(written.contains("[\"Roe, Ada\"]"), "{written}");
+}
+
+
+#[test]
+fn jsonlRefusesWhatALineCannotHold() {
+	let dir = Scratch::new("jsonl-loss");
+	dir.write("in.bib", "@string{j = {Journal}}\n@preamble{{x}}\n@misc{a, journal = j}\n");
+	let run = runZettel(dir.getPath(), &["convert", "in.bib", "-o", "out.jsonl"]);
+	expectStatus(&run, 3);
+	assert!(run.stderr.contains("convert.lossPreambles"), "{}", run.stderr);
+	assert!(! dir.hasFile("out.jsonl"));
+	let args = ["convert", "in.bib", "-o", "out.jsonl", "--allow-loss", "convert.lossMacros,convert.lossPreambles"];
+	expectStatus(&runZettel(dir.getPath(), &args), 0);
+	assert!(dir.read("out.jsonl").contains("Journal"));
 }
 
 

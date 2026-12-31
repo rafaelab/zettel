@@ -7,7 +7,7 @@ use std::collections::HashSet;
 
 use super::json::{Node, Reader, Writer, getEntryHead};
 use crate::names::{NameListBuilder, NameOptions, formatName, isCollaborationField, parseNameList, spellName, splitNames};
-use crate::{Bibliography, Diagnostic, Failure, FieldValue, NameList, Person, Severity};
+use crate::{Bibliography, Failure, FieldValue, NameList, Person, Severity};
 
 
 // --------------------------------------------------------------------------------------------- //
@@ -160,21 +160,8 @@ pub(super) fn readNameLine(reader: &mut Reader<'_>, field: &str, line: &str) -> 
 /// # Errors
 /// Returns [`Failure`] if a value cannot be resolved.
 pub(super) fn write(writer: &mut Writer<'_>) -> Result<Node, Failure> {
+	writer.loseDocumentParts("Zettel.jl files");
 	let bibliography = writer.bibliography;
-	let hasMacros = ! bibliography.getStrings().is_empty() || bibliography.getEntries().iter().flat_map(|e| e.getFields().iter()).any(|(_, v)| matches!(v, FieldValue::Expression(_)));
-	if hasMacros {
-		let message = "macros are expanded and `strings` is omitted".to_owned();
-		if writer.expand {
-			writer.note(Diagnostic::new("convert.lossMacros", Severity::Info, message));
-		} else {
-			writer.lose("convert.lossMacros", message, None);
-		}
-	}
-	for (present, code, what) in [(! bibliography.getPreambles().is_empty(), "convert.lossPreambles", "`@preamble`"), (! bibliography.getComments().is_empty(), "convert.lossComments", "`@comment`"), (! bibliography.getExtensions().is_empty(), "convert.lossExtensions", "`extensions`")] {
-		if present {
-			writer.lose(code, format!("Zettel.jl files cannot hold {what}"), None);
-		}
-	}
 
 	let mut keys = HashSet::new();
 	for entry in bibliography.getEntries() {
@@ -244,6 +231,7 @@ mod tests {
 
 	use super::super::json::{parse, render};
 	use super::*;
+	use crate::Diagnostic;
 	use crate::names::parseName;
 	use crate::{LossPolicy, MacroMode, ParseOptions, Parsed, Profile, RenderOptions};
 

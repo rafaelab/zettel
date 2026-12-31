@@ -148,7 +148,7 @@ BibTeX writes names as `Family, Given`, and separates people with `and`.
 
 | Code | Meaning | What to do |
 |---|---|---|
-| `json.syntax` | the file is not correct JSON | repair, at the line named; a `.jsonl` file with one entry per line is not accepted |
+| `json.syntax` | the file is not correct JSON | repair, at the line named; a file with one entry per line must be named `.jsonl`, or be read with `--from jsonl` |
 | `yaml.syntax` | the file is not correct YAML | repair |
 | `json.integerOutOfRange`, `yaml.integerOutOfRange` | a number is too large to be kept exactly | put it in quotes |
 | `yaml.multipleDocuments` | the file holds several documents, separated by `---` | keep one per file |
@@ -255,6 +255,7 @@ The codes beginning with `convert.loss` are errors, and become warnings when you
 | `convert.inPlaceLoss` | `--in-place` would delete something | see [accepting a loss](#accepting-a-loss) |
 | `convert.lossMacros` | the abbreviations would be lost | add `--macros expand`, or accept |
 | `convert.lossPreambles`, `convert.lossComments` | `@preamble` or comments cannot be written | accept, or choose another format |
+| `convert.nameFields` | a `.jsonl` file cannot say which unusual fields hold names (only `info`) | read it back with `--name-field` |
 | `convert.lossExtensions` | the extra data in `extensions` cannot be written | write JSON or YAML, or accept |
 | `convert.lossName` | a name would be read back differently | write the name more clearly |
 | `convert.lossText` | a value would be read back differently, for instance because of a single `$` | repair the value, or accept |

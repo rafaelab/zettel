@@ -458,7 +458,7 @@ Legacy shapes are accepted by the reader permanently and are not part of the ver
 
 For output, `--profile zetteljl2` writes the legacy shape: bare array, name strings (literals braced only if needed to prevent splitting, a change from today's output), no `strings` or `extensions`. Macros are expanded. Anything that cannot be expressed is blocked unless loss is allowed. Note that this profile cannot distinguish a braced institution reliably for Zettel.jl 2.x, and that Zettel.jl 2.x drops empty fields and re-normalises months and journals on reading.
 
-The `.jsonl` extension that Zettel.jl accepts is parsed as ordinary JSON, not JSON Lines. zettel should accept it in the same way only when the content is one JSON document, and report otherwise. CSL-JSON is a different format and is out of scope.
+Zettel.jl parses the `.jsonl` extension as ordinary JSON. zettel reads and writes it as JSON Lines: one entry object per line, in the shape of the chosen layout, with `extensions` allowed. What belongs to the whole document (`strings`, `preambles`, `comments`, `extensions`) is a loss. An input whose first line is not an object by itself is read as one JSON document, so that Zettel.jl files still read. CSL-JSON is a different format and is out of scope.
 
 ### 4.4 YAML
 

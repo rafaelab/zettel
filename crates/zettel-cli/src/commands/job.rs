@@ -105,7 +105,7 @@ pub fn resolveSources(paths: &[PathBuf], from: Option<FormatName>) -> Result<Vec
 	return paths
 		.iter()
 		.map(|path| {
-			let format = from.or_else(|| files::formatOfPath(path)).ok_or_else(|| buildUsageFailure(format!("cannot tell the format of {}: give --from bib, json, or yaml", files::display(path))))?;
+			let format = from.or_else(|| files::formatOfPath(path)).ok_or_else(|| buildUsageFailure(format!("cannot tell the format of {}: give --from bib, json, jsonl, or yaml", files::display(path))))?;
 			return Ok(Source { path: path.clone(), format });
 		})
 		.collect();
@@ -145,7 +145,7 @@ pub fn getBibliographyDestination(write: &WriteArgs, sources: &[Source]) -> Resu
 	}
 	return match &write.output {
 		Some(path) if ! files::isDash(path) => {
-			let format = write.to.or_else(|| files::formatOfPath(path)).ok_or_else(|| buildUsageFailure(format!("cannot tell the format of {}: give --to bib, json, or yaml", path.display())))?;
+			let format = write.to.or_else(|| files::formatOfPath(path)).ok_or_else(|| buildUsageFailure(format!("cannot tell the format of {}: give --to bib, json, jsonl, or yaml", path.display())))?;
 			let destination = Destination::File { path: path.clone(), inPlace: false };
 			Ok((destination, format))
 		}

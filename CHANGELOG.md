@@ -15,6 +15,8 @@
 
 ### Fixes
 
+- **Breaking:** `.jsonl` is now JSON Lines, one entry per line (`--from jsonl`, `--to jsonl`); a `.jsonl` file holding one JSON document is still read.
+- **Breaking:** the Rust enums `Format` and `FormatName` have a new variant, `Jsonl`; the C functions accept `"jsonl"`.
 - YAML comments are reported (`yaml.lossComment`), and `--in-place` refuses to delete them.
 - `convert --permissive --in-place` no longer deletes a repeated BibTeX field; it refuses (`--allow-loss model.duplicateField` accepts it).
 - **Breaking:** `--in-place` refuses to delete the text between entries (`--allow-loss bibtex.lossFreeText` accepts it).

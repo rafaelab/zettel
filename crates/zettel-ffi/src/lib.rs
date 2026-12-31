@@ -238,8 +238,9 @@ unsafe fn getFormatName(format: *const c_char) -> Result<FormatName, Failure> {
 	return match &name[.. length] {
 		b"bibtex" => Ok(FormatName::Bibtex),
 		b"json" => Ok(FormatName::Json),
+		b"jsonl" => Ok(FormatName::Jsonl),
 		b"yaml" => Ok(FormatName::Yaml),
-		other => Err(buildRefusal("request.invalid", format!("unknown format {:?}; the formats are bibtex, json, and yaml", String::from_utf8_lossy(other)))),
+		other => Err(buildRefusal("request.invalid", format!("unknown format {:?}; the formats are bibtex, json, jsonl, and yaml", String::from_utf8_lossy(other)))),
 	};
 }
 

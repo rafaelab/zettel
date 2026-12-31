@@ -9,6 +9,7 @@
 //! - The layout of Zettel.jl 2.x: a bare list of entries. It holds less than version 1.
 //!
 //! The layouts are defined on `Node`, an internal tree that does not depend on the format and that keeps member order and repeated members.
+//! The YAML reader builds the same tree, and the YAML writer emits it, so the two formats cannot drift apart.
 
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashSet};
@@ -279,6 +280,158 @@ pub(crate) fn render(bibliography: &Bibliography, options: &RenderOptions) -> Re
 
 // --------------------------------------------------------------------------------------------- //
 //
+/// Parses JSON Lines, one entry object per line, into a [`Bibliography`].
+///
+/// An entry is read in either layout, and may carry `extensions`; blank lines are skipped.
+/// The input is read as lines when its first line that is not blank is an object by itself.
+/// Anything else is read as one JSON document, by [`parse`], as Zettel.jl writes its `.jsonl` files.
+///
+/// # Inputs
+/// - `input`: the bytes of the file.
+/// - `options`: how strictly the file is read.
+///
+/// # Output
+/// Returns the bibliography with the diagnostics of the reading, each located at its line.
+///
+/// # Errors
+/// Returns [`Failure`] if the input is not UTF-8, a line is not well-formed JSON or holds an integer out of range, or an entry does not read under `options`.
+pub(crate) fn parseLines(input: &[u8], options: &ParseOptions) -> Result<Parsed<Bibliography>, Failure> {
+	let text = input.strip_prefix(b"\xef\xbb\xbf").unwrap_or(input);
+	if let Err(error) = std::str::from_utf8(text) {
+		return Err(Diagnostic::new("encoding.notUtf8", Severity::Error, "the input is not valid UTF-8").attachLocation(Location::buildFromOffset(text, error.valid_up_to())).into());
+	}
+	let Some(lines) = _splitLines(text) else {
+		return parse(input, options);
+	};
+	let mut reader = Reader::new(options);
+	reader.lines = true;
+	let mut bibliography = Bibliography::new();
+	for (i, (offset, node)) in lines.into_iter().enumerate() {
+		let location = Location::buildFromOffset(text, offset);
+		let node = node.map_err(|(column, message)| Diagnostic::new("json.syntax", Severity::Error, message).attachLocation(Location::buildFromOffset(text, offset + column)))?;
+		let start = reader.diagnostics.len();
+		if let Some(entry) = reader.readEntry(i, &node) {
+			bibliography.push(entry);
+		}
+		for diagnostic in &mut reader.diagnostics[start ..] {
+			*diagnostic = diagnostic.clone().attachLocation(location);
+		}
+	}
+	// Every line is well-formed, so their integers can be checked together.
+	if let Some(offset) = _findOversizedInteger(text) {
+		return Err(Diagnostic::new("json.integerOutOfRange", Severity::Error, "the integer does not fit in 64 bits and would be rounded: write it as a string").attachLocation(Location::buildFromOffset(text, offset)).into());
+	}
+	let mut diagnostics = reader.diagnostics;
+	if diagnostics.iter().any(|d| d.getSeverity() == Severity::Error) {
+		return Err(Failure { diagnostics });
+	}
+	diagnostics.extend(bibliography.findCollisions());
+	return Ok(Parsed { value: bibliography, diagnostics });
+}
+
+
+/// One line of a JSON Lines file: its byte offset, and its value or the column and message of its syntax error.
+type Line = (usize, Result<Node, (usize, String)>);
+
+
+/// Splits `input` into its lines that are not blank, and parses each one.
+///
+/// # Inputs
+/// - `input`: the bytes of the file, without a byte order mark.
+///
+/// # Output
+/// Returns the lines, or `None` when the first of them is not an object by itself, so that the input is not JSON Lines.
+/// A file without lines is JSON Lines without entries.
+fn _splitLines(input: &[u8]) -> Option<Vec<Line>> {
+	let mut lines = Vec::new();
+	let mut offset = 0;
+	for line in input.split_inclusive(|&b| b == b'\n') {
+		if ! line.iter().all(u8::is_ascii_whitespace) {
+			let node: Result<Node, _> = serde_json::from_slice(line);
+			if lines.is_empty() && ! matches!(node, Ok(Node::Object(_))) {
+				return None;
+			}
+			lines.push((offset, node.map_err(|error| (error.column().saturating_sub(1), error.to_string()))));
+		}
+		offset += line.len();
+	}
+	return Some(lines);
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Detects the layout of a JSON Lines file.
+///
+/// Entries with a name field given as text are of the Zettel.jl layout, and any others of version 1.
+/// An input that is one JSON document has the layout that [`detectProfile`] gives, unless it is a single entry.
+///
+/// # Inputs
+/// - `input`: the bytes of the file.
+///
+/// # Output
+/// Returns the layout, or `None` when the input is neither JSON Lines nor JSON.
+pub(crate) fn detectLinesProfile(input: &[u8]) -> Option<Profile> {
+	let text = input.strip_prefix(b"\xef\xbb\xbf").unwrap_or(input);
+	let Some(lines) = _splitLines(text) else {
+		return detectProfile(input);
+	};
+	if let [(_, Ok(Node::Object(members)))] = &lines[..]
+		&& findMember(members, "schemaVersion").is_some()
+	{
+		return Some(Profile::Version1);
+	}
+	let names = NameFields::default();
+	let isText = |node: &Node| matches!(node, Node::String(_) | Node::Plain { .. });
+	let hasNameText = lines.iter().any(|(_, line)| {
+		let Ok(Node::Object(members)) = line else { return false };
+		let Some(Node::Object(fields)) = findMember(members, "fields") else { return false };
+		return fields.iter().any(|(name, value)| names.hasName(name) && (isText(value) || matches!(value, Node::Array(items) if items.iter().any(isText))));
+	});
+	return Some(if hasNameText { Profile::ZettelJl2 } else { Profile::Version1 });
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Renders a bibliography as JSON Lines: one compact entry object per line, in the layout of `options.profile`.
+///
+/// Macros are expanded, and what belongs to the whole document rather than to an entry is a loss.
+///
+/// # Inputs
+/// - `bibliography`: the bibliography to write.
+/// - `options`: the layout, macro handling, and loss policy of the output.
+///
+/// # Output
+/// Returns the UTF-8 bytes of the file, with the diagnostics of the conversion.
+///
+/// # Errors
+/// Returns [`Failure`] if the conversion is blocked, or if serialisation fails.
+pub(crate) fn renderLines(bibliography: &Bibliography, options: &RenderOptions) -> Result<Parsed<Vec<u8>>, Failure> {
+	let mut writer = Writer { bibliography, policy: &options.allowLoss, expand: options.macros == MacroMode::Expand, expansion: Cell::default(), diagnostics: Vec::new(), blocked: false };
+	let entries = match options.profile {
+		Profile::Version1 => writer.writeLines(),
+		Profile::ZettelJl2 => legacy::write(&mut writer).map(|node| match node {
+			Node::Array(entries) => entries,
+			other => vec![other],
+		}),
+	}?;
+	let Writer { mut diagnostics, blocked, .. } = writer;
+	if blocked {
+		return Err(Failure { diagnostics });
+	}
+	diagnostics.extend(bibliography.findCollisions());
+	let mut out = Vec::new();
+	for entry in &entries {
+		serde_json::to_writer(&mut out, entry).map_err(|error| Diagnostic::new("json.write", Severity::Error, error.to_string()))?;
+		out.push(b'\n');
+	}
+	return Ok(Parsed { value: out, diagnostics });
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Determines the layout that [`parseNode`] reads `node` in.
 ///
 /// An object with `schemaVersion` is version 1.
@@ -418,6 +571,7 @@ fn findMember<'a>(members: &'a [(String, Node)], name: &str) -> Option<&'a Node>
 /// - `field`: name of the field being read, for the diagnostics.
 /// - `unknown`: unknown members of the current entry or document, by path.
 /// - `versioned`: whether the document is of version 1, which is read as its schema says.
+/// - `lines`: whether the input is JSON Lines, whose entries may carry `extensions`.
 /// - `nameFields`: the fields whose values are name lists.
 pub(super) struct Reader<'a> {
 	pub(super) options: &'a ParseOptions,
@@ -426,6 +580,7 @@ pub(super) struct Reader<'a> {
 	pub(super) field: Option<String>,
 	unknown: Vec<(String, Value)>,
 	versioned: bool,
+	lines: bool,
 	nameFields: NameFields,
 }
 
@@ -438,7 +593,7 @@ impl<'a> Reader<'a> {
 	/// # Output
 	/// Returns a reader at the start of a document, not yet known to be of version 1.
 	fn new(options: &'a ParseOptions) -> Self {
-		return Self { options, diagnostics: Vec::new(), entry: None, field: None, unknown: Vec::new(), versioned: false, nameFields: options.nameFields.clone() };
+		return Self { options, diagnostics: Vec::new(), entry: None, field: None, unknown: Vec::new(), versioned: false, lines: false, nameFields: options.nameFields.clone() };
 	}
 
 	/// Accepts, in permissive mode only, what the schema of version 1 forbids and the legacy layouts allow.
@@ -875,7 +1030,7 @@ impl<'a> Reader<'a> {
 		}
 		self.field = None;
 
-		let known: &[&str] = if self.versioned {
+		let known: &[&str] = if self.versioned || self.lines {
 			self.readExtensions(members, entry.getExtensionsMut());
 			&["key", "type", "fields", "extensions"]
 		} else {
@@ -1242,6 +1397,52 @@ impl Writer<'_> {
 		self.diagnostics.push(diagnostic);
 	}
 
+	/// Records the losses of a format that holds only a list of entries: macros, `@preamble`, `@comment`, and document `extensions`.
+	///
+	/// Expanded macros are only noted.
+	///
+	/// # Inputs
+	/// - `holder`: the files that cannot hold these parts, for the messages.
+	pub(super) fn loseDocumentParts(&mut self, holder: &str) {
+		let bibliography = self.bibliography;
+		let hasMacros = ! bibliography.getStrings().is_empty() || bibliography.getEntries().iter().flat_map(|e| e.getFields().iter()).any(|(_, v)| matches!(v, FieldValue::Expression(_)));
+		if hasMacros {
+			let message = "macros are expanded and `strings` is omitted".to_owned();
+			if self.expand {
+				self.note(Diagnostic::new("convert.lossMacros", Severity::Info, message));
+			} else {
+				self.lose("convert.lossMacros", message, None);
+			}
+		}
+		for (present, code, what) in [(! bibliography.getPreambles().is_empty(), "convert.lossPreambles", "`@preamble`"), (! bibliography.getComments().is_empty(), "convert.lossComments", "`@comment`"), (! bibliography.getExtensions().is_empty(), "convert.lossExtensions", "`extensions`")] {
+			if present {
+				self.lose(code, format!("{holder} cannot hold {what}"), None);
+			}
+		}
+	}
+
+	/// Writes the entries of version 1 for JSON Lines, with macros expanded.
+	///
+	/// # Output
+	/// Returns one object node per entry.
+	///
+	/// # Errors
+	/// Returns [`Failure`] if a value cannot be resolved.
+	fn writeLines(&mut self) -> Result<Vec<Node>, Failure> {
+		self.loseDocumentParts("JSON Lines files");
+		self.expand = true;
+		let extra = self._getExtraNameFields();
+		let mut nameFields = NameFields::default();
+		for name in &extra {
+			nameFields.insert(name);
+		}
+		if ! extra.is_empty() {
+			let list = extra.into_iter().collect::<Vec<_>>().join(",");
+			self.note(Diagnostic::new("convert.nameFields", Severity::Info, format!("JSON Lines files cannot declare name fields: read this one with the name fields {list}")));
+		}
+		return self._writeEntries(&nameFields);
+	}
+
 	/// Returns the text of a field value, with its macros expanded within the bibliography.
 	///
 	/// The expansion count is kept in `expansion`, over the whole document.
@@ -1327,7 +1528,27 @@ impl Writer<'_> {
 			let comments = bibliography.getComments().iter().map(Node::buildString);
 			members.push(("comments", Node::Array(comments.collect())));
 		}
-		let entries = bibliography
+		let entries = self._writeEntries(&nameFields)?;
+		members.push(("entries", Node::Array(entries)));
+		if ! bibliography.getExtensions().is_empty() {
+			members.push(("extensions", writeExtensions(bibliography.getExtensions())));
+		}
+		return Ok(Node::buildObject(members));
+	}
+
+	/// Writes the entries in the version 1 layout.
+	///
+	/// # Inputs
+	/// - `nameFields`: the fields that the document declares as name fields.
+	///
+	/// # Output
+	/// Returns one object node per entry.
+	///
+	/// # Errors
+	/// Returns [`Failure`] if a value cannot be resolved.
+	fn _writeEntries(&mut self, nameFields: &NameFields) -> Result<Vec<Node>, Failure> {
+		let bibliography = self.bibliography;
+		return bibliography
 			.getEntries()
 			.iter()
 			.map(|entry| {
@@ -1337,7 +1558,7 @@ impl Writer<'_> {
 					.getFields()
 					.iter()
 					.map(|(name, value)| {
-						let node = self._writeValue(name, value, &nameFields, key)?;
+						let node = self._writeValue(name, value, nameFields, key)?;
 						return Ok((name.to_owned(), node));
 					})
 					.collect::<Result<_, Failure>>()?;
@@ -1347,12 +1568,7 @@ impl Writer<'_> {
 				}
 				return Ok(Node::buildObject(members));
 			})
-			.collect::<Result<_, Failure>>()?;
-		members.push(("entries", Node::Array(entries)));
-		if ! bibliography.getExtensions().is_empty() {
-			members.push(("extensions", writeExtensions(bibliography.getExtensions())));
-		}
-		return Ok(Node::buildObject(members));
+			.collect::<Result<_, Failure>>();
 	}
 
 	/// Writes the value of a field, which is a name field or not as the document declares.

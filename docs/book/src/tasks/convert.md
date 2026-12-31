@@ -140,14 +140,17 @@ So keep the original file.
 
 | Message | What to do |
 |---|---|
-| `cannot tell the format of ...` | The name has another ending. Add `--from` for the input or `--to` for the output, followed by `bib`, `json`, or `yaml`. |
+| `cannot tell the format of ...` | The name has another ending. Add `--from` for the input or `--to` for the output, followed by `bib`, `json`, `jsonl`, or `yaml`. |
 | `refusing to overwrite the input` | Give the new file another name. |
 | `--in-place keeps the format of the input` | `--in-place` cannot change the format. Use `-o`. |
 | `error[convert.loss...]`, and no file | Something does not fit in the format you asked for. Keep the original, or name the codes with `--allow-loss`. |
-| `json.syntax: trailing characters` | The file has one entry per line (the "JSON Lines" style), which zettel cannot read. Convert it to one JSON document first. |
+| `json.syntax: trailing characters` | The file has one entry per line but is named `.json`. Add `--from jsonl`, or rename it to end in `.jsonl`. |
 | `field "..." is not a name field` | A JSON or YAML file gives a list of people under an unusual field. Add `--name-field` and the name of the field. |
 
-On JSON Lines: zettel accepts the ending `.jsonl`, but reads and writes such a file as ordinary JSON.
-It cannot read one entry per line, and what it writes under that name is not in that style either.
+A name ending in `.jsonl` gives a file with [one entry per line](../ideas/formats.md#json-lines):
+
+```sh
+zettel convert library.bib -o library.jsonl
+```
 
 With your file in the right format, you may want to [sort, search, and rename keys](organise.md).

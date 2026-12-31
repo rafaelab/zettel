@@ -64,16 +64,15 @@ Comments in a YAML file (the text after a `#`) are among these.
 
 ### Which format is used
 
-zettel knows three formats: BibTeX, JSON, and YAML.
+zettel knows four formats: BibTeX, JSON, JSON Lines, and YAML.
 It reads the format from the end of the file name, ignoring capitals.
 
 | The name ends in | Format |
 |---|---|
 | `.bib`, `.bibtex` | BibTeX |
-| `.json`, `.jsonl` | JSON |
+| `.json` | JSON |
+| `.jsonl` | [JSON Lines](../ideas/formats.md#json-lines), one entry per line |
 | `.yaml`, `.yml` | YAML |
-
-A `.jsonl` file is treated as ordinary JSON, with the whole file as one piece of JSON, not as one entry per line.
 
 For the input, `--from` says the format and takes priority over the name.
 For the output, `--to` says the format.
@@ -93,7 +92,7 @@ As an output (`-o -`), `-` means the screen.
 
 | Option | What it does | Why you would use it |
 |---|---|---|
-| `--from FORMAT` | says the format of the input: `bib`, `bibtex`, `json`, `yaml`, or `yml` | the file name does not tell, or you read with `-` |
+| `--from FORMAT` | says the format of the input: `bib`, `bibtex`, `json`, `jsonl`, `yaml`, or `yml` | the file name does not tell, or you read with `-` |
 | `--permissive` | reads a damaged file as far as possible, and reports everything that it repaired or skipped | the file has errors, and you want what can be saved |
 | `--name-field FIELD` | says that the field `FIELD` holds names of people; you may give it several times | you have a field of names other than `author`, `editor`, `translator`, `collaboration`, `externalauthor`, and `collaborationauthor` |
 
@@ -103,7 +102,7 @@ As an output (`-o -`), `-` means the screen.
 |---|---|---|
 | `-o FILE`, `--output FILE` | saves the result in `FILE` | to keep the result |
 | `--in-place` | changes the input file; needs exactly one input file, and cannot be combined with `-o` | you want to update your library itself |
-| `--to FORMAT` | chooses the format of the result: `bib`, `json`, or `yaml` | to see another format on the screen |
+| `--to FORMAT` | chooses the format of the result: `bib`, `json`, `jsonl`, or `yaml` | to see another format on the screen |
 | `--profile NAME` | chooses the layout of JSON and YAML: `version1` (the normal one) or `zetteljl2` (for the Julia package Zettel.jl 2.x). Without it, `--in-place` keeps the layout that the file has. It has no effect on BibTeX | see [the JSON and YAML layouts](files.md) |
 | `--macros keep` or `--macros expand` | keeps the `@string` abbreviations of BibTeX (the normal choice), or writes their full text in their place | another program does not understand abbreviations |
 | `--tex-accents` | in BibTeX, writes letters such as ö as TeX commands, such as `{\"o}` | your BibTeX program cannot read such letters directly |

@@ -151,7 +151,7 @@ For programs that need the messages themselves, `--diagnostics json` writes them
 | Message | What to do |
 |---|---|
 | `cannot read library.bib: No such file or directory` | Check the spelling, and that the terminal is in the folder that holds the file. |
-| `cannot tell the format of library.txt` | The name does not end in `.bib`, `.json`, or `.yaml`. Add `--from bib` (or `json`, or `yaml`). |
+| `cannot tell the format of library.txt` | The name does not end in `.bib`, `.json`, `.jsonl`, or `.yaml`. Add `--from bib` (or `json`, `jsonl`, or `yaml`). |
 | `library.bib is not UTF-8` | The file uses an old way of storing accented letters. Open it in your editor and save it as UTF-8. |
 | `expected a field name or the end of the entry` | Look for a missing closing brace, or a `%` comment inside an entry, which zettel does not accept. |
 | `macro "January" is not defined` | A value without braces is read as a shortcut. Write `{January}`, or one of `jan` to `dec` without braces. |

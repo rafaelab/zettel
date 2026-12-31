@@ -20,7 +20,7 @@ The interface has five functions:
 |---|---|
 | `zettelAbiVersion` | gives the version of the ABI |
 | `zettelParse` | reads a bibliography and returns it as JSON, a text format that most languages can read |
-| `zettelRender` | writes a JSON bibliography as BibTeX, JSON, or YAML |
+| `zettelRender` | writes a JSON bibliography as BibTeX, JSON, JSON Lines, or YAML |
 | `zettelExecute` | does any other operation, described by a request written in JSON |
 | `zettelResultFree` | releases the memory of a result |
 

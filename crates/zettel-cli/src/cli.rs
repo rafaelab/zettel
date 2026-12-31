@@ -61,7 +61,7 @@ pub struct Cli {
 pub enum Command {
 	/// Change a bibliography to another format
 	///
-	/// The formats are BibTeX (.bib), JSON (.json), and YAML (.yaml).
+	/// The formats are BibTeX (.bib), JSON (.json), JSON Lines (.jsonl, one entry per line), and YAML (.yaml).
 	/// The new format follows the ending of the -o file name, or use --to.
 	/// From BibTeX to BibTeX, the layout is tidied and comments are kept.
 	///
@@ -232,7 +232,7 @@ pub struct ParseArgs {
 /// Input format and the options that read it.
 #[derive(Debug, Args)]
 pub struct ReadArgs {
-	/// Format of the input: bib, json, or yaml
+	/// Format of the input: bib, json, jsonl, or yaml
 	///
 	/// Usually not needed, since it follows the ending of the file name.
 	/// It is needed when the input is -.
@@ -264,7 +264,7 @@ pub struct WriteArgs {
 	#[arg(verbatim_doc_comment, long)]
 	pub inPlace: bool,
 
-	/// Format of the result: bib, json, or yaml
+	/// Format of the result: bib, json, jsonl, or yaml
 	///
 	/// Without it, the ending of the -o file name decides.
 	/// Without -o, the format of the input is kept (fetch writes BibTeX).
@@ -591,7 +591,7 @@ pub struct CitedArgs {
 	/// the .bbl file, which lists the cited keys
 	pub bbl: PathBuf,
 
-	/// the bibliography that holds the entries (.bib, .json, or .yaml)
+	/// the bibliography that holds the entries (.bib, .json, .jsonl, or .yaml)
 	pub library: PathBuf,
 	#[command(flatten)]
 	pub read: ReadArgs,
@@ -806,7 +806,7 @@ impl From<ScopeArg> for Scope {
 // --------------------------------------------------------------------------------------------- //
 
 
-/// Reads a format name as the user writes it: `bib`, `bibtex`, `json`, `yaml` or `yml`.
+/// Reads a format name as the user writes it: `bib`, `bibtex`, `json`, `jsonl`, `yaml` or `yml`.
 ///
 /// # Inputs
 /// - `text`: the format name given on the command line, compared ignoring ASCII case.
@@ -820,8 +820,9 @@ fn parseFormat(text: &str) -> Result<FormatName, String> {
 	return match text.to_ascii_lowercase().as_str() {
 		"bib" | "bibtex" => Ok(FormatName::Bibtex),
 		"json" => Ok(FormatName::Json),
+		"jsonl" => Ok(FormatName::Jsonl),
 		"yaml" | "yml" => Ok(FormatName::Yaml),
-		_ => Err(format!("unknown format {text:?}: choose bib, json, or yaml")),
+		_ => Err(format!("unknown format {text:?}: choose bib, json, jsonl, or yaml")),
 	};
 }
 

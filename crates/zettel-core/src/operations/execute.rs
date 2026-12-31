@@ -100,6 +100,7 @@ pub const currentProtocolVersion: u32 = 1;
 pub enum FormatName {
 	Bibtex,
 	Json,
+	Jsonl,
 	Yaml,
 }
 
@@ -109,6 +110,7 @@ impl From<FormatName> for Format {
 		return match name {
 			FormatName::Bibtex => Self::Bibtex,
 			FormatName::Json => Self::Json,
+			FormatName::Jsonl => Self::Jsonl,
 			FormatName::Yaml => Self::Yaml,
 		};
 	}

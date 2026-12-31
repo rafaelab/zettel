@@ -274,7 +274,7 @@ In every other case the result is version 1, unless you add `--profile zetteljl2
 ## Limits to keep in mind
 
 - A file must be written in UTF-8, the usual encoding of text.
-- A `.jsonl` file is read as ordinary JSON; a file with one entry per line is not accepted.
+- A [`.jsonl` file](../ideas/formats.md#json-lines) holds only entries: no abbreviations, preambles, comments, or `extensions` of the whole file.
 - A YAML file may hold one document only, and may not use anchors (`&`), aliases (`*`), merge keys (`<<`), or tags (`!`), apart from `!!str`. An empty value must be `""`, not left blank.
 - Comments in YAML (the text after a `#`) are lost when zettel rewrites the file. `--in-place` refuses, unless you add `--allow-loss yaml.lossComment`.
 - The layout of the file (spacing and quotes) is not preserved: zettel writes it its own way.

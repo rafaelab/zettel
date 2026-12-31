@@ -16,7 +16,7 @@
  *
  *   A bibliography or a request is given as a pointer and a length in bytes, in UTF-8. It does not need to end in a zero byte, and may contain one. With length 0 the pointer is not used and may be NULL; NULL with any other length is an error. More than zettelMaxInputLength bytes is an error, found before anything is read.
  *
- *   A format name is different: it is an ordinary C string, ending in a zero byte, and is one of "bibtex", "json", or "yaml", in lower case. NULL and any other string are errors. At most 16 bytes of it are read.
+ *   A format name is different: it is an ordinary C string, ending in a zero byte, and is one of "bibtex", "json", "jsonl", or "yaml", in lower case. NULL and any other string are errors. At most 16 bytes of it are read.
  *
  * Results
  *   The library owns the two buffers of a result until you return them with zettelResultFree. Do this once for every result, whatever its status, and pass the result unchanged. Releasing it twice, or releasing two copies of it, is undefined behaviour. The buffers do not end in a zero byte: use `length`, not strlen. An empty buffer is {NULL, 0}. A result may be released on another thread than the one that received it.

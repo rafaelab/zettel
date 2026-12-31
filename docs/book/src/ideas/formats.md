@@ -90,11 +90,23 @@ zettel convert library.bib -o library.json
 ```
 
 [Change the format](../tasks/convert.md) covers the variations, including files with unusual names.
-A file ending in `.jsonl` is treated as ordinary JSON, not as one record per line.
+
+## JSON Lines
+
+A file ending in `.jsonl` holds one entry per line, each written as a JSON object (the "JSON Lines" style):
+
+```text
+{"key":"a","type":"misc","fields":{"title":"A"}}
+{"key":"b","type":"misc","fields":{"title":"B"}}
+```
+
+This is convenient for programs that read a file line by line, and a change to one entry shows up as a change to one line.
+A line has no room for what belongs to the whole file, so `@string` shortcuts are written out in full, and `@preamble` and `@comment` blocks cannot be written; zettel stops and asks before it loses either.
+zettel also reads a `.jsonl` file that holds one ordinary JSON document, as Zettel.jl writes it; if it rewrites such a file, the result is one entry per line.
 
 ## What a change of format keeps
 
-Entries, keys, fields, and `@string` shortcuts survive the journey between the three formats.
+Entries, keys, fields, and `@string` shortcuts survive the journey between BibTeX, JSON, and YAML.
 A `.bib` file can hold a few other things:
 
 | In a `.bib` file | What happens to it |

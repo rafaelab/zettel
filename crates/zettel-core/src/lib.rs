@@ -86,6 +86,8 @@ pub enum Format {
 	Bibtex,
 	/// JSON.
 	Json,
+	/// JSON Lines: one entry per line.
+	Jsonl,
 	/// YAML.
 	Yaml,
 }
@@ -208,6 +210,7 @@ pub fn parse(input: &[u8], format: Format, options: &ParseOptions) -> Result<Par
 	return match format {
 		Format::Bibtex => formats::bibtex::parse(input, options),
 		Format::Json => formats::json::parse(input, options),
+		Format::Jsonl => formats::json::parseLines(input, options),
 		Format::Yaml => formats::yaml::parse(input, options),
 	};
 }
@@ -215,7 +218,7 @@ pub fn parse(input: &[u8], format: Format, options: &ParseOptions) -> Result<Par
 
 // --------------------------------------------------------------------------------------------- //
 //
-/// The layout of a JSON or YAML document.
+/// The layout of a JSON, JSON Lines, or YAML document.
 ///
 /// # Inputs
 /// - `input`: the bytes of the document.
@@ -228,6 +231,7 @@ pub fn detectProfile(input: &[u8], format: Format) -> Option<Profile> {
 	return match format {
 		Format::Bibtex => None,
 		Format::Json => formats::json::detectProfile(input),
+		Format::Jsonl => formats::json::detectLinesProfile(input),
 		Format::Yaml => formats::yaml::detectProfile(input),
 	};
 }
@@ -251,6 +255,7 @@ pub fn render(bibliography: &Bibliography, format: Format, options: &RenderOptio
 	return match format {
 		Format::Bibtex => formats::bibtex::render(bibliography, options),
 		Format::Json => formats::json::render(bibliography, options),
+		Format::Jsonl => formats::json::renderLines(bibliography, options),
 		Format::Yaml => formats::yaml::render(bibliography, options),
 	};
 }
