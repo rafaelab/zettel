@@ -46,8 +46,7 @@ impl Scratch {
 
 	/// The names of the files in the directory, sorted.
 	pub fn names(&self) -> Vec<String> {
-		let mut names: Vec<String> =
-			fs::read_dir(&self.path).expect("the directory can be read").map(|entry| entry.expect("an entry").file_name().to_string_lossy().into_owned()).collect();
+		let mut names: Vec<String> = fs::read_dir(&self.path).expect("the directory can be read").map(|entry| entry.expect("an entry").file_name().to_string_lossy().into_owned()).collect();
 		names.sort();
 		names
 	}
@@ -85,11 +84,7 @@ fn run(dir: &Path, args: &[&str], stdin: Option<&str>) -> Run {
 		pipe.write_all(text.as_bytes()).expect("standard input is written");
 	}
 	let output = child.wait_with_output().expect("the binary finishes");
-	Run {
-		status: output.status.code().expect("the binary exits normally"),
-		stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-		stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-	}
+	Run { status: output.status.code().expect("the binary exits normally"), stdout: String::from_utf8_lossy(&output.stdout).into_owned(), stderr: String::from_utf8_lossy(&output.stderr).into_owned() }
 }
 
 /// Asserts the exit status, showing standard error when it differs.
