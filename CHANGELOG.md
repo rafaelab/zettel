@@ -20,4 +20,5 @@
 
 ### DOI retrieval
 
-- Added Crossref and DataCite request building and response parsing. TeX commands in provider text are reported (`provider.tex`). No HTTP transport is included yet.
+- Added Crossref and DataCite request building and response parsing. TeX commands in provider text are reported (`provider.tex`). Crossref `article-number` is imported as `eid`.
+- Added `zettel fetch`, which retrieves the entry of a DOI over HTTPS (Cargo feature `fetch`, on by default).

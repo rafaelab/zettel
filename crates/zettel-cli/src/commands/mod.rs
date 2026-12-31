@@ -2,6 +2,8 @@
 
 mod aux;
 mod bibliography;
+#[cfg(feature = "fetch")]
+mod fetch;
 mod job;
 
 use zettel_core::{Diagnostic, Failure};
@@ -54,5 +56,7 @@ pub fn dispatch(cli: &Cli, session: &mut Session) -> Result<(), Failure> {
 		Command::Bbl(args) => aux::bbl(args, session),
 		Command::Cited(args) => aux::cited(args, session),
 		Command::BblKeys(args) => aux::bblKeys(args, session),
+		#[cfg(feature = "fetch")]
+		Command::Fetch(args) => fetch::fetch(args, &crate::transport::Http::new(), session),
 	}
 }

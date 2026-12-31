@@ -17,7 +17,7 @@ Exit status:
   1  invalid data: a file cannot be read as its format, or the operation fails
   2  usage error: bad arguments, or a request the core rejects as malformed
   3  conversion blocked: the loss policy refuses it (see --allow-loss)
-  4  input or output failure: a file cannot be read or written
+  4  input or output failure: a file cannot be read or written, or a DOI provider cannot be reached or refuses
 
 Output files are written atomically, and only when the operation succeeds.
 An input is replaced only with --in-place.";
@@ -74,6 +74,22 @@ pub enum Command {
 	Cited(CitedArgs),
 	/// Print the citation keys of a `.bbl` file, as JSON.
 	BblKeys(BblKeysArgs),
+	/// Retrieve the entry of a DOI from Crossref or DataCite, over the network.
+	#[cfg(feature = "fetch")]
+	Fetch(FetchArgs),
+}
+
+/// Arguments of `fetch`.
+#[cfg(feature = "fetch")]
+#[derive(Debug, Args)]
+pub struct FetchArgs {
+	/// The DOI, with or without a `doi:` or `https://doi.org/` prefix.
+	pub doi: String,
+	/// Whom to ask: crossref or datacite.
+	#[arg(long, value_name = "NAME", default_value = "crossref")]
+	pub provider: zettel_providers::Provider,
+	#[command(flatten)]
+	pub write: WriteArgs,
 }
 
 /// Options that read bibliographies.

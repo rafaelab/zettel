@@ -359,7 +359,7 @@ fn writeFile(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
 ///
 /// # Errors
 /// Returns [Failure] when standard output or the file cannot be written.
-fn writeTo(destination: &Destination, bytes: &[u8]) -> Result<(), Failure> {
+pub fn writeTo(destination: &Destination, bytes: &[u8]) -> Result<(), Failure> {
 	match destination {
 		Destination::Stdout => writeStdout(bytes),
 		Destination::File { path, .. } => writeFile(path, bytes),

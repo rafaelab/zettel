@@ -103,7 +103,7 @@ fn crossrefArticleIsRead() {
 	let entry = &parsed.value;
 	assert_eq!((entry.key().asStr(), entry.entryType().asStr()), ("VanExample2001", "article"));
 	let order: Vec<&str> = entry.fields().iter().map(|(name, _)| name).collect();
-	assert_eq!(order, ["author", "title", "journal", "publisher", "year", "volume", "number", "doi", "url"]);
+	assert_eq!(order, ["author", "title", "journal", "publisher", "year", "volume", "number", "eid", "doi", "url"]);
 	assert_eq!(text(entry, "title"), Some("A <i>synthetic</i> title & more"));
 	assert_eq!(text(entry, "doi"), Some("10.5555/synthetic&amp;1"));
 	let authors = names(entry, "author");
@@ -113,7 +113,7 @@ fn crossrefArticleIsRead() {
 	assert!(has(&parsed, "provider.markup", Some("title")));
 	assert!(has(&parsed, "provider.decodedReference", Some("title")));
 	assert!(has(&parsed, "provider.extraValues", Some("title")));
-	assert!(has(&parsed, "provider.dropped", Some("pages")));
+	assert_eq!(text(entry, "eid"), Some("012345"));
 	assert!(parsed.diagnostics.iter().all(|d| d.entry() == Some("VanExample2001")));
 }
 

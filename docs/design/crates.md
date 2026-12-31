@@ -20,6 +20,7 @@ Access date for every URL and figure below: **2026-12-30**.
 | JSON Schema | Hand-written schema; `jsonschema` as a dev-dependency | MIT | generate with `schemars` |
 | YAML | `serde-saphyr`, isolated in one module | MIT OR Apache-2.0 | `yaml_serde` |
 | CLI | `clap` (derive) | MIT OR Apache-2.0 | `lexopt` |
+| HTTP (CLI only, feature `fetch`) | `ureq` 3 with rustls; approved 2026-12-31 | MIT OR Apache-2.0; `aws-lc-sys` and `webpki-roots` (CDLA-Permissive-2.0) come with it | none needed |
 | Errors | `thiserror`; own `Diagnostic` type | MIT OR Apache-2.0 | `anyhow` in the CLI only |
 | Diagnostic rendering | `annotate-snippets`, CLI only | MIT OR Apache-2.0 | `ariadne`, `miette` |
 | Unicode | `unicode-normalization`, `caseless`, `any_ascii` | see section 8 | ICU4X |

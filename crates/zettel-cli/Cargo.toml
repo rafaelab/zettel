@@ -6,10 +6,17 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+default = ["fetch"]
+# DOI retrieval over the network.
+fetch = ["dep:ureq", "dep:zettel-providers"]
+
 [dependencies]
 clap = { version = "4.6", features = ["derive"] }
 serde_json.workspace = true
+ureq = { version = "3.6", optional = true }
 zettel-core = { path = "../zettel-core" }
+zettel-providers = { path = "../zettel-providers", optional = true }
 
 [[bin]]
 name = "zettel"

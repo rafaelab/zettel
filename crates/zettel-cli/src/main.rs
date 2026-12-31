@@ -7,6 +7,8 @@ mod commands;
 mod diagnostics;
 mod exit;
 mod files;
+#[cfg(feature = "fetch")]
+mod transport;
 
 use std::process::ExitCode;
 

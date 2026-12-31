@@ -109,7 +109,7 @@ pub(crate) fn parse(document: &Value) -> Result<Parsed<Entry>, ProviderError> {
 		_ => "journal",
 	};
 	draft.first(container, array(message, "container-title"));
-	for (field, member) in [("publisher", "publisher"), ("year", ""), ("volume", "volume"), ("number", "issue"), ("pages", "page")] {
+	for (field, member) in [("publisher", "publisher"), ("year", ""), ("volume", "volume"), ("number", "issue"), ("eid", "article-number"), ("pages", "page")] {
 		let value = if field == "year" { year(message) } else { prose(message.get(member), field, &mut draft.report) };
 		draft.text(field, value);
 	}
@@ -118,10 +118,6 @@ pub(crate) fn parse(document: &Value) -> Result<Parsed<Entry>, ProviderError> {
 	draft.text("url", scalar(message.get("URL")));
 	draft.first("isbn", array(message, "ISBN"));
 
-	if scalar(message.get("article-number")).is_some() {
-		let severity = if draft.has("pages") { Severity::Info } else { Severity::Warning };
-		draft.report.add(severity, "provider.dropped", "pages", "the member `article-number` of the record is not imported");
-	}
 	draft.report.dropped(message, &["subtitle", "abstract", "ISSN", "chair"]);
 
 	draft.finish()
