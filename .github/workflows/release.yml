@@ -95,11 +95,6 @@ jobs:
         strategy:
             matrix:
                 include:
-                    - target: aarch64-apple-darwin
-                      runner: macos-latest
-                      container: ''
-                      library: libzettel.dylib
-                      rustflags: -C link-arg=-Wl,-install_name,@rpath/libzettel.dylib
                       python: python3
                     - target: x86_64-unknown-linux-gnu
                       runner: ubuntu-latest
@@ -156,11 +151,12 @@ jobs:
                   chmod 755 "$stage/lib/$LIBRARY"
                   # Relative paths: GNU tar reads `D:` as the name of a remote host.
                   archive="libzettel-v$VERSION-$TARGET.tar.gz"
-                  (cd "$stage" && tar --no-xattrs -czf "../../dist/$archive" lib include LICENSE)
-                  tar -tvzf "dist/$archive"
+                  (cd "$stage" && tar --no-xattrs -czf "../../build/$archive" lib include LICENSE)
+                  tar -tvzf "build/$archive"
                   # Julia hashes the unpacked tree with the executable bits, so that the
                   # library must be listed as executable, on Windows as well.
-                  if ! tar -tvzf "dist/$archive" | grep -Eq "^-rwxr-xr-x.* lib/$LIBRARY\$"; then
+                  echo "$listing"
+                  if ! grep -Eq "^-rwxr-xr-x.* lib/$LIBRARY\$" <<< "$listing"; then
                       echo "::error::lib/$LIBRARY is not executable in the archive"
                       exit 1
                   fi
@@ -247,8 +243,8 @@ jobs:
               run: |
                   cd dist
                   archives=(libzettel-*.tar.gz)
-                  if (( ${#archives[@]} != 5 )); then
-                      echo "::error::expected 5 archives, found ${#archives[@]}"
+                  if (( ${#archives[@]} != 4 )); then
+                      echo "::error::expected 4 archives, found ${#archives[@]}"
                       exit 1
                   fi
                   sha256sum "${archives[@]}" > SHA256SUMS
