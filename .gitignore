@@ -1,2 +1,9 @@
-/target
+.DS_Store
+*/.DS_Store
+.claude
+.codex
+AGENTS.md
+CLAUDE.md
+target
 Cargo.lock
+
