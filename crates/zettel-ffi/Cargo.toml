@@ -13,6 +13,7 @@ crate-type = ["cdylib"]
 [dependencies]
 serde_json.workspace = true
 zettel-core = { path = "../zettel-core" }
+zettel-providers = { path = "../zettel-providers" }
 
 [lints]
 workspace = true
