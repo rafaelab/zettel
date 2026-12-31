@@ -6,7 +6,7 @@
 use std::collections::HashSet;
 
 use super::json::{Node, Reader, Writer, getEntryHead};
-use crate::names::{NameListBuilder, NameOptions, formatName, isCollaborationField, parseNameList, spellName, splitNames};
+use crate::names::{NameListBuilder, NameOptions, formatName, isCollaborationField, parseNameList, protectCollaborationsInPlace, spellName, splitNameList};
 use crate::{Bibliography, Failure, FieldValue, NameList, Person, Severity};
 
 
@@ -197,15 +197,16 @@ pub(super) fn write(writer: &mut Writer<'_>) -> Result<Node, Failure> {
 						names.push("others".to_owned());
 					}
 					// Zettel.jl joins an array into this line.
+					protectCollaborationsInPlace(field, &mut names);
 					let line = names.join(" and ");
-					if ! names.is_empty() && splitNames(&line) != names {
+					if ! names.is_empty() && ! splitNameList(field, &line).iter().eq(names.iter()) {
 						writer.lose("convert.lossName", format!("{field}: the names run together when joined by `and`"), Some(key));
 					}
 					if personFields.contains(&field) { Node::Array(names.into_iter().map(Node::String).collect()) } else { Node::String(line) }
 				}
 				FieldValue::Expression(_) if personFields.contains(&field) => {
 					let line = writer.resolve(value)?;
-					let names = splitNames(&line).into_iter().filter(|n| ! n.is_empty());
+					let names = splitNameList(field, &line).into_iter().filter(|n| ! n.is_empty());
 					Node::Array(names.map(Node::buildString).collect())
 				}
 				_ => Node::String(writer.resolve(value)?),
@@ -373,10 +374,21 @@ mod tests {
 	#[test]
 	fn namesAreReportedWhenAmbiguous() {
 		let text = r#"[{"key": "a", "type": "misc",
-            "fields": {"author": ["LIGO Scientific Collaboration"]}}]"#;
+            "fields": {"author": ["Jane Roe"]}}]"#;
 		let parsed = parse(text.as_bytes(), &ParseOptions::default()).unwrap();
 		assert_eq!(parsed.diagnostics[0].getCode(), "name.ambiguous");
 		assert_eq!(parsed.diagnostics[0].getEntry(), Some("a"));
+	}
+
+	#[test]
+	fn collaborationsAreReadWholeAndWrittenWithoutBraces() {
+		let text = makeDocumentWithAuthors(r#"["CMS Collaboration", "The Telescope Array"]"#);
+		let parsed = parse(text.as_bytes(), &ParseOptions::default()).unwrap();
+		assert_eq!(getCodes(&parsed.diagnostics), Vec::<&str>::new());
+		assert_eq!(getAuthors(&parsed.value).getNames(), [Person::buildLiteral("CMS Collaboration").unwrap(), Person::buildLiteral("The Telescope Array").unwrap()]);
+		let out = render(&parsed.value, &makeLegacyOptions()).unwrap().value;
+		let out = String::from_utf8(out).unwrap();
+		assert!(out.contains(r#""CMS Collaboration""#) && out.contains(r#""The Telescope Array""#), "{out}");
 	}
 
 	#[test]

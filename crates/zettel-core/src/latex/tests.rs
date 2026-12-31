@@ -64,6 +64,18 @@ fn getOutput(response: &Response) -> &str {
 // --------------------------------------------------------------------------------------------- //
 
 
+#[test]
+fn collaborationsKeepTheirCapitalsInEveryStyle() {
+	let library = "@article{k, author = {LIGO Scientific, VIRGO, and KAGRA Collaborations}, collaboration = {LHCb Collaboration}, title = {T}, year = 2024}";
+	for style in Style::nameList {
+		let response = makeBbl(&format!("\\citation{{k}}\n\\bibdata{{l}}\n\\bibstyle{{{style}}}"), &[library]).unwrap();
+		let out = getOutput(&response);
+		assert!(out.contains("{LIGO Scientific Collaboration} and {VIRGO Collaboration} and {KAGRA Collaboration}"), "{style}: {out}");
+		assert!(! style.ends_with("alpha") || out.contains("\\bibitem[LIG24]"), "{style}: {out}");
+	}
+}
+
+
 /// The cases of `test/aux.jl`.
 #[test]
 fn stylesOrderAndLabelAsInJulia() {

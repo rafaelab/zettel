@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use super::shared::{Collapsed, Keep, KeyChange, Prefer, collapse, buildFailure, getFieldText, fold, foldWords, getReferences, getSurname};
 use crate::model::Expansion;
-use crate::names::{parseName, splitNames};
+use crate::names::{parseName, splitNameList};
 use crate::{Bibliography, Diagnostic, Entry, Failure, FieldValue, Person, Scheme};
 
 
@@ -325,7 +325,7 @@ fn _getNames(bibliography: &Bibliography, entry: &Entry, field: &str) -> (Vec<Na
 		Some(FieldValue::Names(list)) => (list.getNames().to_vec(), list.isTruncated()),
 		Some(value) => {
 			let text = bibliography.resolve(value).unwrap_or_default();
-			let parts = splitNames(&text);
+			let parts = splitNameList(field, &text);
 			let truncated = parts.last().is_some_and(|part| *part == "others");
 			(parts.iter().take(parts.len() - usize::from(truncated)).filter_map(|part| parseName(part, field == "collaboration").ok()).collect(), truncated)
 		}
@@ -637,6 +637,29 @@ pub fn deduplicate(bibliography: &Bibliography, detect: &DetectOptions, policy: 
 	let mut out = bibliography.clone();
 	*out.getEntriesMut() = entries;
 	return Ok(Deduplicated { bibliography: out, groups, removed, replaced, diagnostics });
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                             tests                                             //
+// --------------------------------------------------------------------------------------------- //
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::{Format, ParseOptions, parse};
+
+	#[test]
+	fn collaborationsAreComparedByTheirWholeName() {
+		let text = "@article{a, author = {CMS Collaboration}, title = {A measurement}, year = {2024}}\n\
+			@article{b, author = {{CMS Collaboration}}, title = {A measurement}, year = {2024}}\n\
+			@article{c, author = {ATLAS Collaboration}, title = {A measurement}, year = {2024}}";
+		let bibliography = parse(text.as_bytes(), Format::Bibtex, &ParseOptions::default()).unwrap().value;
+		let groups = findDuplicates(&bibliography, &DetectOptions::default());
+		assert_eq!(groups.len(), 1, "{groups:?}");
+		assert_eq!(groups[0].keys.len(), 2, "{groups:?}");
+	}
 }
 
 

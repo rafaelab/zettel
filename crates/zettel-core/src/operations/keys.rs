@@ -1,7 +1,7 @@
 //! Citation keys built from an entry, ported from Zettel.jl `src/keys.jl`.
 //!
 //! A generated key is a base token, a four-digit year, and a letter from `a` to `z`, as in `fermi2024a`.
-//! The base is the collaboration token when the entry has a collaboration and no truthy `onbehalf` field; otherwise it is the surname of the first author.
+//! The base is the collaboration token when the entry has a collaboration and no truthy `onbehalf` field; otherwise it is the surname of the first author, or the collaboration token where that author is a collaboration.
 //! Keys are compared without regard to case, as BibTeX compares them, so `Fermi2024A` is taken by `fermi2024a`.
 //!
 //! This module deals with one key at a time: start at [`generateKey`], with the keys already in use in a [`KeySet`].
@@ -15,8 +15,9 @@ use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
 use crate::ModelError;
+use crate::collaborations::{collaborationEndings, collaborationWords, isCollaborationName, knownCollaborations};
 use crate::model::{Bibliography, CitationKey, Entry, FieldValue, Person};
-use crate::names::{parseName, spellName, splitNames};
+use crate::names::{parseName, spellName, splitNameList};
 use crate::tex::decodeTex;
 
 
@@ -101,39 +102,6 @@ impl KeySet {
 // --------------------------------------------------------------------------------------------- //
 
 
-/// Collaborations whose token is not derived from their words.
-/// The keys are spelt as the words of [`_foldWords`] (hyphens and signs become spaces), and the order is the order of Zettel.jl.
-const knownCollaborations: &[(&str, &str)] = &[
-	("argo-ybj", "argoybj"),
-	("baikal-gvd", "baikalgvd"),
-	("chime-frb", "chimefrb"),
-	("dark energy survey", "des"),
-	("eas-top", "eastop"),
-	("fermi lat", "fermi"),
-	("fermi large area telescope", "fermi"),
-	("jem-euso", "jemeuso"),
-	("kg", "kascadegrande"),
-	("kascade grande", "kascadegrande"),
-	("ligo scientific", "ligo"),
-	("minos+", "minosplus"),
-	("muon g-2", "muong2"),
-	("pierre auger", "auger"),
-	("rno-g", "rnog"),
-	("super-kamiokande", "superkamiokande"),
-	("telescope array", "ta"),
-	("tibet asgamma", "tibet"),
-	("tibet as", "tibet"),
-	("tpc/two-gamma", "tpctwogamma"),
-	("virgo", "virgo"),
-];
-
-
-/// Words that are not part of the name of a collaboration.
-const collaborationWords: &[&str] = &["collaboration", "collaborations", "consortium", "consortia", "team", "experiment", "project", "group", "the"];
-
-
-// --------------------------------------------------------------------------------------------- //
-//
 /// The base token of a generated key: the collaboration token if [`hasCollaborationPrecedence`], and otherwise the author token.
 ///
 /// # Inputs
@@ -151,7 +119,8 @@ pub fn buildBaseToken(entry: &Entry, bibliography: &Bibliography) -> String {
 // --------------------------------------------------------------------------------------------- //
 //
 /// The token of the first author's surname, with its particles (`van der Waals` gives `vanderwaals`).
-/// A literal name, such as an institution, is used whole.
+/// An author that names a collaboration gives the collaboration token, as [`buildCollaborationToken`] does.
+/// Any other literal name, such as an institution, is used whole.
 /// `entry` if there is no author.
 ///
 /// # Inputs
@@ -159,7 +128,7 @@ pub fn buildBaseToken(entry: &Entry, bibliography: &Bibliography) -> String {
 /// - `bibliography`: the bibliography that resolves macros in the author field.
 ///
 /// # Output
-/// Returns the lowercase ASCII letters of the surname with its particles, or `entry` if there is no author.
+/// Returns the lowercase ASCII letters of the surname with its particles, the collaboration token, or `entry` if there is no author.
 pub fn buildAuthorToken(entry: &Entry, bibliography: &Bibliography) -> String {
 	return match getFirstName(entry, bibliography, "author", false) {
 		Some(Person::Personal(name)) => {
@@ -169,7 +138,10 @@ pub fn buildAuthorToken(entry: &Entry, bibliography: &Bibliography) -> String {
 			};
 			cleanKeyToken(&decodeTex(&surname))
 		}
-		Some(Person::Literal(name)) => cleanKeyToken(&decodeTex(stripOuterBraces(name.getStr()))),
+		Some(Person::Literal(name)) => {
+			let display = decodeTex(stripOuterBraces(name.getStr()));
+			if isCollaborationName(name.getStr()) { _computeCollaborationToken(&display) } else { cleanKeyToken(&display) }
+		}
 		None => "entry".to_owned(),
 	};
 }
@@ -198,8 +170,9 @@ pub fn buildCollaborationToken(entry: &Entry, bibliography: &Bibliography) -> Op
 
 /// The token of a collaboration from its display name.
 ///
-/// A name in [`knownCollaborations`], or one that starts with it as whole words, gives the table token.
-/// Otherwise the words are folded with [`_foldWords`] and the stop words in [`collaborationWords`] are dropped, unless that would drop every word.
+/// The words are folded with [`_foldWords`], and a leading "the", "for the", or "on behalf of (the)" is left out.
+/// A name in the table of known collaborations, or one that starts with such a name as whole words, gives the table token.
+/// Otherwise the words that mark a collaboration, such as "collaboration" or "team", and "the" are dropped, unless that would drop every word.
 ///
 /// # Inputs
 /// - `display`: the display name of the collaboration.
@@ -208,7 +181,8 @@ pub fn buildCollaborationToken(entry: &Entry, bibliography: &Bibliography) -> Op
 /// Returns the table token, or the single remaining word, or the initials of the remaining words, cleaned with [`cleanKeyToken`].
 /// Returns `collab` if no word is left.
 fn _computeCollaborationToken(display: &str) -> String {
-	let normalised = _foldWords(display);
+	let folded = _foldWords(display);
+	let normalised = ["on behalf of the ", "on behalf of ", "for the ", "the "].iter().find_map(|phrase| folded.strip_prefix(phrase)).unwrap_or(&folded);
 	for (name, token) in knownCollaborations {
 		let name = _foldWords(name);
 		if normalised == name || normalised.starts_with(&format!("{name} ")) {
@@ -217,7 +191,7 @@ fn _computeCollaborationToken(display: &str) -> String {
 	}
 
 	let tokens: Vec<&str> = normalised.split_whitespace().collect();
-	let filtered: Vec<&str> = tokens.iter().copied().filter(|word| ! collaborationWords.contains(word)).collect();
+	let filtered: Vec<&str> = tokens.iter().copied().filter(|word| *word != "the" && ! collaborationWords.contains(word) && ! collaborationEndings.contains(word)).collect();
 	let filtered = if filtered.is_empty() { tokens } else { filtered };
 
 	return match filtered.as_slice() {
@@ -232,7 +206,8 @@ fn _computeCollaborationToken(display: &str) -> String {
 
 
 /// Lowercase ASCII letters and digits of `text`, with other characters (after removing combining marks) turned into single spaces.
-/// Hyphens, plus signs and slashes therefore separate words, as in `Muon g-2` giving `muon g 2`.
+/// Hyphens and slashes therefore separate words, as in `Muon g-2` giving `muon g 2`.
+/// A plus sign is read as "plus", which keeps `MINOS+` apart from `MINOS`.
 ///
 /// # Inputs
 /// - `text`: the text to fold.
@@ -240,7 +215,7 @@ fn _computeCollaborationToken(display: &str) -> String {
 /// # Output
 /// Returns the words of the folded text, separated by single spaces.
 fn _foldWords(text: &str) -> String {
-	let folded: String = text.to_lowercase().nfd().filter(|&c| ! is_combining_mark(c)).map(|c| if c.is_ascii_lowercase() || c.is_ascii_digit() { c } else { ' ' }).collect();
+	let folded: String = text.to_lowercase().replace('+', "plus").nfd().filter(|&c| ! is_combining_mark(c)).map(|c| if c.is_ascii_lowercase() || c.is_ascii_digit() { c } else { ' ' }).collect();
 	return folded.split_whitespace().collect::<Vec<_>>().join(" ");
 }
 
@@ -512,8 +487,8 @@ fn getFirstName(entry: &Entry, bibliography: &Bibliography, field: &str, collabo
 		FieldValue::Names(list) => list.getNames().first().cloned(),
 		value => {
 			let text = bibliography.resolve(value).ok()?;
-			let part = splitNames(&text).into_iter().find(|part| ! part.is_empty())?;
-			parseName(part, collaboration).ok()
+			let part = splitNameList(field, &text).into_iter().find(|part| ! part.is_empty())?;
+			parseName(&part, collaboration).ok()
 		}
 	};
 }
@@ -643,6 +618,53 @@ mod tests {
 		// Not in the table: the words, without the stop words, give initials.
 		assert_eq!(computeTokenForName("Foo-Bar Survey Collaboration"), "fbs");
 		assert_eq!(computeTokenForName("Pierre Auger Collaboration"), "auger");
+	}
+
+	#[test]
+	fn extendedNamesKeepTheirOwnToken() {
+		let cases = [("MINOS Collaboration", "minos"), ("SNO Collaboration", "sno"), ("SNO+ Collaboration", "snoplus"), ("IceCube-Gen2 Collaboration", "icecubegen2"), ("IceCube Collaboration", "icecube"), ("KamLAND-Zen Collaboration", "kamlandzen"), ("Cherenkov Telescope Array Observatory", "ctao"), ("Cherenkov Telescope Array Consortium", "cta"), ("Daya Bay Collaboration", "dayabay"), ("Particle Data Group", "pdg")];
+		for (name, token) in cases {
+			assert_eq!(computeTokenForName(name), token, "{name}");
+		}
+	}
+
+	#[test]
+	fn leadingPhrasesAreNotPartOfTheName() {
+		let cases = [("The Pierre Auger Collaboration", "auger"), ("The LIGO Scientific Collaboration", "ligo"), ("for the IceCube Collaboration", "icecube"), ("on behalf of the Fermi-LAT Collaboration", "fermi"), ("On behalf of the CMS Collaborations", "cms")];
+		for (name, token) in cases {
+			assert_eq!(computeTokenForName(name), token, "{name}");
+		}
+	}
+
+	#[test]
+	fn collaborationsAsFirstAuthorUseTheCollaborationToken() {
+		let cases = [("CMS Collaboration", "cms"), ("{CMS Collaboration}", "cms"), ("The Pierre Auger Collaboration and Doe, J.", "auger"), ("Telescope Array", "ta"), ("Planck Team", "planck"), ("{Barnes and Noble}", "barnesandnoble"), ("Pierre Auger", "auger")];
+		for (author, token) in cases {
+			let bibliography = makeBibliography(&format!("@article{{x, author = {{{author}}}, year = {{2024}}}}"));
+			assert_eq!(buildAuthorToken(&bibliography.getEntries()[0], &bibliography), token, "{author}");
+		}
+	}
+
+	#[test]
+	fn sharedNounsGiveTheTokenOfTheFirstCollaboration() {
+		let cases = [("ATLAS and CMS Collaborations", "atlas"), ("the LIGO Scientific and Virgo Collaborations", "ligo"), ("Pierre Auger and Telescope Array Collaborations", "auger"), ("CMS, ATLAS, and LHCb Collaborations", "cms")];
+		for (name, token) in cases {
+			assert_eq!(computeTokenForName(name), token, "{name}");
+			let bibliography = makeBibliography(&format!("@article{{x, author = {{{name}}}, year = {{2024}}}}"));
+			assert_eq!(buildAuthorToken(&bibliography.getEntries()[0], &bibliography), token, "{name}");
+		}
+		let bibliography = makeBibliography("@string{a = \"the ATLAS\"}\n@article{x, collaboration = a # \" and CMS Collaborations\", year = {2024}}");
+		assert_eq!(buildBaseToken(&bibliography.getEntries()[0], &bibliography), "atlas");
+	}
+
+	#[test]
+	fn keysAreInLowerCaseWhateverTheCapitals() {
+		let cases = [("The LIGO Scientific Collaboration, the Virgo Collaboration", "ligo"), ("VIRGO COLLABORATION and KAGRA COLLABORATION", "virgo"), ("THE LIGO SCIENTIFIC AND VIRGO COLLABORATIONS", "ligo"), ("kagra collaboration", "kagra")];
+		for (name, token) in cases {
+			assert_eq!(computeTokenForName(name), token, "{name}");
+			let bibliography = makeBibliography(&format!("@article{{x, author = {{{name}}}, year = {{2024}}}}"));
+			assert_eq!(buildAuthorToken(&bibliography.getEntries()[0], &bibliography), token, "{name}");
+		}
 	}
 
 	#[test]

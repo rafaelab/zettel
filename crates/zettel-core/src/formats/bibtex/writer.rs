@@ -16,7 +16,7 @@ use super::lower::{Lowered, compress, decodePerson, decodePieces, fingerprint};
 use super::parser::{self, BlockKind, RawEntry};
 use super::{SourceDocument, isTexField, monthNames};
 use crate::model::Expansion;
-use crate::names::{NameOptions, formatName, isCollaborationField, parseBibtexNameList, parseName, spellName, splitNames, trimTrailingCommas};
+use crate::names::{NameOptions, formatName, isCollaborationField, parseBibtexNameList, parseName, protectCollaborationsInPlace, spellName, splitNameList, splitNames, trimTrailingCommas};
 use crate::tex::{MathContext, decodeBibtex, decodeBibtexIn, encodeTex, findMathContexts, getVerbatimArgument, scanMath};
 use crate::{Bibliography, CitationKey, Diagnostic, Entry, Failure, FieldValue, MacroMode, NameFields, NameList, ParseOptions, Parsed, Person, Piece, RenderOptions, Severity, StringDefinition};
 
@@ -1583,8 +1583,9 @@ impl<'a> Writer<'a> {
 		if list.isTruncated() {
 			names.push("others".to_owned());
 		}
+		protectCollaborationsInPlace(field, &mut names);
 		let line = names.join(" and ");
-		if ! names.is_empty() && splitNames(&line) != names {
+		if ! names.is_empty() && ! splitNameList(field, &line).iter().eq(names.iter()) {
 			let message = "the names run together when joined by `and`";
 			self.lose("convert.lossName", message);
 		}
@@ -1820,6 +1821,9 @@ fn _writeSpecialCharacters(text: &str) -> String {
 /// [`formatName`] ends a name without a given part in a comma where the family name has several words, or where there is a suffix.
 /// BibTeX drops that comma and misreads the name.
 /// Several words are joined by `{ }` instead, and an empty group stands for the given name of a suffixed one; [`parseName`] reads both back.
+/// An empty given name also follows a single word that would be read as a collaboration.
+///
+/// A literal name outside a collaboration field is braced even where [`parseName`] would keep it whole without braces, because BibTeX would split it.
 ///
 /// # Inputs
 /// - `person`: the person to spell.
@@ -1829,6 +1833,9 @@ fn _writeSpecialCharacters(text: &str) -> String {
 /// Returns a candidate spelling, or `None` if [`formatName`] gives none.
 /// The caller must check that it reads back.
 fn _getSpelling(person: &Person, collaboration: bool) -> Option<String> {
+	if ! collaboration && let Person::Literal(name) = person {
+		return Some(format!("{{{}}}", name.getStr()));
+	}
 	let text = formatName(person, collaboration)?;
 	let Person::Personal(name) = person else {
 		return Some(text);
@@ -1852,7 +1859,8 @@ fn _getSpelling(person: &Person, collaboration: bool) -> Option<String> {
 				joined.push(c);
 			}
 		}
-		return Some(joined);
+		let isLiteral = matches!(parseName(&joined, collaboration), Ok(Person::Literal(_)));
+		return Some(if isLiteral { format!("{joined}, {{}}") } else { joined });
 	}
 }
 
@@ -1933,6 +1941,7 @@ fn _buildStatements(bibliography: &Bibliography, entries: &[Entry], undecoded: &
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use crate::Profile;
 	use crate::{Format, LossPolicy, parse, parseSource, render};
 
 
@@ -2117,6 +2126,98 @@ mod tests {
 			assert_eq!(writeAs(&fromYaml, Format::Json, &makeOptions()), json);
 			assert_eq!(readBibtex(&writeCanonical(&fromJson)), start);
 			assert_eq!(readBibtex(&writeCanonical(&fromYaml)), start);
+		}
+	}
+
+	#[test]
+	fn collaborationsAreBracedAndSurviveEveryFormat() {
+		let start = readBibtex("@article{k, author = {CMS Collaboration and Doe, Jane}, editor = {The Telescope Array}, translator = {for the IceCube Collaboration}, collaboration = {ATLAS Collaboration}, year = {2024}}");
+		let bibtex = writeCanonical(&start);
+		for expected in ["author = {{CMS Collaboration} and Doe, Jane}", "editor = {{The Telescope Array}}", "translator = {{for the IceCube Collaboration}}", "collaboration = {ATLAS Collaboration}"] {
+			assert!(bibtex.contains(expected), "{expected}\n{bibtex}");
+		}
+		assert_eq!(readBibtex(&bibtex), start);
+		for format in [Format::Json, Format::Jsonl, Format::Yaml] {
+			for profile in [Profile::Version1, Profile::ZettelJl2] {
+				let options = RenderOptions { profile, ..makeOptions() };
+				let text = writeAs(&start, format, &options);
+				assert_eq!(readAs(text.as_bytes(), format), start, "{text}");
+				if profile == Profile::ZettelJl2 {
+					assert!(text.contains("CMS Collaboration") && ! text.contains("{CMS"), "{text}");
+				}
+			}
+		}
+	}
+
+	#[test]
+	fn sharedNounsSurviveEveryFormat() {
+		let start = readBibtex("@article{k, author = {the ATLAS and CMS Collaborations}, collaboration = {LIGO Scientific and Virgo Collaborations}, year = {2024}}");
+		let bibtex = writeCanonical(&start);
+		for expected in ["author = {{ATLAS Collaboration} and {CMS Collaboration}}", "collaboration = {LIGO Scientific Collaboration and Virgo Collaboration}"] {
+			assert!(bibtex.contains(expected), "{expected}\n{bibtex}");
+		}
+		assert_eq!(readBibtex(&bibtex), start);
+		for format in [Format::Json, Format::Jsonl, Format::Yaml] {
+			for profile in [Profile::Version1, Profile::ZettelJl2] {
+				let options = RenderOptions { profile, ..makeOptions() };
+				let text = writeAs(&start, format, &options);
+				assert_eq!(readAs(text.as_bytes(), format), start, "{text}");
+			}
+		}
+	}
+
+	#[test]
+	fn capitalsOfCollaborationsSurviveEveryFormat() {
+		let start = readBibtex("@article{k, author = {The LIGO Scientific Collaboration, the VIRGO Collaboration, and the KAGRA Collaboration}, editor = {LHCb and the eROSITA Collaborations}, collaboration = {LIGO Scientific Collaboration, Virgo Collaboration}, year = {2024}}");
+		let bibtex = writeCanonical(&start);
+		for expected in ["author = {{LIGO Scientific Collaboration} and {VIRGO Collaboration} and {KAGRA Collaboration}}", "editor = {{LHCb Collaboration} and {eROSITA Collaboration}}", "collaboration = {LIGO Scientific Collaboration and Virgo Collaboration}"] {
+			assert!(bibtex.contains(expected), "{expected}\n{bibtex}");
+		}
+		assert_eq!(readBibtex(&bibtex), start);
+		for format in [Format::Json, Format::Jsonl, Format::Yaml] {
+			for profile in [Profile::Version1, Profile::ZettelJl2] {
+				let options = RenderOptions { profile, ..makeOptions() };
+				let text = writeAs(&start, format, &options);
+				assert_eq!(readAs(text.as_bytes(), format), start, "{text}");
+			}
+		}
+	}
+
+	#[test]
+	fn literalNamesThatWouldBeRewrittenAreBraced() {
+		for names in [["The A Collaboration", "The B Collaboration"], ["A Collaboration, B Collaboration", "C Collaboration"]] {
+			for field in ["author", "collaboration"] {
+				let people = names.map(|name| Person::buildLiteral(name).unwrap());
+				let start = makeBibliography(&[(field, NameList::new(people.to_vec(), false).into())]);
+				let bibtex = writeCanonical(&start);
+				assert_eq!(readBibtex(&bibtex), start, "{bibtex}");
+				let options = RenderOptions { profile: Profile::ZettelJl2, ..makeOptions() };
+				let json = writeAs(&start, Format::Json, &options);
+				assert_eq!(readAs(json.as_bytes(), Format::Json), start, "{json}");
+			}
+		}
+	}
+
+	#[test]
+	fn pluralNamesAreBracedWhereTheirNounWouldBeShared() {
+		for field in ["author", "collaboration"] {
+			let names = ["ATLAS", "CMS Collaborations"].map(|name| Person::buildLiteral(name).unwrap());
+			let start = makeBibliography(&[(field, NameList::new(names.to_vec(), false).into())]);
+			let bibtex = writeCanonical(&start);
+			assert!(bibtex.contains("{CMS Collaborations}"), "{bibtex}");
+			assert_eq!(readBibtex(&bibtex), start, "{bibtex}");
+			let options = RenderOptions { profile: Profile::ZettelJl2, ..makeOptions() };
+			let json = writeAs(&start, Format::Json, &options);
+			assert_eq!(readAs(json.as_bytes(), Format::Json), start, "{json}");
+		}
+	}
+
+	#[test]
+	fn personsNamedAsCollaborationsAreWrittenWithoutLoss() {
+		for family in ["Virgo", "Smith Group"] {
+			let person = Person::buildPersonal(family, None, None, None).unwrap();
+			let start = makeBibliography(&[("author", NameList::new(vec![person], false).into())]);
+			assert_eq!(readBibtex(&writeCanonical(&start)), start, "{family}");
 		}
 	}
 
