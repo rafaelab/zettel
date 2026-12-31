@@ -3,11 +3,19 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use zettel_core::operations::execute::FormatName;
 use zettel_core::{Failure, Severity};
 
 use crate::diagnostics::{buildFailure, buildNote};
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Set once a result has gone to standard output.
+#[allow(non_upper_case_globals)]
+static stdoutWritten: AtomicBool = AtomicBool::new(false);
 
 
 // --------------------------------------------------------------------------------------------- //
@@ -268,6 +276,7 @@ fn _syncDirectory(_dir: &Path) {}
 // --------------------------------------------------------------------------------------------- //
 //
 /// Writes `bytes` to standard output.
+/// A write that is not empty is remembered, for [hasWrittenStdout].
 ///
 /// # Inputs
 /// - `bytes`: the bytes to write.
@@ -278,9 +287,23 @@ fn _syncDirectory(_dir: &Path) {}
 /// # Errors
 /// Returns [io::Error] when writing or flushing standard output fails.
 pub fn writeStdout(bytes: &[u8]) -> io::Result<()> {
+	if ! bytes.is_empty() {
+		stdoutWritten.store(true, Ordering::Relaxed);
+	}
 	let mut stdout = io::stdout().lock();
 	stdout.write_all(bytes)?;
 	return stdout.flush();
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Whether [writeStdout] has written anything.
+///
+/// # Output
+/// Returns `true` after a write that was not empty.
+pub fn hasWrittenStdout() -> bool {
+	return stdoutWritten.load(Ordering::Relaxed);
 }
 
 

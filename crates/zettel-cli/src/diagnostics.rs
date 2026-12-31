@@ -3,12 +3,13 @@
 //! The CLI's codes begin with `cli.`: `cli.usage`, `cli.io.read`, `cli.io.write`, `cli.io.missingLibrary`, `cli.notUtf8`, `cli.renamed`, `cli.absent`, and `cli.noRemoved`.
 //! Codes that the core reports are passed on unchanged.
 
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 
 use zettel_core::operations::execute::encodeFailure;
 use zettel_core::{Diagnostic, Failure, Severity};
 
 use crate::cli::DiagnosticsMode;
+use crate::files::hasWrittenStdout;
 
 
 // --------------------------------------------------------------------------------------------- //
@@ -66,6 +67,7 @@ pub fn buildNote(code: &'static str, severity: Severity, message: impl Into<Stri
 
 /// Writes `diagnostics` to standard error.
 /// `source` names the file that their locations refer to, when there is one.
+/// On a terminal, an empty line separates text diagnostics from a result on standard output.
 ///
 /// # Inputs
 /// - `diagnostics`: the diagnostics to write, in order.
@@ -75,6 +77,9 @@ pub fn print(diagnostics: &[Diagnostic], mode: DiagnosticsMode, source: Option<&
 	let mut stderr = io::stderr().lock();
 	match mode {
 		DiagnosticsMode::Text => {
+			if ! diagnostics.is_empty() && hasWrittenStdout() && io::stdout().is_terminal() && stderr.is_terminal() {
+				let _ = writeln!(stderr);
+			}
 			for d in diagnostics {
 				// A closed standard error cannot be reported anywhere.
 				let _ = writeln!(stderr, "{}", _formatLine(d, source));
