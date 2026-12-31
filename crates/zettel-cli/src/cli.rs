@@ -25,10 +25,10 @@ An input is replaced only with --in-place.";
 /// The `zettel` command line.
 #[derive(Debug, Parser)]
 #[command(
-    name = "zettel",
-    version,
-    about = "Convert, check and edit bibliographies in BibTeX, JSON and YAML",
-    after_help = exitStatus
+	name = "zettel",
+	version,
+	about = "Convert, check and edit bibliographies in BibTeX, JSON and YAML",
+	after_help = exitStatus
 )]
 pub struct Cli {
 	/// How diagnostics are written to standard error.
@@ -497,6 +497,15 @@ impl From<ScopeArg> for Scope {
 }
 
 /// Reads a format name as the user writes it: `bib`, `bibtex`, `json`, `yaml` or `yml`.
+///
+/// # Inputs
+/// - `text`: the format name given on the command line, compared ignoring ASCII case.
+///
+/// # Output
+/// Returns the [FormatName] that `text` names.
+///
+/// # Errors
+/// Returns `Err` with a message that lists the choices when `text` names no known format.
 fn parseFormat(text: &str) -> Result<FormatName, String> {
 	match text.to_ascii_lowercase().as_str() {
 		"bib" | "bibtex" => Ok(FormatName::Bibtex),
@@ -507,10 +516,15 @@ fn parseFormat(text: &str) -> Result<FormatName, String> {
 }
 
 /// Accepts `auto` or a style that the core knows, ignoring case.
+///
+/// # Inputs
+/// - `text`: the style name given on the command line.
+///
+/// # Output
+/// Returns `text` unchanged when it is `auto` or a style that [Style::named] knows.
+///
+/// # Errors
+/// Returns `Err` with a message that lists the choices when `text` is neither.
 fn parseStyle(text: &str) -> Result<String, String> {
-	if text.eq_ignore_ascii_case("auto") || Style::named(text).is_some() {
-		Ok(text.to_owned())
-	} else {
-		Err(format!("unknown style {text:?}: choose auto, or one of {}", Style::nameList.join(", ")))
-	}
+	if text.eq_ignore_ascii_case("auto") || Style::named(text).is_some() { Ok(text.to_owned()) } else { Err(format!("unknown style {text:?}: choose auto, or one of {}", Style::nameList.join(", "))) }
 }

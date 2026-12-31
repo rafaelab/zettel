@@ -22,6 +22,13 @@ pub enum Status {
 
 impl Status {
 	/// The status of a run that reported `diagnostics`. `failed` tells whether the run returned a failure, which always has an error.
+	///
+	/// # Inputs
+	/// - `diagnostics`: every diagnostic that the run reported.
+	/// - `failed`: whether the run returned a [zettel_core::Failure].
+	///
+	/// # Output
+	/// Returns the status of the first error, as [classify] gives it. Without an error, returns `InvalidData` when `failed` is set, and `Success` otherwise.
 	pub fn of(diagnostics: &[Diagnostic], failed: bool) -> Self {
 		match diagnostics.iter().find(|d| d.severity() == Severity::Error) {
 			Some(error) => classify(error.code()),
@@ -32,6 +39,12 @@ impl Status {
 }
 
 /// The status that an error with `code` gives.
+///
+/// # Inputs
+/// - `code`: the diagnostic code of the error.
+///
+/// # Output
+/// Returns `Usage` for codes that begin with `request.` or `cli.usage`, `Io` for `cli.io`, `Blocked` for `convert.`, and `InvalidData` for any other code.
 fn classify(code: &str) -> Status {
 	if code.starts_with("request.") || code.starts_with("cli.usage") {
 		Status::Usage

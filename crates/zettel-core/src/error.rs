@@ -47,6 +47,9 @@ pub enum ModelError {
 
 impl ModelError {
 	/// Stable diagnostic code of this error.
+	///
+	/// # Output
+	/// Returns the code of the variant, such as `model.invalidKey`, or `bibtex.undefinedMacro` for [`ModelError::UndefinedMacro`].
 	pub fn code(&self) -> &'static str {
 		match self {
 			Self::InvalidKey(_) => "model.invalidKey",
@@ -80,6 +83,11 @@ pub enum Severity {
 }
 
 /// A position in textual input.
+///
+/// # Fields
+/// - `offset`: byte offset, which is authoritative.
+/// - `line`: line, starting at 1.
+/// - `column`: column, starting at 1 and counting Unicode scalar values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Location {
 	offset: usize,
@@ -88,16 +96,31 @@ pub struct Location {
 }
 
 impl Location {
-	/// For a reader that keeps its own line index.
+	/// A location from values that a reader has already computed, for a reader that keeps its own line index.
+	///
+	/// # Inputs
+	/// - `offset`: byte offset.
+	/// - `line`: line, starting at 1.
+	/// - `column`: column, starting at 1.
+	///
+	/// # Output
+	/// Returns the location with those values.
 	pub(crate) fn new(offset: usize, line: usize, column: usize) -> Self {
 		Self { offset, line, column }
 	}
 
 	/// Locates the byte `offset` of `input`.
-	/// Lines and columns start at 1, and columns count Unicode scalar values.
-	/// An offset past the end is clamped to the end.
+	///
+	/// Lines and columns start at 1, and columns count Unicode scalar values. An offset past the end is clamped to the end.
 	///
 	/// The cost is linear in `offset`.
+	///
+	/// # Inputs
+	/// - `input`: the bytes of the text, in UTF-8.
+	/// - `offset`: the byte offset to locate.
+	///
+	/// # Output
+	/// Returns the location of the byte, or of the end of `input` when `offset` is past it.
 	pub fn fromOffset(input: &[u8], offset: usize) -> Self {
 		let offset = offset.min(input.len());
 		let before = &input[..offset];
@@ -109,20 +132,39 @@ impl Location {
 	}
 
 	/// Byte offset, which is authoritative.
+	///
+	/// # Output
+	/// Returns the byte offset from the start of the input.
 	pub fn offset(&self) -> usize {
 		self.offset
 	}
 
+	/// Line of the location.
+	///
+	/// # Output
+	/// Returns the line, starting at 1.
 	pub fn line(&self) -> usize {
 		self.line
 	}
 
+	/// Column of the location.
+	///
+	/// # Output
+	/// Returns the column, starting at 1 and counting Unicode scalar values.
 	pub fn column(&self) -> usize {
 		self.column
 	}
 }
 
 /// A structured report about input or a conversion.
+///
+/// # Fields
+/// - `code`: stable code, part of the versioned contract.
+/// - `severity`: how serious the diagnostic is.
+/// - `message`: human-readable description.
+/// - `location`: where in the input the problem lies, if known.
+/// - `entry`: citation key of the entry concerned, if any.
+/// - `field`: name of the field concerned, if any.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Diagnostic {
 	code: &'static str,
@@ -134,46 +176,101 @@ pub struct Diagnostic {
 }
 
 impl Diagnostic {
-	/// A diagnostic without a location. `code` is part of the versioned contract.
+	/// Creates a diagnostic without a location.
+	///
+	/// `code` is part of the versioned contract.
+	///
+	/// # Inputs
+	/// - `code`: stable code of the diagnostic.
+	/// - `severity`: how serious the diagnostic is.
+	/// - `message`: human-readable description.
+	///
+	/// # Output
+	/// Returns the diagnostic, with no location, entry, or field.
 	pub fn new(code: &'static str, severity: Severity, message: impl Into<String>) -> Self {
 		Self { code, severity, message: message.into(), location: None, entry: None, field: None }
 	}
 
+	/// Sets the location of the diagnostic.
+	///
+	/// # Inputs
+	/// - `location`: where in the input the problem lies.
+	///
+	/// # Output
+	/// Returns the diagnostic with that location.
 	pub fn at(mut self, location: Location) -> Self {
 		self.location = Some(location);
 		self
 	}
 
+	/// Sets the entry that the diagnostic concerns.
+	///
+	/// # Inputs
+	/// - `key`: citation key of the entry.
+	///
+	/// # Output
+	/// Returns the diagnostic with that entry.
 	pub fn inEntry(mut self, key: impl Into<String>) -> Self {
 		self.entry = Some(key.into());
 		self
 	}
 
+	/// Sets the field that the diagnostic concerns.
+	///
+	/// # Inputs
+	/// - `name`: name of the field.
+	///
+	/// # Output
+	/// Returns the diagnostic with that field.
 	pub fn inField(mut self, name: impl Into<String>) -> Self {
 		self.field = Some(name.into());
 		self
 	}
 
+	/// Stable code of the diagnostic.
+	///
+	/// # Output
+	/// Returns the code, which is part of the versioned contract.
 	pub fn code(&self) -> &'static str {
 		self.code
 	}
 
+	/// Severity of the diagnostic.
+	///
+	/// # Output
+	/// Returns the [`Severity`].
 	pub fn severity(&self) -> Severity {
 		self.severity
 	}
 
+	/// Human-readable description of the diagnostic.
+	///
+	/// # Output
+	/// Returns the message.
 	pub fn message(&self) -> &str {
 		&self.message
 	}
 
+	/// Location of the diagnostic in the input.
+	///
+	/// # Output
+	/// Returns the [`Location`], or `None` when it is not known.
 	pub fn location(&self) -> Option<Location> {
 		self.location
 	}
 
+	/// Citation key of the entry that the diagnostic concerns.
+	///
+	/// # Output
+	/// Returns the key, or `None` when the diagnostic concerns no entry.
 	pub fn entry(&self) -> Option<&str> {
 		self.entry.as_deref()
 	}
 
+	/// Name of the field that the diagnostic concerns.
+	///
+	/// # Output
+	/// Returns the name, or `None` when the diagnostic concerns no field.
 	pub fn field(&self) -> Option<&str> {
 		self.field.as_deref()
 	}
@@ -186,6 +283,8 @@ impl From<ModelError> for Diagnostic {
 }
 
 /// A value together with the diagnostics raised while producing it.
+///
+/// `value` is the result, and `diagnostics` lists what was reported on the way to it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Parsed<T> {
 	pub value: T,
@@ -193,6 +292,8 @@ pub struct Parsed<T> {
 }
 
 /// An operation that produced no value, with the reasons.
+///
+/// `diagnostics` lists the reasons. Its [`Display`](std::fmt::Display) form writes each one as `code: message`, separated by `; `.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Failure {
 	pub diagnostics: Vec<Diagnostic>,

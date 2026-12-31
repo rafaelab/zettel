@@ -12,6 +12,10 @@ use std::process::ExitCode;
 
 use clap::Parser;
 
+/// Parses the command line, runs its subcommand, and prints the diagnostics to standard error.
+///
+/// # Output
+/// Returns the exit status of the run, as [exit::Status] gives it from the diagnostics and whether the run failed.
 fn main() -> ExitCode {
 	let cli = cli::Cli::parse();
 	let mut session = commands::Session::default();

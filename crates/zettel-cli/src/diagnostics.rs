@@ -11,21 +11,47 @@ use zettel_core::{Diagnostic, Failure, Severity};
 use crate::cli::DiagnosticsMode;
 
 /// A failure with one error diagnostic.
+///
+/// # Inputs
+/// - `code`: the diagnostic code, such as `cli.io.write`.
+/// - `message`: the text that explains the error.
+///
+/// # Output
+/// Returns a [Failure] that holds one error [Diagnostic] with `code` and `message`.
 pub fn failure(code: &'static str, message: impl Into<String>) -> Failure {
 	Failure::from(Diagnostic::new(code, Severity::Error, message))
 }
 
 /// An invocation that the user got wrong (exit status 2).
+///
+/// # Inputs
+/// - `message`: the text that explains what was wrong.
+///
+/// # Output
+/// Returns a [Failure] whose error has the code `cli.usage`.
 pub fn usage(message: impl Into<String>) -> Failure {
 	failure("cli.usage", message)
 }
 
 /// A diagnostic of the given severity without a location.
+///
+/// # Inputs
+/// - `code`: the diagnostic code.
+/// - `severity`: how serious the diagnostic is.
+/// - `message`: the text of the diagnostic.
+///
+/// # Output
+/// Returns the [Diagnostic], with no location.
 pub fn note(code: &'static str, severity: Severity, message: impl Into<String>) -> Diagnostic {
 	Diagnostic::new(code, severity, message)
 }
 
 /// Writes `diagnostics` to standard error. `source` names the file that their locations refer to, when there is one.
+///
+/// # Inputs
+/// - `diagnostics`: the diagnostics to write, in order.
+/// - `mode`: whether to write one text line per diagnostic, or one JSON object.
+/// - `source`: the file that the locations refer to, when there is one.
 pub fn print(diagnostics: &[Diagnostic], mode: DiagnosticsMode, source: Option<&str>) {
 	let mut stderr = io::stderr().lock();
 	match mode {
@@ -44,6 +70,13 @@ pub fn print(diagnostics: &[Diagnostic], mode: DiagnosticsMode, source: Option<&
 }
 
 /// One line of text: the place, the severity and code, the message, and the entry or field, when there are any.
+///
+/// # Inputs
+/// - `d`: the diagnostic to format.
+/// - `source`: the file that the location refers to, when there is one.
+///
+/// # Output
+/// Returns the line, with the place (`file:line:column`, or `line:column` without a file, or nothing without a location), the severity and code, the message, and then `entry` and `field` in parentheses when they are set.
 fn line(d: &Diagnostic, source: Option<&str>) -> String {
 	let severity = match d.severity() {
 		Severity::Info => "info",

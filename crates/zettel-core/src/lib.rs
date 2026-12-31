@@ -28,12 +28,11 @@ pub enum Format {
 }
 
 /// Options of [`parse`]. The default is strict.
+///
+/// With `permissive` set, what can be repaired is repaired, and every repair is reported. `nameFields` lists the fields whose values are person names. A version 1 document states its own, the standard ones and those of its `nameFields`, and does not use this set.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ParseOptions {
-	/// Repair what can be repaired, and report every repair.
 	pub permissive: bool,
-	/// Fields whose values are person names.
-	/// A version 1 document states its own, the standard ones and those of its `nameFields`, and does not use this set.
 	pub nameFields: NameFields,
 }
 
@@ -71,6 +70,12 @@ impl Default for LossPolicy {
 
 impl LossPolicy {
 	/// Whether the loss reported under `code` is allowed.
+	///
+	/// # Inputs
+	/// - `code`: diagnostic code of the loss.
+	///
+	/// # Output
+	/// Returns `true` for every code under [`LossPolicy::AllowAll`], and for the codes listed under [`LossPolicy::Allow`].
 	pub fn allows(&self, code: &str) -> bool {
 		match self {
 			Self::Allow(codes) => codes.contains(code),
@@ -80,16 +85,32 @@ impl LossPolicy {
 }
 
 /// Options of [`render`].
+///
+/// # Fields
+/// - `profile`: shape of JSON and YAML output, as a [`Profile`].
+/// - `macros`: treatment of `@string` macros on output, as a [`MacroMode`].
+/// - `allowLoss`: which data losses are allowed, as a [`LossPolicy`].
+/// - `texAccents`: encode non-ASCII characters as TeX commands in BibTeX output.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RenderOptions {
 	pub profile: Profile,
 	pub macros: MacroMode,
 	pub allowLoss: LossPolicy,
-	/// Encode non-ASCII characters as TeX commands in BibTeX output.
 	pub texAccents: bool,
 }
 
 /// Reads a bibliography from bytes in the given format.
+///
+/// # Inputs
+/// - `input`: the bytes of the bibliography.
+/// - `format`: the format that `input` is written in.
+/// - `options`: how the input is read.
+///
+/// # Output
+/// Returns the [`Bibliography`] with the diagnostics raised while reading it.
+///
+/// # Errors
+/// Returns a [`Failure`] when the input cannot be read in the given format.
 pub fn parse(input: &[u8], format: Format, options: &ParseOptions) -> Result<Parsed<Bibliography>, Failure> {
 	match format {
 		Format::Bibtex => formats::bibtex::parse(input, options),
@@ -98,8 +119,14 @@ pub fn parse(input: &[u8], format: Format, options: &ParseOptions) -> Result<Par
 	}
 }
 
-/// The layout of a JSON or YAML document: [`Profile::ZettelJl2`] for the bare list or single entry of Zettel.jl 2.x.
-/// `None` for BibTeX, and for what cannot be read.
+/// The layout of a JSON or YAML document.
+///
+/// # Inputs
+/// - `input`: the bytes of the document.
+/// - `format`: the format that `input` is written in.
+///
+/// # Output
+/// Returns [`Profile::Version1`] for an object with `schemaVersion`, and [`Profile::ZettelJl2`] for any other well-formed document. Returns `None` for BibTeX, and for what cannot be read.
 pub fn profileOf(input: &[u8], format: Format) -> Option<Profile> {
 	match format {
 		Format::Bibtex => None,
@@ -109,6 +136,17 @@ pub fn profileOf(input: &[u8], format: Format) -> Option<Profile> {
 }
 
 /// Writes a bibliography in the given format.
+///
+/// # Inputs
+/// - `bibliography`: the bibliography to write.
+/// - `format`: the format to write it in.
+/// - `options`: the profile, macro treatment, loss policy, and TeX accent setting of the output.
+///
+/// # Output
+/// Returns the bytes of the output, with the diagnostics raised while writing it.
+///
+/// # Errors
+/// Returns a [`Failure`] when the bibliography cannot be written in the given format under `options`.
 pub fn render(bibliography: &Bibliography, format: Format, options: &RenderOptions) -> Result<Parsed<Vec<u8>>, Failure> {
 	match format {
 		Format::Bibtex => formats::bibtex::render(bibliography, options),
