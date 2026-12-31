@@ -46,12 +46,7 @@ fn requestsRoundTripAndRejectUnknownMembers() {
 	let parsed = Request::fromJson(bare).unwrap();
 	assert_eq!(parsed.operation, Operation::Parse(NoOptions {}));
 	assert_eq!(codes(&execute(&parsed).unwrap_err().diagnostics), ["request.inputCount"]);
-	for bad in [
-		r#"{"protocolVersion":1,"operation":"sort","inputs":[],"optons":{}}"#,
-		r#"{"protocolVersion":1,"operation":"sort","inputs":[],"options":{"bye":[]}}"#,
-		r#"{"protocolVersion":1,"operation":"merge","inputs":[]}"#,
-		r#"{"protocolVersion":1,"operation":"explode","inputs":[]}"#,
-	] {
+	for bad in [r#"{"protocolVersion":1,"operation":"sort","inputs":[],"optons":{}}"#, r#"{"protocolVersion":1,"operation":"sort","inputs":[],"options":{"bye":[]}}"#, r#"{"protocolVersion":1,"operation":"merge","inputs":[]}"#, r#"{"protocolVersion":1,"operation":"explode","inputs":[]}"#] {
 		let failed = Request::fromJson(bad.as_bytes()).unwrap_err();
 		assert_eq!(codes(&failed.diagnostics), ["request.invalid"], "{bad}");
 	}
@@ -344,14 +339,7 @@ fn differentPartsAreNotDuplicates() {
 #[test]
 fn signsUnitsAndWordsTellTitlesApart() {
 	let long = "A measurement of the flux of cosmic particles above";
-	let differ = [
-		("$W^+$ production", "$W^-$ production"),
-		("Search for $x < 1$", "Search for $x > 1$"),
-		("Decays of $B^{+}$ mesons", "Decays of $B^{-}$ mesons"),
-		(&format!("{long} 1 GeV"), &format!("{long} 1 TeV")),
-		(&format!("{long} the neutrino"), &format!("{long} the neutron")),
-		(&format!("{long} the proton"), &format!("{long} the photon")),
-	];
+	let differ = [("$W^+$ production", "$W^-$ production"), ("Search for $x < 1$", "Search for $x > 1$"), ("Decays of $B^{+}$ mesons", "Decays of $B^{-}$ mesons"), (&format!("{long} 1 GeV"), &format!("{long} 1 TeV")), (&format!("{long} the neutrino"), &format!("{long} the neutron")), (&format!("{long} the proton"), &format!("{long} the photon"))];
 	for (a, b) in differ {
 		for extra in ["", ", volume = 3, pages = 7", ", doi = {10.1/x}"] {
 			let (a, b) = (format!("title = {{{a}}}{extra}"), format!("title = {{{b}}}{extra}"));
