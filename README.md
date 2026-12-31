@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/rafaelab/zettel/actions/workflows/ci.yml/badge.svg)](https://github.com/rafaelab/zettel/actions/workflows/ci.yml)
 [![Documentation](https://github.com/rafaelab/zettel/actions/workflows/docs.yml/badge.svg)](https://github.com/rafaelab/zettel/actions/workflows/docs.yml)
+[![Docs](https://img.shields.io/badge/docs-dev-blue.svg)](https://rafaelab.github.io/zettel/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 

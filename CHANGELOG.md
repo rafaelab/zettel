@@ -1,8 +1,16 @@
 # Changelog
 
 
+---
+## 0.1.1 - 2026-12-31
+
+### Documentation
+
+- Update readme.
+- The documentation is published to <https://rafaelab.github.io/zettel/> on each push to `main`.
 
 
+---
 ## 0.1.0 - 2026-12-31
 
 ### Project
