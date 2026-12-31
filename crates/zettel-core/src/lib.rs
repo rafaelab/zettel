@@ -25,6 +25,14 @@ pub use operations::execute::{Request, Response, execute};
 // --------------------------------------------------------------------------------------------- //
 
 
+/// How to use the `zettel` program, command by command.
+#[doc = include_str!("../../../docs/cli.md")]
+#[cfg(doc)]
+pub mod cli {}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Worked examples of the `zettel` program.
 /// Their files and scripts are in the `examples` directory of the repository.
 #[cfg(doc)]

@@ -1,5 +1,7 @@
 # Examples
 
+New to `zettel`? Start with [the guide](../docs/cli.md), which covers every command.
+
 Each directory has a `README.md`, its input files, a script `run.sh`, and the output of that script, `expected.txt`. Run a script with `sh run.sh`; it uses `zettel` from `PATH`, or the program named by `ZETTEL`.
 
 | Directory | Task | Commands |

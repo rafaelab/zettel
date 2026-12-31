@@ -2,6 +2,10 @@
 
 ## [current]
 
+### Documentation
+
+- Added a guide to every command of `zettel` (`docs/cli.md`, also `zettel_core::cli`).
+
 ### Fixes
 
 - **Breaking:** `--in-place` refuses to delete the text between entries (`--allow-loss bibtex.lossFreeText` accepts it).
