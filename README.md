@@ -50,6 +50,9 @@ cargo install --locked --path crates/zettel-cli
 The [installation chapter](docs/book/src/start/install.md) explains each step for a computer without Rust.
 It has been tried on macOS; Linux should work but has not been tried, and Windows is not covered.
 
+Programs that call zettel from another language need the C library, not the `zettel` program.
+Each [release](https://github.com/rafaelab/zettel/releases) carries it already built for macOS, Linux, and Windows.
+
 
 ---
 ## Repository layout
