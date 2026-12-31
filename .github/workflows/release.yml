@@ -87,15 +87,12 @@ jobs:
         needs: check
         if: needs.check.outputs.publish == 'true'
         runs-on: ${{ matrix.runner }}
-        # manylinux_2_28 keeps the Linux libraries loadable on old distributions.
-        # An empty string means that the job runs on the runner itself.
         container: ${{ matrix.container }}
         permissions:
             contents: read
         strategy:
             matrix:
                 include:
-                      python: python3
                     - target: x86_64-unknown-linux-gnu
                       runner: ubuntu-latest
                       container: quay.io/pypa/manylinux_2_28_x86_64
