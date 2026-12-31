@@ -252,7 +252,8 @@ fn dataCiteArticleIsRead() {
 	assert!(matches!(&authors[1], Person::Literal(name) if name.getStr() == "Placeholder Consortium"));
 	assert_eq!(getFamily(&authors[2]), ("Roe", Some("Richard")));
 	assert!(matches!(&authors[3], Person::Literal(name) if name.getStr() == "Sample Group"));
-	assert!(parsed.diagnostics.iter().any(|d| d.getCode() == "provider.dropped" && d.getMessage().contains("subjects")));
+	// A list of objects cannot be written as a field.
+	assert_eq!(entry.get("subjects"), None);
 }
 
 

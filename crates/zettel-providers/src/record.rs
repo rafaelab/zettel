@@ -36,38 +36,6 @@ impl Report {
 	pub(crate) fn add(&mut self, severity: Severity, code: &'static str, field: &str, message: impl Into<String>) {
 		self.0.push(Diagnostic::new(code, severity, message).attachField(field));
 	}
-
-	/// Reports members of the record that carry data but are not imported.
-	///
-	/// # Inputs
-	/// - `object`: the record, or a part of it.
-	/// - `members`: the names to look for.
-	pub(crate) fn reportDropped(&mut self, object: &Object, members: &[&str]) {
-		for &name in members {
-			if object.get(name).is_some_and(_hasData) {
-				self.0.push(Diagnostic::new("provider.dropped", Severity::Info, format!("the member `{name}` of the record is not imported")));
-			}
-		}
-	}
-}
-
-
-/// Checks whether a JSON value holds anything.
-///
-/// # Inputs
-/// - `value`: the value.
-///
-/// # Output
-/// Returns `false` for `null`, a blank string, and an empty array or object.
-/// An array whose elements all hold nothing gives `false` too.
-fn _hasData(value: &Value) -> bool {
-	return match value {
-		Value::Null => false,
-		Value::String(s) => ! s.trim().is_empty(),
-		Value::Array(a) => a.iter().any(_hasData),
-		Value::Object(o) => ! o.is_empty(),
-		Value::Bool(_) | Value::Number(_) => true,
-	};
 }
 
 
@@ -90,6 +58,23 @@ pub(crate) fn getScalar(value: Option<&Value>) -> Option<String> {
 		_ => return None,
 	};
 	return (! text.is_empty()).then_some(text);
+}
+
+
+/// Reads a string, number, or boolean as trimmed text.
+///
+/// # Inputs
+/// - `value`: the value.
+///
+/// # Output
+/// Returns `None` for `null`, an array, or an object.
+fn _getPlain(value: &Value) -> Option<String> {
+	return match value {
+		Value::String(s) => Some(s.trim().to_owned()),
+		Value::Number(n) => Some(n.to_string()),
+		Value::Bool(b) => Some(b.to_string()),
+		_ => None,
+	};
 }
 
 
@@ -287,7 +272,7 @@ pub(crate) fn parsedName(name: String, field: &str, report: &mut Report) -> Opti
 /// - `report`: the diagnostics so far.
 pub(crate) struct Draft {
 	entryType: &'static str,
-	fields: Vec<(&'static str, FieldValue)>,
+	fields: Vec<(String, FieldValue)>,
 	pub(crate) report: Report,
 }
 
@@ -311,7 +296,7 @@ impl Draft {
 	/// - `value`: the text, if any.
 	pub(crate) fn addText(&mut self, name: &'static str, value: Option<String>) {
 		if let Some(value) = value {
-			self.fields.push((name, value.into()));
+			self.fields.push((name.to_owned(), value.into()));
 		}
 	}
 
@@ -322,7 +307,7 @@ impl Draft {
 	/// - `people`: the persons, in order.
 	pub(crate) fn addPeople(&mut self, name: &'static str, people: Vec<Person>) {
 		if ! people.is_empty() {
-			self.fields.push((name, NameList::new(people, false).into()));
+			self.fields.push((name.to_owned(), NameList::new(people, false).into()));
 		}
 	}
 
@@ -339,6 +324,29 @@ impl Draft {
 			self.report.add(Severity::Info, "provider.extraValues", name, format!("{others} further value(s) are not imported"));
 		}
 		self.addText(name, value);
+	}
+
+	/// Appends every other member of the record as a text field named after it, in lower case.
+	///
+	/// A member is taken when it is a string, a number, a boolean, or a list of these, joined with commas.
+	/// Objects and lists of objects cannot be written as a field and are skipped.
+	///
+	/// # Inputs
+	/// - `object`: the record.
+	/// - `consumed`: the members that are already read, under this or another name.
+	pub(crate) fn addRemaining(&mut self, object: &Object, consumed: &[&str]) {
+		for (member, value) in object {
+			let name = member.to_ascii_lowercase();
+			if consumed.contains(&member.as_str()) || self.has(&name) {
+				continue;
+			}
+			let values = value.as_array().map_or_else(|| std::slice::from_ref(value), Vec::as_slice);
+			let Some(texts) = values.iter().map(_getPlain).collect::<Option<Vec<_>>>() else { continue };
+			let joined = texts.into_iter().filter(|t| ! t.is_empty()).collect::<Vec<_>>().join(", ");
+			if let Some(text) = getProse(Some(&Value::String(joined)), &name, &mut self.report) {
+				self.fields.push((name, text.into()));
+			}
+		}
 	}
 
 	/// Checks whether the draft has the field `name`.

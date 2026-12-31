@@ -23,19 +23,25 @@ zettel fetch 10.1002/andp.19263840602
 	number = {6},
 	pages = {489-527},
 	doi = {10.1002/andp.19263840602},
-	url = {https://doi.org/10.1002/andp.19263840602}
+	url = {https://doi.org/10.1002/andp.19263840602},
+	issn = {0003-3804, 1521-3889},
+	alternative-id = {10.1002/andp.19263840602},
+	archive = {Portico},
+	is-referenced-by-count = {594},
+	language = {en},
+	member = {311},
+	prefix = {10.1002},
+	reference-count = {27},
+	references-count = {27},
+	score = {1},
+	short-container-title = {Annalen der Physik},
+	source = {Crossref},
+	update-policy = {https://doi.org/10.1002/crossmark_policy}
 }
-```
-
-The following line goes to standard error.
-
-```text
-info[provider.dropped]: the member `ISSN` of the record is not imported (entry Schrödinger1926)
 ```
 
 Check a fetched record before relying on it. In this one, and in Einstein's below:
 
-- the ISSN of the record is not imported;
 - the pages have a single hyphen, `489-527`, where BibTeX usually has `489--527`;
 - there is no `month`;
 - the publisher is given as Wiley;
@@ -64,7 +70,20 @@ Afterwards the file holds only the fetched entry:
 	number = {10},
 	pages = {891-921},
 	doi = {10.1002/andp.19053221004},
-	url = {https://doi.org/10.1002/andp.19053221004}
+	url = {https://doi.org/10.1002/andp.19053221004},
+	issn = {0003-3804, 1521-3889},
+	alternative-id = {10.1002/andp.19053221004},
+	archive = {Portico},
+	is-referenced-by-count = {3261},
+	language = {en},
+	member = {311},
+	prefix = {10.1002},
+	reference-count = {4},
+	references-count = {4},
+	score = {1},
+	short-container-title = {Annalen der Physik},
+	source = {Crossref},
+	update-policy = {https://doi.org/10.1002/crossmark_policy}
 }
 ```
 
@@ -170,7 +189,20 @@ The combined entry in `clean.bib` is:
 	month = {01},
 	year = {1905},
 	publisher = {Wiley},
-	url = {https://doi.org/10.1002/andp.19053221004}
+	url = {https://doi.org/10.1002/andp.19053221004},
+	issn = {0003-3804, 1521-3889},
+	alternative-id = {10.1002/andp.19053221004},
+	archive = {Portico},
+	is-referenced-by-count = {3261},
+	language = {en},
+	member = {311},
+	prefix = {10.1002},
+	reference-count = {4},
+	references-count = {4},
+	score = {1},
+	short-container-title = {Annalen der Physik},
+	source = {Crossref},
+	update-policy = {https://doi.org/10.1002/crossmark_policy}
 }
 ```
 

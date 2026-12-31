@@ -52,7 +52,10 @@ pub(crate) fn parse(document: &Value) -> Result<Parsed<Entry>, ProviderError> {
 	draft.addText("url", getScalar(message.get("URL")));
 	draft.addFirst("isbn", getArray(message, "ISBN"));
 
-	draft.report.reportDropped(message, &["subtitle", "abstract", "ISSN", "chair"]);
+	// A journal may have a print and an electronic ISSN: both are kept.
+	let issns = getArray(message, "ISSN").iter().filter_map(|v| getScalar(Some(v))).collect::<Vec<_>>();
+	draft.addText("issn", (! issns.is_empty()).then(|| issns.join(", ")));
+	draft.addRemaining(message, &["type", "title", "container-title", "issue", "article-number", "page", "published", "published-print", "published-online", "issued", "DOI", "URL", "ISBN", "ISSN"]);
 
 	return draft.finish();
 }

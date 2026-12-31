@@ -80,7 +80,12 @@ pub(crate) fn parse(document: &Value) -> Result<Parsed<Entry>, ProviderError> {
 	}
 	draft.addText("isbn", isbn);
 
-	draft.report.reportDropped(attributes, &["contributors", "descriptions", "relatedIdentifiers", "relatedItems", "subjects", "version", "language", "rightsList"]);
+	let isAbstract = |d: &&Value| getScalar(d.get("descriptionType")).is_some_and(|t| t.eq_ignore_ascii_case("abstract"));
+	let summary = getArray(attributes, "descriptions").iter().find(isAbstract).and_then(|d| d.get("description"));
+	let summary = getProse(summary, "abstract", &mut draft.report);
+	draft.addText("abstract", summary);
+	// `xml` is the whole record again, encoded in base 64.
+	draft.addRemaining(attributes, &["publicationYear", "xml"]);
 
 	return draft.finish();
 }

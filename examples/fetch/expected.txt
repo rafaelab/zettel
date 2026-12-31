@@ -9,14 +9,25 @@
 	number = {6},
 	pages = {489-527},
 	doi = {10.1002/andp.19263840602},
-	url = {https://doi.org/10.1002/andp.19263840602}
+	url = {https://doi.org/10.1002/andp.19263840602},
+	issn = {0003-3804, 1521-3889},
+	alternative-id = {10.1002/andp.19263840602},
+	archive = {Portico},
+	is-referenced-by-count = {594},
+	language = {en},
+	member = {311},
+	prefix = {10.1002},
+	reference-count = {27},
+	references-count = {27},
+	score = {1},
+	short-container-title = {Annalen der Physik},
+	source = {Crossref},
+	update-policy = {https://doi.org/10.1002/crossmark_policy}
 }
-info[provider.dropped]: the member `ISSN` of the record is not imported (entry Schrödinger1926)
 ## 2. -o replaces the file
 @Article{einstein1905a,
 @Book{ginzburg1969a,
 @InProceedings{axford1977a,
-info[provider.dropped]: the member `ISSN` of the record is not imported (entry Einstein1905)
 @article{Einstein1905,
 	author = {Einstein, A.},
 	title = {Zur Elektrodynamik bewegter Körper},
@@ -27,13 +38,25 @@ info[provider.dropped]: the member `ISSN` of the record is not imported (entry E
 	number = {10},
 	pages = {891-921},
 	doi = {10.1002/andp.19053221004},
-	url = {https://doi.org/10.1002/andp.19053221004}
+	url = {https://doi.org/10.1002/andp.19053221004},
+	issn = {0003-3804, 1521-3889},
+	alternative-id = {10.1002/andp.19053221004},
+	archive = {Portico},
+	is-referenced-by-count = {3261},
+	language = {en},
+	member = {311},
+	prefix = {10.1002},
+	reference-count = {4},
+	references-count = {4},
+	score = {1},
+	short-container-title = {Annalen der Physik},
+	source = {Crossref},
+	update-policy = {https://doi.org/10.1002/crossmark_policy}
 }
 ## 3. Asking DataCite for a DOI that it does not have
 error[provider.status]: the request failed with HTTP status 404
 exit status 4
 ## 4. Merge both into the library
-info[provider.dropped]: the member `ISSN` of the record is not imported (entry Schrödinger1926)
 @article{einstein1905a,
 @book{ginzburg1969a,
 @inproceedings{axford1977a,
@@ -76,7 +99,20 @@ info[cli.renamed]: citations to "Einstein1905" should now use "einstein1905a" (e
 	month = {01},
 	year = {1905},
 	publisher = {Wiley},
-	url = {https://doi.org/10.1002/andp.19053221004}
+	url = {https://doi.org/10.1002/andp.19053221004},
+	issn = {0003-3804, 1521-3889},
+	alternative-id = {10.1002/andp.19053221004},
+	archive = {Portico},
+	is-referenced-by-count = {3261},
+	language = {en},
+	member = {311},
+	prefix = {10.1002},
+	reference-count = {4},
+	references-count = {4},
+	score = {1},
+	short-container-title = {Annalen der Physik},
+	source = {Crossref},
+	update-policy = {https://doi.org/10.1002/crossmark_policy}
 }
 
 @book{ginzburg1969a,
@@ -110,7 +146,20 @@ info[cli.renamed]: citations to "Einstein1905" should now use "einstein1905a" (e
 	number = {6},
 	pages = {489-527},
 	doi = {10.1002/andp.19263840602},
-	url = {https://doi.org/10.1002/andp.19263840602}
+	url = {https://doi.org/10.1002/andp.19263840602},
+	issn = {0003-3804, 1521-3889},
+	alternative-id = {10.1002/andp.19263840602},
+	archive = {Portico},
+	is-referenced-by-count = {594},
+	language = {en},
+	member = {311},
+	prefix = {10.1002},
+	reference-count = {27},
+	references-count = {27},
+	score = {1},
+	short-container-title = {Annalen der Physik},
+	source = {Crossref},
+	update-policy = {https://doi.org/10.1002/crossmark_policy}
 }
 ## 8. Merge the same records again
 info[merge.identical]: entry 5 repeats entry 3 and is left out (entry Schrödinger1926)
