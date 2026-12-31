@@ -2,132 +2,302 @@ name: Release
 
 # Publishes the GitHub release `v<version>` when `main` carries a version of the
 # workspace (Cargo.toml) that has neither a release nor a tag yet.
+# The release carries the C library (crate zettel-ffi), built for five targets,
+# and SHA256SUMS. Zettel.jl downloads these files as Julia artifacts.
 
 on:
-  push:
-    branches: [main]
+    push:
+        branches: [main]
 
 permissions: {}
 
 # One run at a time; a running release is never cancelled.
 concurrency:
-  group: release
-  cancel-in-progress: false
+    group: release
+    cancel-in-progress: false
 
 jobs:
-  check:
-    name: Check the version
-    runs-on: ubuntu-latest
-    permissions:
-      # Nothing is written here, but only a writing token lists draft releases.
-      contents: write
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      publish: ${{ steps.state.outputs.publish }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
+    check:
+        name: Check the version
+        runs-on: ubuntu-latest
+        permissions:
+            # Nothing is written here, but only a writing token lists draft releases.
+            contents: write
+        outputs:
+            version: ${{ steps.version.outputs.version }}
+            publish: ${{ steps.state.outputs.publish }}
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
 
-      - name: Read the workspace version
-        id: version
-        shell: bash
-        run: |
-          version=$(awk '
-            /^\[/ { inside = ($0 ~ /^\[workspace\.package\][[:space:]]*$/) }
-            inside && /^version[[:space:]]*=/ {
-              split($0, part, "\"")
-              print part[2]
-              exit
-            }
-          ' Cargo.toml)
-          # The value becomes a tag name and a regular input of later steps.
-          if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::no valid version under [workspace.package] in Cargo.toml"
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+            - name: Read the workspace version
+              id: version
+              shell: bash
+              run: |
+                  version=$(awk '
+                      /^\[/ { inside = ($0 ~ /^\[workspace\.package\][[:space:]]*$/) }
+                      inside && /^version[[:space:]]*=/ {
+                          split($0, part, "\"")
+                          print part[2]
+                          exit
+                      }
+                  ' Cargo.toml)
+                  # The value becomes a tag name and a regular input of later steps.
+                  if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+                      echo "::error::no valid version under [workspace.package] in Cargo.toml"
+                      exit 1
+                  fi
+                  echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Look for the tag and the release
-        id: state
-        shell: bash
+            - name: Look for the tag and the release
+              id: state
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  VERSION: ${{ steps.version.outputs.version }}
+              run: |
+                  tag="v$VERSION"
+                  # A failed query must stop the job, not count as "absent".
+                  refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')
+                  releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
+                  if grep -Fxq "refs/tags/$tag" <<< "$refs" || grep -Fxq "$tag" <<< "$releases"; then
+                      echo "$tag exists already: nothing to do."
+                      echo "publish=false" >> "$GITHUB_OUTPUT"
+                  else
+                      echo "publish=true" >> "$GITHUB_OUTPUT"
+                  fi
+
+    test:
+        name: Test
+        needs: check
+        if: needs.check.outputs.publish == 'true'
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
+
+            - uses: dtolnay/rust-toolchain@stable
+
+            - uses: Swatinem/rust-cache@v2
+
+            - name: Run the tests
+              run: cargo test --workspace --locked
+
+    build:
+        name: Build ${{ matrix.target }}
+        needs: [check, test]
+        if: needs.check.outputs.publish == 'true'
+        runs-on: ${{ matrix.runner }}
+        # manylinux_2_28 keeps the Linux libraries loadable on old distributions.
+        # An empty string means that the job runs on the runner itself.
+        container: ${{ matrix.container }}
+        permissions:
+            contents: read
+        strategy:
+            matrix:
+                include:
+                    - target: aarch64-apple-darwin
+                      runner: macos-latest
+                      container: ''
+                      library: libzettel.dylib
+                      rustflags: -C link-arg=-Wl,-install_name,@rpath/libzettel.dylib
+                      python: python3
+                    # Cross-compiled on an Apple processor, hence without a smoke test.
+                    - target: x86_64-apple-darwin
+                      runner: macos-latest
+                      container: ''
+                      library: libzettel.dylib
+                      rustflags: -C link-arg=-Wl,-install_name,@rpath/libzettel.dylib
+                      python: ''
+                    - target: x86_64-unknown-linux-gnu
+                      runner: ubuntu-latest
+                      container: quay.io/pypa/manylinux_2_28_x86_64
+                      library: libzettel.so
+                      rustflags: ''
+                      python: /opt/python/cp312-cp312/bin/python
+                    - target: aarch64-unknown-linux-gnu
+                      runner: ubuntu-24.04-arm
+                      container: quay.io/pypa/manylinux_2_28_aarch64
+                      library: libzettel.so
+                      rustflags: ''
+                      python: /opt/python/cp312-cp312/bin/python
+                    # The C runtime is linked in: no Visual C++ redistributable needed.
+                    - target: x86_64-pc-windows-msvc
+                      runner: windows-latest
+                      container: ''
+                      library: zettel.dll
+                      rustflags: -C target-feature=+crt-static
+                      python: python
         env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          tag="v$VERSION"
-          # A failed query must stop the job, not count as "absent".
-          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')
-          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
-          if grep -Fxq "refs/tags/$tag" <<< "$refs" || grep -Fxq "$tag" <<< "$releases"; then
-            echo "$tag exists already: nothing to do."
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          fi
+            TARGET: ${{ matrix.target }}
+            LIBRARY: ${{ matrix.library }}
+            VERSION: ${{ needs.check.outputs.version }}
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
 
-  test:
-    name: Test
-    needs: check
-    if: needs.check.outputs.publish == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
+            # No cache: released files are built from scratch.
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  targets: ${{ matrix.target }}
 
-      - uses: dtolnay/rust-toolchain@stable
+            - name: Build the library
+              shell: bash
+              env:
+                  RUSTFLAGS: ${{ matrix.rustflags }}
+                  # Read by the Apple targets only.
+                  MACOSX_DEPLOYMENT_TARGET: '11.0'
+              run: cargo build --release --locked -p zettel-ffi --target "$TARGET"
 
-      - uses: Swatinem/rust-cache@v2
+            - name: Package the library
+              shell: bash
+              env:
+                  # Keeps the `._` files of macOS out of the archive.
+                  COPYFILE_DISABLE: '1'
+              run: |
+                  stage="stage/$TARGET"
+                  mkdir -p "$stage/lib" "$stage/include" dist
+                  cp "${CARGO_TARGET_DIR:-target}/$TARGET/release/$LIBRARY" "$stage/lib/"
+                  cp crates/zettel-ffi/include/zettel.h "$stage/include/"
+                  cp LICENSE "$stage/"
+                  chmod 755 "$stage/lib/$LIBRARY"
+                  # Relative paths: GNU tar reads `D:` as the name of a remote host.
+                  archive="libzettel-v$VERSION-$TARGET.tar.gz"
+                  (cd "$stage" && tar --no-xattrs -czf "../../dist/$archive" lib include LICENSE)
+                  tar -tvzf "dist/$archive"
+                  # Julia hashes the unpacked tree with the executable bits, so that the
+                  # library must be listed as executable, on Windows as well.
+                  if ! tar -tvzf "dist/$archive" | grep -Eq "^-rwxr-xr-x.* lib/$LIBRARY\$"; then
+                      echo "::error::lib/$LIBRARY is not executable in the archive"
+                      exit 1
+                  fi
 
-      - name: Run the tests
-        run: cargo test --workspace --locked
+            - name: Check the library
+              shell: bash
+              run: |
+                  library="stage/$TARGET/lib/$LIBRARY"
+                  case $TARGET in
+                      *-apple-darwin)
+                          otool -L "$library"
+                          name=$(otool -D "$library" | tail -n 1)
+                          if [[ $name != "@rpath/$LIBRARY" ]]; then
+                              echo "::error::unexpected install name: $name"
+                              exit 1
+                          fi
+                          minimum=$(otool -l "$library" | awk '$1 == "minos" { print $2 }')
+                          if [[ $minimum != 11.0 ]]; then
+                              echo "::error::unexpected minimum version of macOS: $minimum"
+                              exit 1
+                          fi
+                          ;;
+                      *-linux-gnu)
+                          needed=$(objdump -T "$library" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -n 1)
+                          echo "newest glibc symbol version: $needed"
+                          if [[ $(printf '%s\n' "${needed#GLIBC_}" 2.28 | sort -V | tail -n 1) != 2.28 ]]; then
+                              echo "::error::the library needs a glibc newer than 2.28"
+                              exit 1
+                          fi
+                          ;;
+                      *-windows-msvc)
+                          if grep -aiqE 'vcruntime[0-9_]*\.dll|api-ms-win-crt[a-z0-9-]*\.dll' "$library"; then
+                              echo "::error::the C runtime is not linked statically"
+                              exit 1
+                          fi
+                          ;;
+                  esac
 
-  release:
-    name: Create the release
-    needs: [check, test]
-    runs-on: ubuntu-latest
-    # Separate from the tests, so that no build script sees a writing token.
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
+            # Loads the library as it comes out of the archive.
+            - name: Load the library
+              if: matrix.python != ''
+              shell: bash
+              env:
+                  PYTHON: ${{ matrix.python }}
+              run: |
+                  mkdir -p "unpacked/$TARGET"
+                  tar -xzf "dist/libzettel-v$VERSION-$TARGET.tar.gz" -C "unpacked/$TARGET"
+                  "$PYTHON" -I -c '
+                  import ctypes, os, sys
+                  library = ctypes.CDLL(os.path.abspath(sys.argv[1]))
+                  library.zettelAbiVersion.restype = ctypes.c_uint32
+                  version = library.zettelAbiVersion()
+                  print("ABI version", version)
+                  sys.exit(0 if version == 1 else 1)
+                  ' "unpacked/$TARGET/lib/$LIBRARY"
 
-      - name: Create the tag and the release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.check.outputs.version }}
-        run: |
-          # The body of `## [<name>]`, up to the next `## ` heading, without
-          # blank lines at either end. `### ` subsections are part of it.
-          section() {
-            awk -v heading="## [$1]" '
-              /^## / { inside = (index($0, heading) == 1); next }
-              !inside { next }
-              /^[[:space:]]*$/ { if (started) blank = blank "\n"; next }
-              { printf "%s%s\n", blank, $0; blank = ""; started = 1 }
-            ' CHANGELOG.md
-          }
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: libzettel-${{ matrix.target }}
+                  path: dist/*.tar.gz
+                  if-no-files-found: error
 
-          notes="$RUNNER_TEMP/notes.md"
-          section "$VERSION" > "$notes"
-          if [[ ! -s $notes ]]; then
-            section current > "$notes"
-          fi
+    release:
+        name: Create the release
+        needs: [check, test, build]
+        runs-on: ubuntu-latest
+        # Separate from the tests, so that no build script sees a writing token.
+        permissions:
+            contents: write
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
 
-          if [[ -s $notes ]]; then
-            options=(--notes-file "$notes")
-          else
-            options=(--generate-notes)
-          fi
-          if [[ ${VERSION%%+*} == *-* ]]; then
-            options+=(--prerelease)
-          fi
+            - uses: actions/download-artifact@v8
+              with:
+                  pattern: libzettel-*
+                  path: dist
+                  merge-multiple: true
 
-          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --title "v$VERSION" "${options[@]}"
+            - name: Write the checksums
+              shell: bash
+              run: |
+                  cd dist
+                  archives=(libzettel-*.tar.gz)
+                  if (( ${#archives[@]} != 5 )); then
+                      echo "::error::expected 5 archives, found ${#archives[@]}"
+                      exit 1
+                  fi
+                  sha256sum "${archives[@]}" > SHA256SUMS
+                  cat SHA256SUMS
+
+            - name: Create the tag and the release
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  VERSION: ${{ needs.check.outputs.version }}
+              run: |
+                  # The body of `## [<name>]`, up to the next `## ` heading, without
+                  # blank lines at either end. `### ` subsections are part of it.
+                  section() {
+                      awk -v heading="## [$1]" '
+                          /^## / { inside = (index($0, heading) == 1); next }
+                          !inside { next }
+                          /^[[:space:]]*$/ { if (started) blank = blank "\n"; next }
+                          { printf "%s%s\n", blank, $0; blank = ""; started = 1 }
+                      ' CHANGELOG.md
+                  }
+
+                  notes="$RUNNER_TEMP/notes.md"
+                  section "$VERSION" > "$notes"
+                  if [[ ! -s $notes ]]; then
+                      section current > "$notes"
+                  fi
+
+                  if [[ -s $notes ]]; then
+                      options=(--notes-file "$notes")
+                  else
+                      options=(--generate-notes)
+                  fi
+                  if [[ ${VERSION%%+*} == *-* ]]; then
+                      options+=(--prerelease)
+                  fi
+
+                  # With files to upload, `gh` publishes only once all of them are there.
+                  gh release create "v$VERSION" dist/libzettel-*.tar.gz dist/SHA256SUMS \
+                      --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+                      --title "v$VERSION" "${options[@]}"
