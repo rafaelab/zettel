@@ -2,7 +2,7 @@ name: release
 
 # Publishes the GitHub release `v<version>` when `main` carries a version of the workspace (Cargo.toml) that has neither a release nor a tag yet.
 # It runs after the workflow ci (ci.yml), which runs the tests, has succeeded on a push to `main`, and releases the commit that CI tested.
-# The release carries the C library (crate zettel-ffi), built for three targets, and SHA256SUMS.
+# The release carries the C library (crate zettel-ffi), built for five targets, and SHA256SUMS.
 # Zettel.jl downloads these files as Julia artifacts.
 # 
 # (Done by Claude Opus 5.6)
@@ -93,6 +93,12 @@ jobs:
         strategy:
             matrix:
                 include:
+                    - target: aarch64-apple-darwin
+                      runner: macos-latest
+                      container: ''
+                      library: libzettel.dylib
+                      rustflags: -C link-arg=-Wl,-install_name,@rpath/libzettel.dylib
+                      python: python3
                     - target: x86_64-unknown-linux-gnu
                       runner: ubuntu-latest
                       container: quay.io/pypa/manylinux_2_28_x86_64
@@ -107,6 +113,12 @@ jobs:
                       python: /opt/python/cp312-cp312/bin/python
                     - target: x86_64-pc-windows-msvc
                       runner: windows-latest
+                      container: ''
+                      library: zettel.dll
+                      rustflags: -C target-feature=+crt-static
+                      python: python
+                    - target: aarch64-pc-windows-msvc
+                      runner: windows-11-arm
                       container: ''
                       library: zettel.dll
                       rustflags: -C target-feature=+crt-static
@@ -191,6 +203,13 @@ jobs:
                           ;;
                   esac
 
+            # An x64 Python, run under emulation, cannot load an ARM64 library.
+            - uses: actions/setup-python@v7
+              if: matrix.target == 'aarch64-pc-windows-msvc'
+              with:
+                  python-version: '3.13'
+                  architecture: arm64
+
             # Loads the library as it comes out of the archive.
             - name: Load the library
               if: matrix.python != ''
@@ -240,7 +259,7 @@ jobs:
                   cd build
                   shopt -s nullglob
                   archives=(libzettel-*.tar.gz)
-                  expected=3
+                  expected=5
                   if (( ${#archives[@]} != expected )); then
                       echo "::error::expected $expected archives, found ${#archives[@]}"
                       exit 1
