@@ -1,4 +1,4 @@
-name: Documentation
+name: documentation
 
 on:
     push:
@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
     group: docs-${{ github.ref }}
-    # A deployment that has started is left to finish.
+    # a deployment that has started is left to finish.
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

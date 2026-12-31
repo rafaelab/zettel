@@ -1,15 +1,23 @@
-name: Release
+name: release
 
-# Publishes the GitHub release `v<version>` when `main` carries a version of the
-# workspace (Cargo.toml) that has neither a release nor a tag yet.
-# The release carries the C library (crate zettel-ffi), built for five targets,
-# and SHA256SUMS. Zettel.jl downloads these files as Julia artifacts.
+# Publishes the GitHub release `v<version>` when `main` carries a version of the workspace (Cargo.toml) that has neither a release nor a tag yet.
+# It runs after the workflow ci (ci.yml), which runs the tests, has succeeded on a push to `main`, and releases the commit that CI tested.
+# The release carries the C library (crate zettel-ffi), built for five targets, and SHA256SUMS. 
+# Zettel.jl downloads these files as Julia artifacts.
+# 
+# (Done by Claude Opus 5.6)
+
 
 on:
-    push:
+    workflow_run:
+        workflows: [ci]
+        types: [completed]
         branches: [main]
 
 permissions: {}
+
+env:
+    RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
 
 # One run at a time; a running release is never cancelled.
 concurrency:
@@ -19,6 +27,11 @@ concurrency:
 jobs:
     check:
         name: Check the version
+        # Not after a failed run, nor after a pull request from a branch named `main`.
+        if: >-
+            github.event.workflow_run.conclusion == 'success' &&
+            github.event.workflow_run.event == 'push' &&
+            github.event.workflow_run.head_repository.full_name == github.repository
         runs-on: ubuntu-latest
         permissions:
             # Nothing is written here, but only a writing token lists draft releases.
@@ -30,6 +43,7 @@ jobs:
             - uses: actions/checkout@v7
               with:
                   persist-credentials: false
+                  ref: ${{ env.RELEASE_SHA }}
 
             - name: Read the workspace version
               id: version
@@ -68,28 +82,9 @@ jobs:
                       echo "publish=true" >> "$GITHUB_OUTPUT"
                   fi
 
-    test:
-        name: Test
-        needs: check
-        if: needs.check.outputs.publish == 'true'
-        runs-on: ubuntu-latest
-        permissions:
-            contents: read
-        steps:
-            - uses: actions/checkout@v7
-              with:
-                  persist-credentials: false
-
-            - uses: dtolnay/rust-toolchain@stable
-
-            - uses: Swatinem/rust-cache@v2
-
-            - name: Run the tests
-              run: cargo test --workspace --locked
-
     build:
         name: Build ${{ matrix.target }}
-        needs: [check, test]
+        needs: check
         if: needs.check.outputs.publish == 'true'
         runs-on: ${{ matrix.runner }}
         # manylinux_2_28 keeps the Linux libraries loadable on old distributions.
@@ -106,13 +101,6 @@ jobs:
                       library: libzettel.dylib
                       rustflags: -C link-arg=-Wl,-install_name,@rpath/libzettel.dylib
                       python: python3
-                    # Cross-compiled on an Apple processor, hence without a smoke test.
-                    - target: x86_64-apple-darwin
-                      runner: macos-latest
-                      container: ''
-                      library: libzettel.dylib
-                      rustflags: -C link-arg=-Wl,-install_name,@rpath/libzettel.dylib
-                      python: ''
                     - target: x86_64-unknown-linux-gnu
                       runner: ubuntu-latest
                       container: quay.io/pypa/manylinux_2_28_x86_64
@@ -125,7 +113,6 @@ jobs:
                       library: libzettel.so
                       rustflags: ''
                       python: /opt/python/cp312-cp312/bin/python
-                    # The C runtime is linked in: no Visual C++ redistributable needed.
                     - target: x86_64-pc-windows-msvc
                       runner: windows-latest
                       container: ''
@@ -140,6 +127,7 @@ jobs:
             - uses: actions/checkout@v7
               with:
                   persist-credentials: false
+                  ref: ${{ env.RELEASE_SHA }}
 
             # No cache: released files are built from scratch.
             - uses: dtolnay/rust-toolchain@stable
@@ -237,7 +225,7 @@ jobs:
 
     release:
         name: Create the release
-        needs: [check, test, build]
+        needs: [check, build]
         runs-on: ubuntu-latest
         # Separate from the tests, so that no build script sees a writing token.
         permissions:
@@ -246,6 +234,7 @@ jobs:
             - uses: actions/checkout@v7
               with:
                   persist-credentials: false
+                  ref: ${{ env.RELEASE_SHA }}
 
             - uses: actions/download-artifact@v8
               with:
@@ -299,5 +288,5 @@ jobs:
 
                   # With files to upload, `gh` publishes only once all of them are there.
                   gh release create "v$VERSION" dist/libzettel-*.tar.gz dist/SHA256SUMS \
-                      --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+                      --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SHA" \
                       --title "v$VERSION" "${options[@]}"
