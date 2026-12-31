@@ -94,7 +94,7 @@ A few commands take a slightly different route:
 | Command | Difference |
 |---|---|
 | `fetch` | Starts from a DOI: `commands/fetch.rs` calls `zettel-providers`, and `transport.rs` goes online |
-| `aux`, `bbl`, `cited`, `bbl-keys` | Work on the files that LaTeX writes: `commands/aux.rs` finds them, `zettel-core/src/latex/` understands them |
+| `aux`, `bbl`, `cited`, `bbl-keys` | Work on the files that LaTeX writes: `commands/auxFile.rs` finds them, `zettel-core/src/latex/` understands them |
 | `convert` from BibTeX to BibTeX | Reformats the file as written (`formats/bibtex/writer.rs`) instead of going through the model alone |
 
 ## Where to look to change something

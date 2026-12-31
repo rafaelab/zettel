@@ -4,6 +4,8 @@
 ---
 ## 0.1.2 - 2026-12-31
 
+- Fixed: the repository could not be checked out on Windows, where `aux.rs` is a reserved file name; both files are now `auxFile.rs`.
+
 ### Names of collaborations
 
 - **Breaking:** a name without a comma that is recognised as a collaboration is read as a literal name in every field, where it was read as a person (`CMS Collaboration` gave the family name `Collaboration` and the given name `CMS`). It is recognised if it has the word "collaboration" or "consortium" (or a plural), if it ends in "team", "experiment", "project", or "group" after another word, or if the whole of it (ignoring case, hyphens, and a leading "The") is a known collaboration. Bare `Pierre Auger` stays a person, and names with a comma are unchanged.

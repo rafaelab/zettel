@@ -1,7 +1,7 @@
 //! The subcommands.
 //! Each handler turns its arguments into one core request, or into a few of them for the `.aux` and `.bbl` files, and leaves the rest to `job`.
 
-mod aux;
+mod auxFile;
 mod bibliography;
 #[cfg(feature = "fetch")]
 mod fetch;
@@ -61,10 +61,10 @@ pub fn dispatch(cli: &Cli, session: &mut Session) -> Result<(), Failure> {
 		Command::Duplicates(args) => bibliography::runDuplicates(args, session),
 		Command::Deduplicate(args) => bibliography::deduplicate(args, session),
 		Command::Keys(args) => bibliography::runKeys(args, session),
-		Command::Aux(args) => aux::runAux(args, session),
-		Command::Bbl(args) => aux::runBbl(args, session),
-		Command::Cited(args) => aux::runCited(args, session),
-		Command::BblKeys(args) => aux::runBblKeys(args, session),
+		Command::Aux(args) => auxFile::runAux(args, session),
+		Command::Bbl(args) => auxFile::runBbl(args, session),
+		Command::Cited(args) => auxFile::runCited(args, session),
+		Command::BblKeys(args) => auxFile::runBblKeys(args, session),
 		#[cfg(feature = "fetch")]
 		Command::Fetch(args) => fetch::fetch(args, &crate::transport::Http::new(), session),
 	};

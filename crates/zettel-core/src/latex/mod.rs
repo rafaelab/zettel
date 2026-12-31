@@ -22,14 +22,14 @@
 //! Every character of a value reaches the output, escaped where TeX needs it, and each change to how a value reads is reported.
 //! Commands written in a TeX field are passed through, so a macro that the document does not define, such as `\aap`, stays an error of LaTeX.
 
-mod aux;
+mod auxFile;
 mod bbl;
 mod escape;
 mod style;
 #[cfg(test)]
 mod tests;
 
-pub use aux::{AuxData, parseAux};
+pub use auxFile::{AuxData, parseAux};
 pub use bbl::{Bbl, parseBblKeys, renderBbl};
 pub use style::{Labels, Order, Style, Variant};
 
