@@ -1621,7 +1621,7 @@ mod tests {
 	#[test]
 	fn memberOrderIsKept() {
 		let out = write(&read(&makeEntryWith(r#"{"year": "1", "Title": "t", "abc": ""}"#)), &RenderOptions::default());
-		let [year, title, abc] = ["\"year\"", "\"Title\"", "\"abc\""].map(|n| out.find(n).unwrap());
+		let [year, title, abc] = ["\"year\"", "\"title\"", "\"abc\""].map(|n| out.find(n).unwrap());
 		assert!(year < title && title < abc, "{out}");
 	}
 

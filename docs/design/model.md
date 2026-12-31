@@ -195,7 +195,7 @@ Fields of public types are private; constructors and setters enforce the invaria
 1. A `Bibliography` is an ordered sequence, never a map. A key index is a cache of type key to *list* of positions.
 2. A citation key is non-empty and contains no whitespace, comma, or brace. Keys are compared exactly. Keys differing only in case are reported, because classic BibTeX treats citation keys case-insensitively.
 3. Lookup by an ambiguous key is an error that lists the positions; it never picks one silently. Operations may address an entry by position.
-4. Field names are unique within an entry under ASCII case folding. The BibTeX reader lowercases them (as pybtex-based reading does now); JSON and YAML readers preserve the given spelling.
+4. Field names are unique within an entry under ASCII case folding. They are stored in ASCII lower case, whatever the format they were read from.
 5. Only name fields hold `Names`: `author`, `editor`, `translator`, `collaboration`, `externalauthor`, `collaborationauthor` (the list in `entry.jl`). The set is configurable. A name field holds an `Expression` only when its source refers to a macro; a plain string given to a name field is parsed into `Names`.
 6. `Personal.family` is non-empty. No part of a personal name contains the bare word `and` (any case) outside braces; a literal may contain it.
 7. `others` is not a person; it sets `truncated`.
@@ -560,7 +560,7 @@ Citation styles and `.bbl`/`.aux` handling (`styles/`, `texAux.jl`) are a large 
 | 8 | Implicit normalisation | (a) keep Zettel.jl behaviour; (b) explicit operations only | (b) |
 | 9 | Duplicate keys | (a) reject; (b) last wins; (c) retain, report, require a policy | (c) |
 | 10 | C ABI surface | (a) contract as written; (b) single `execute` plus diagnostics buffer | (b) |
-| 11 | Field name case | (a) lowercase everywhere; (b) lowercase from BibTeX only, preserve in JSON and YAML | (b); Julia's `getField` lowercases the query, so mixed-case JSON keys are invisible to it today |
+| 11 | Field name case | (a) lowercase everywhere; (b) lowercase from BibTeX only, preserve in JSON and YAML | (a); Julia's `getField` lowercases the query, so mixed-case JSON keys are invisible to it today |
 
 Less costly, but still open:
 

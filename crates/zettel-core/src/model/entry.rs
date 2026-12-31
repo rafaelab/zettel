@@ -298,7 +298,7 @@ impl Fields {
 
 	/// Iterates over the fields, as name and value pairs.
 	///
-	/// Names, as spelt, and values in their order.
+	/// Names, in lower case, and values in their order.
 	///
 	/// # Output
 	/// Returns an iterator of `(name, value)` pairs, in order.
@@ -334,7 +334,7 @@ impl Fields {
 /// # Fields
 /// - `key`: the citation key.
 /// - `entryType`: the entry type, as spelt.
-/// - `fields`: the fields, in order, unique under ASCII case folding.
+/// - `fields`: the fields, in order, with unique names in ASCII lower case.
 /// - `extensions`: namespaced data that BibTeX cannot express.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
@@ -432,7 +432,7 @@ impl Entry {
 	/// # Errors
 	/// Returns the errors of `NameFields::check`, and [`ModelError::DuplicateField`] when the name is already present.
 	pub fn addWith(&mut self, name: impl Into<String>, value: impl Into<FieldValue>, nameFields: &NameFields) -> Result<(), ModelError> {
-		let (name, value) = (name.into(), value.into());
+		let (name, value) = (name.into().to_ascii_lowercase(), value.into());
 		nameFields.check(&name, &value)?;
 		if self.fields.findPosition(&name).is_some() {
 			return Err(ModelError::DuplicateField(name));
@@ -441,7 +441,7 @@ impl Entry {
 		return Ok(());
 	}
 
-	/// Replaces the value of a field, keeping its position and spelling, or appends the field.
+	/// Replaces the value of a field, keeping its position, or appends the field.
 	///
 	/// Returns the previous value.
 	/// The name fields are those of [`NameFields::default`].
@@ -472,7 +472,7 @@ impl Entry {
 	/// # Errors
 	/// Returns the errors of `NameFields::check`.
 	pub fn setWith(&mut self, name: impl Into<String>, value: impl Into<FieldValue>, nameFields: &NameFields) -> Result<Option<FieldValue>, ModelError> {
-		let (name, value) = (name.into(), value.into());
+		let (name, value) = (name.into().to_ascii_lowercase(), value.into());
 		nameFields.check(&name, &value)?;
 		match self.fields.findPosition(&name) {
 			Some(i) => return Ok(Some(std::mem::replace(&mut self.fields.0[i].1, value))),
@@ -573,7 +573,7 @@ mod tests {
 		assert_eq!(entry.add("title", "B"), Err(ModelError::DuplicateField("title".into())));
 		assert_eq!(entry.set("TITLE", "C"), Ok(Some("A".into())));
 		let names: Vec<_> = entry.getFields().iter().map(|(n, _)| n).collect();
-		assert_eq!(names, ["Title", "year"]);
+		assert_eq!(names, ["title", "year"]);
 		assert_eq!(entry.remove("tItLe"), Some("C".into()));
 		assert_eq!(entry.getFields().len(), 1);
 	}
@@ -591,7 +591,7 @@ mod tests {
 	fn onlyNameFieldsHoldNames() {
 		let mut entry = makeEntry();
 		let names = NameList::default();
-		assert_eq!(entry.add("Author", "Doe, J."), Err(ModelError::NamesExpected("Author".into())));
+		assert_eq!(entry.add("Author", "Doe, J."), Err(ModelError::NamesExpected("author".into())));
 		assert_eq!(entry.add("title", names.clone()), Err(ModelError::UnexpectedNames("title".into())));
 		entry.add("Author", names.clone()).unwrap();
 		assert_eq!(entry.set("author", "Doe, J."), Err(ModelError::NamesExpected("author".into())));

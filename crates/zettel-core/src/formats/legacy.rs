@@ -439,7 +439,7 @@ mod tests {
 		let kinds: Vec<_> = entries.iter().map(|e| e.getEntryType().getStr()).collect();
 		assert_eq!(kinds, ["my_type", "String_", "misc"]);
 		let fields: Vec<_> = entries[0].getFields().iter().map(|(n, _)| n).collect();
-		assert_eq!(fields, ["a_b_2", "a_b", "A_B_3", "field", "author", "j"]);
+		assert_eq!(fields, ["a_b_2", "a_b", "a_b_3", "field", "author", "j"]);
 		assert_eq!(getAuthors(&parsed.value).getNames(), [makeName("Doe, J.")]);
 		for code in ["model.invalidEntryType", "model.emptyEntryType", "model.invalidFieldName", "model.emptyFieldName", "model.invalidMacroName"] {
 			assert!(getCodes(&parsed.diagnostics).contains(&code), "{code}");
@@ -482,7 +482,7 @@ mod tests {
 		let bibliography = parse(text.as_bytes(), &options).unwrap().value;
 		let out = render(&bibliography, &makeLegacyOptions()).unwrap().value;
 		let out = String::from_utf8(out).unwrap();
-		assert!(out.contains(r#""Author": "Doe, J. and others""#), "{out}");
+		assert!(out.contains("\"author\": [\n"), "{out}");
 		assert!(out.contains(r#""advisor": "{Barnes and Noble}""#), "{out}");
 		assert!(out.contains("\"editor\": [\n"), "{out}");
 		assert_eq!(parse(out.as_bytes(), &options).unwrap().value, bibliography);

@@ -9,6 +9,7 @@
 - `merge --policy combine` refuses entries that are plainly different works.
 - `fetch -o -`, and an output name with an unknown extension, give BibTeX.
 - On a terminal, an empty line separates diagnostics from the result.
+- **Breaking:** field names are stored and written in lower case, also when read from JSON or YAML.
 
 ### Rust API
 
