@@ -85,7 +85,7 @@ const punctuation: &[(char, &str)] = &[('‘', "`"), ('’', "'"), ('…', "\\ld
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
 	/// Running text.
-	Text,
+	Text, 
 	/// Math, where a character with no math command is kept as UTF-8.
 	Math,
 	/// Greek letters become math commands; other characters stay as they are.

@@ -1,7 +1,6 @@
 //! The HTTP client behind `fetch`: the [Transport] of the providers, on `ureq`.
 
 use std::time::Duration;
-
 use zettel_providers::{HttpRequest, HttpResponse, Transport, TransportError};
 
 
