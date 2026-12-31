@@ -4,6 +4,8 @@
 .codex
 AGENTS.md
 CLAUDE.md
-target
-Cargo.lock
+build/
+dist/
+target/
+
 
