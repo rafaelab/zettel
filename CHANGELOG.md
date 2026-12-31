@@ -2,6 +2,33 @@
 
 
 ---
+## 0.1.2 - 2026-12-31
+
+### Names of collaborations
+
+- **Breaking:** a name without a comma that is recognised as a collaboration is read as a literal name in every field, where it was read as a person (`CMS Collaboration` gave the family name `Collaboration` and the given name `CMS`). It is recognised if it has the word "collaboration" or "consortium" (or a plural), if it ends in "team", "experiment", "project", or "group" after another word, or if the whole of it (ignoring case, hyphens, and a leading "The") is a known collaboration. Bare `Pierre Auger` stays a person, and names with a comma are unchanged.
+- **Breaking:** collaborations that share a plural noun are split: `the ATLAS, CMS, and LHCb Collaborations` gives `ATLAS Collaboration`, `CMS Collaboration`, and `LHCb Collaboration` (and the same for `Consortia`). A preceding name takes the noun only if it is recognisably a collaboration, so persons and braced names are unchanged.
+- Collaborations separated by commas, such as `The LIGO Scientific Collaboration, the Virgo Collaboration, and the KAGRA Collaboration`, are read as one name each; they were read as a person (`Family, Given`), or refused for too many commas. Every piece must name a collaboration.
+- **Breaking:** where two or more collaborations follow one another, each loses a leading "the", "for the", or "on behalf of"; a single one, and names in braces, stay as written. Capitals are kept.
+- BibTeX output braces such names. The `zetteljl2` profile writes them without braces, except where reading them back would change them. `name.ambiguous` is no longer reported for them.
+- **Breaking:** generated keys of an entry whose first author is such a name use the collaboration token (`cms`), also where the name is in braces (which gave `cmscollaboration`).
+- **Breaking:** the key token of a collaboration ignores a leading "the", "for the", or "on behalf of (the)": `The Pierre Auger Collaboration` gives `auger`, where it gave `pa`.
+- A person whose family name alone would be read as a collaboration is written to BibTeX without loss, with an empty given name.
+- The list of known collaborations was extended with names of high-energy and astroparticle physics, such as `IceCube`, `H.E.S.S.`, `KM3NeT`, `Hyper-Kamiokande`, and `Daya Bay`.
+- **Breaking:** a plus sign is read as "plus" in collaboration key tokens: `MINOS Collaboration` gives `minos`, where it gave `minosplus`.
+- A provider name that is kept whole is reported as `provider.literalName`, not `provider.parsedName`.
+
+### C interface
+
+- Added `zettelBuildDoiRequest` and `zettelParseDoiResponse`, which give the web request for the record of a DOI (Crossref or DataCite) and read the answer. The library still uses no network: the caller sends the request. The ABI version stays 1.
+- The status `zettelIo`, so far reserved, is returned by `zettelParseDoiResponse` for an HTTP status other than 200.
+
+### Releases
+
+- Each release now carries the C library prebuilt for macOS and Linux (x86-64 and ARM64) and for Windows (x86-64), with the header, the licence, and a `SHA256SUMS` file.
+
+
+---
 ## 0.1.1 - 2026-12-31
 
 ### Documentation
