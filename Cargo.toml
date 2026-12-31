@@ -19,3 +19,8 @@ license = "MIT"
 # release builds and tests, whose dev-dependencies also enable it, agree.
 serde_json = { version = "1", features = ["float_roundtrip"] }
 thiserror = "2"
+
+# The author names identifiers in lowerCamelCase.
+[workspace.lints.rust]
+non_snake_case = "allow"
+non_upper_case_globals = "allow"

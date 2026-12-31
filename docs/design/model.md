@@ -262,7 +262,7 @@ Ingestion keeps every entry and reports each collision. `validate` treats them a
 | Empty name list | `Names([])` | `author = {}` | `"author": []` (`""` accepted on input, in the standard six also by the schema) |
 | Null | not representable | not expressible | `null` rejected |
 
-In edit requests to `zettel_execute` (not in documents), `null` means "delete this field". Canonical writers never omit an empty field; `dropEmpty` is an explicit normalisation. In YAML, `note:` and `note: ~` are null and are rejected with a message that suggests `""`.
+In edit requests to `zettelExecute` (not in documents), `null` means "delete this field". Canonical writers never omit an empty field; `dropEmpty` is an explicit normalisation. In YAML, `note:` and `note: ~` are null and are rejected with a message that suggests `""`.
 
 ## 4. JSON schema, version 1
 
@@ -511,7 +511,7 @@ pub fn parseSource(input: &[u8]) -> Result<SourceDocument, Failure>;
 
 **C ABI.** The contract's header has two gaps that should be closed before it is frozen:
 
-1. `zettel_parse` and `zettel_render` take no options, so loss policy, strictness, macro handling, and profile cannot be passed. Either add an options buffer (JSON) to both, or keep only `zettel_execute` with `parse` and `render` operations. The latter is recommended: three symbols (`zettel_abi_version`, `zettel_execute`, `zettel_result_free`) are enough.
+1. `zettel_parse` and `zettel_render` take no options, so loss policy, strictness, macro handling, and profile cannot be passed. Either add an options buffer (JSON) to both, or keep only `zettelExecute` with `parse` and `render` operations. The latter is recommended: three symbols (`zettelAbiVersion`, `zettelExecute`, `zettelResultFree`) are enough.
 2. Diagnostics must accompany success, so the second buffer should be `diagnostics`, always a JSON array, not `error`.
 
 ```c

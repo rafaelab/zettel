@@ -19,7 +19,7 @@ Status: proposal for review; nothing is implemented.
 | Macros | Kept; expansion on request |
 | Month, journal, and field-order normalisation | Explicit operations, not on load (changes Zettel.jl behaviour) |
 | Duplicate keys | Retained and reported; merging needs a stated policy |
-| C ABI | Operations with options through `zettel_execute` |
+| C ABI | Operations with options through `zettelExecute` |
 | YAML crate | `serde-saphyr`, behind one module |
 
 ## Changes to the milestones in `.codex`

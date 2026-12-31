@@ -9,3 +9,6 @@ license.workspace = true
 [lib]
 name = "zettel"
 crate-type = ["cdylib"]
+
+[lints]
+workspace = true

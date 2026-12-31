@@ -185,7 +185,7 @@ Missing coverage: `@string`, `#`, `@preamble`, `@comment`, `crossref`, parenthes
 3. **`pybtex` compatibility is implicit.** Name splitting, duplicate rejection, macro expansion, whitespace collapsing, and the separation of persons from fields all come from `pybtex`. The Rust parser inherits none of this; a differential test against `pybtex` over real libraries is advisable.
 4. **Julia API items that cannot cross a JSON ABI**: injectable `fetcher`, `fieldScorers` closures, `preferredOrder` (possible as data), and IO-stream arguments of `zettelCLI`. Each needs a replacement or removal, stated as breaking.
 5. **The Julia plan renames the API** (`ZettelEntry` to `Entry`, `loadLibrary` to `readBibliography`, and so on; `julia.md` §1, §4). This is a major version, and needs either deprecation aliases or a migration note.
-6. **ABI surface.** `.aux` processing and provider parsing take several files or foreign payloads, which do not fit `zettel_parse`/`zettel_render`; define them as `zettel_execute` operations, with file contents passed in the request.
+6. **ABI surface.** `.aux` processing and provider parsing take several files or foreign payloads, which do not fit `zettel_parse`/`zettel_render`; define them as `zettelExecute` operations, with file contents passed in the request.
 7. **Unicode tables** (NFC/NFD, combining classes) require a crate; key generation also needs an explicit transliteration table for `ø`, `ł`, `ß`, and similar. This is a dependency to approve.
 8. **`biblatex`/`biber`** is not mentioned anywhere. Decide whether it is out of scope, and if so report it as an error rather than producing an empty result.
 
