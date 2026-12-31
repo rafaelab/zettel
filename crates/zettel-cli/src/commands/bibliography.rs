@@ -15,21 +15,51 @@ use super::job::{bibliographyJob, refuseInPlace, reportJob, run, sources};
 use crate::cli::{ConvertArgs, DeduplicateArgs, DuplicatesArgs, GetArgs, KeysArgs, MergeArgs, NormaliseArgs, SearchArgs, SortArgs, ValidateArgs};
 use crate::diagnostics::usage;
 
-/// `convert`, also `format`: the same request as the core's `render`.
+/// Handles `convert`, also `format`: the same request as the core's `render`.
+///
+/// # Inputs
+/// - `args`: the parsed `convert` arguments.
+/// - `session`: receives the diagnostics of the run.
+///
+/// # Output
+/// Returns `Ok(())` after the job has run.
+///
+/// # Errors
+/// Returns [Failure] when the input format cannot be told, the output options are invalid, or the job fails.
 pub fn convert(args: &ConvertArgs, session: &mut Session) -> Result<(), Failure> {
 	let sources = sources(std::slice::from_ref(&args.input), args.read.from)?;
 	let job = bibliographyJob(Operation::Render(NoOptions::default()), sources, &args.read, &args.write, None)?;
 	run(job, session)
 }
 
-/// `validate`: the report is `{"valid": ...}`, and errors fail the run.
+/// Handles `validate`: the report is `{"valid": ...}`, and errors fail the run.
+///
+/// # Inputs
+/// - `args`: the parsed `validate` arguments.
+/// - `session`: receives the diagnostics of the run.
+///
+/// # Output
+/// Returns `Ok(())` after the report has been printed.
+///
+/// # Errors
+/// Returns [Failure] when the input format cannot be told, or when the job fails.
 pub fn validate(args: &ValidateArgs, session: &mut Session) -> Result<(), Failure> {
 	let sources = sources(std::slice::from_ref(&args.input), args.read.from)?;
 	let job = reportJob(Operation::Validate(NoOptions::default()), sources, &args.read.parse);
 	run(job, session)
 }
 
-/// `normalise`.
+/// Handles `normalise`: applies the requested normalisations to one bibliography.
+///
+/// # Inputs
+/// - `args`: the parsed `normalise` arguments.
+/// - `session`: receives the diagnostics of the run.
+///
+/// # Output
+/// Returns `Ok(())` after the job has run.
+///
+/// # Errors
+/// Returns [Failure] when the input format cannot be told, the output options are invalid, or the job fails.
 pub fn normalise(args: &NormaliseArgs, session: &mut Session) -> Result<(), Failure> {
 	let sources = sources(std::slice::from_ref(&args.input), args.read.from)?;
 	let options = NormaliseOptions { journals: args.journals, months: args.months.map(Into::into), fieldOrder: args.fieldOrder, dropEmpty: args.dropEmpty };
@@ -37,7 +67,17 @@ pub fn normalise(args: &NormaliseArgs, session: &mut Session) -> Result<(), Fail
 	run(job, session)
 }
 
-/// `sort`. Without `--by`, the citation key.
+/// Handles `sort`. Without `--by`, the citation key.
+///
+/// # Inputs
+/// - `args`: the parsed `sort` arguments.
+/// - `session`: receives the diagnostics of the run.
+///
+/// # Output
+/// Returns `Ok(())` after the job has run.
+///
+/// # Errors
+/// Returns [Failure] when the input format cannot be told, the output options are invalid, or the job fails.
 pub fn sort(args: &SortArgs, session: &mut Session) -> Result<(), Failure> {
 	let sources = sources(std::slice::from_ref(&args.input), args.read.from)?;
 	let by = if args.by.is_empty() { SortOptions::default().by } else { args.by.clone() };
@@ -46,7 +86,19 @@ pub fn sort(args: &SortArgs, session: &mut Session) -> Result<(), Failure> {
 	run(job, session)
 }
 
-/// `search`: the entries that match every term.
+/// Handles `search`: the entries that match every term.
+///
+/// Each `--field NAME=TEXT` becomes a term for that field. The command needs at least one term or an `--entry-type`.
+///
+/// # Inputs
+/// - `args`: the parsed `search` arguments.
+/// - `session`: receives the diagnostics of the run.
+///
+/// # Output
+/// Returns `Ok(())` after the job has run.
+///
+/// # Errors
+/// Returns [Failure] when `--in-place` is given, when a `--field` value has no `=`, when there is neither a term nor an `--entry-type`, when the input format cannot be told, or when the job fails.
 pub fn search(args: &SearchArgs, session: &mut Session) -> Result<(), Failure> {
 	refuseInPlace(&args.write)?;
 	let mut terms: Vec<Term> = args.terms.iter().map(|text| Term { text: text.clone(), field: None }).collect();
@@ -63,7 +115,17 @@ pub fn search(args: &SearchArgs, session: &mut Session) -> Result<(), Failure> {
 	run(job, session)
 }
 
-/// `get`: one entry, by key or by position.
+/// Handles `get`: one entry, by key or by position.
+///
+/// # Inputs
+/// - `args`: the parsed `get` arguments.
+/// - `session`: receives the diagnostics of the run.
+///
+/// # Output
+/// Returns `Ok(())` after the job has run.
+///
+/// # Errors
+/// Returns [Failure] when `--in-place` is given, when the input format cannot be told, or when the job fails.
 pub fn get(args: &GetArgs, session: &mut Session) -> Result<(), Failure> {
 	refuseInPlace(&args.write)?;
 	let sources = sources(std::slice::from_ref(&args.input), args.read.from)?;
@@ -72,7 +134,17 @@ pub fn get(args: &GetArgs, session: &mut Session) -> Result<(), Failure> {
 	run(job, session)
 }
 
-/// `merge`: the policy for shared keys is required, and the core enforces it.
+/// Handles `merge`: the policy for shared keys is required, and the core enforces it.
+///
+/// # Inputs
+/// - `args`: the parsed `merge` arguments.
+/// - `session`: receives the diagnostics of the run.
+///
+/// # Output
+/// Returns `Ok(())` after the job has run.
+///
+/// # Errors
+/// Returns [Failure] when an input format cannot be told, the output options are invalid, or the job fails.
 pub fn merge(args: &MergeArgs, session: &mut Session) -> Result<(), Failure> {
 	let sources = sources(&args.inputs, args.read.from)?;
 	let options = MergeOptions { policy: ConflictPolicy::from(args.policy), prefer: args.prefer.map(Prefer::from) };
@@ -80,7 +152,17 @@ pub fn merge(args: &MergeArgs, session: &mut Session) -> Result<(), Failure> {
 	run(job, session)
 }
 
-/// `duplicates`: the groups of likely duplicates, as JSON. Changes nothing.
+/// Handles `duplicates`: the groups of likely duplicates, as JSON. Changes nothing.
+///
+/// # Inputs
+/// - `args`: the parsed `duplicates` arguments.
+/// - `session`: receives the diagnostics of the run.
+///
+/// # Output
+/// Returns `Ok(())` after the report has been printed.
+///
+/// # Errors
+/// Returns [Failure] when the input format cannot be told, or when the job fails.
 pub fn duplicates(args: &DuplicatesArgs, session: &mut Session) -> Result<(), Failure> {
 	let sources = sources(std::slice::from_ref(&args.input), args.read.from)?;
 	let options = DetectOptions { threshold: args.threshold.unwrap_or(DetectOptions::default().threshold) };
@@ -88,7 +170,17 @@ pub fn duplicates(args: &DuplicatesArgs, session: &mut Session) -> Result<(), Fa
 	run(job, session)
 }
 
-/// `deduplicate`: the policy is required, and the core enforces it.
+/// Handles `deduplicate`: the policy is required, and the core enforces it.
+///
+/// # Inputs
+/// - `args`: the parsed `deduplicate` arguments.
+/// - `session`: receives the diagnostics of the run.
+///
+/// # Output
+/// Returns `Ok(())` after the job has run.
+///
+/// # Errors
+/// Returns [Failure] when the input format cannot be told, the output options are invalid, or the job fails.
 pub fn deduplicate(args: &DeduplicateArgs, session: &mut Session) -> Result<(), Failure> {
 	let sources = sources(std::slice::from_ref(&args.input), args.read.from)?;
 	let options = DeduplicateOptions { policy: DuplicatePolicy::from(args.policy), prefer: args.prefer.map(Prefer::from), threshold: args.threshold };
@@ -96,15 +188,20 @@ pub fn deduplicate(args: &DeduplicateArgs, session: &mut Session) -> Result<(), 
 	run(job, session)
 }
 
-/// `keys`: generated citation keys, with the changes reported on standard error.
+/// Handles `keys`: generated citation keys, with the changes reported on standard error.
+///
+/// # Inputs
+/// - `args`: the parsed `keys` arguments.
+/// - `session`: receives the diagnostics of the run.
+///
+/// # Output
+/// Returns `Ok(())` after the job has run.
+///
+/// # Errors
+/// Returns [Failure] when the input format cannot be told, the output options are invalid, or the job fails.
 pub fn keys(args: &KeysArgs, session: &mut Session) -> Result<(), Failure> {
 	let sources = sources(std::slice::from_ref(&args.input), args.read.from)?;
-	let options = KeyOptions {
-		scope: args.scope.into(),
-		positions: (!args.position.is_empty()).then(|| args.position.clone()),
-		forcedKey: args.forcedKey.clone(),
-		reserved: args.reserved.clone(),
-	};
+	let options = KeyOptions { scope: args.scope.into(), positions: (!args.position.is_empty()).then(|| args.position.clone()), forcedKey: args.forcedKey.clone(), reserved: args.reserved.clone() };
 	let job = bibliographyJob(Operation::GenerateKeys(options), sources, &args.read, &args.write, None)?;
 	run(job, session)
 }
