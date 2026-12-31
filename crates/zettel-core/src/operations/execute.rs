@@ -827,7 +827,10 @@ fn _operate(operation: &Operation, mut inputs: Vec<Bibliography>, report: &mut R
 		Operation::Validate(_) => {
 			// `validate` reports these itself, with entry and field.
 			diagnostics.retain(|d| d.getCode() != "bibtex.undefinedMacro");
-			let found = validate(&bibliography);
+			let mut found = validate(&bibliography);
+			if diagnostics.iter().any(Diagnostic::isSkippedInput) {
+				found.push(Diagnostic::new("validate.skippedInput", Severity::Error, "part of the input was not read (see the warnings): the file is not valid"));
+			}
 			report.valid = Some(found.iter().all(|d| d.getSeverity() != Severity::Error));
 			diagnostics.extend(found);
 			return Ok(None);

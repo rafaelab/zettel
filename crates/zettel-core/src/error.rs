@@ -270,12 +270,19 @@ impl Diagnostic {
 		return self;
 	}
 
-	/// Whether reading left part of the input out of the bibliography, so that writing the bibliography over its source would delete it.
-	/// Only permissive reading gives such a diagnostic without failing.
+	/// Whether writing the bibliography over its source would delete part of the input.
+	///
+	/// # Output
+	/// Returns `true` for text between entries, which the bibliography does not hold (`bibtex.lossFreeText`), and for what `isSkippedInput` covers.
+	pub fn isDiscardingInput(&self) -> bool {
+		return self.code == "bibtex.lossFreeText" || self.isSkippedInput();
+	}
+
+	/// Whether reading left out something that was meant to be read. Only permissive reading gives such a diagnostic without failing.
 	///
 	/// # Output
 	/// Returns `true` for a warning of skipped text (`bibtex.syntax`), a repeated field (`model.duplicateField`), an exceeded limit (`bibtex.limit`), or a skipped name (`name.skipped`).
-	pub fn isDiscardingInput(&self) -> bool {
+	pub fn isSkippedInput(&self) -> bool {
 		return self.severity == Severity::Warning && matches!(self.code, "bibtex.syntax" | "model.duplicateField" | "bibtex.limit" | "name.skipped");
 	}
 

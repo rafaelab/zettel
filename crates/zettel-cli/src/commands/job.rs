@@ -359,7 +359,7 @@ fn _refuseDiscarding(diagnostics: &[Diagnostic], allowed: &AllowLoss) -> Result<
 	lines.dedup();
 	let codes: BTreeSet<&str> = refused.iter().map(|d| d.getCode()).collect();
 	let place = if lines.is_empty() { String::new() } else { format!(" (see line {})", lines.join(", ")) };
-	let message = format!("nothing is written: --in-place would delete what was not read{place}. Repair the file, write to another with -o, or accept the loss with --allow-loss {}", codes.into_iter().collect::<Vec<_>>().join(","));
+	let message = format!("nothing is written: --in-place would delete what is not kept{place}. Repair the file, write to another with -o, or accept the loss with --allow-loss {}", codes.into_iter().collect::<Vec<_>>().join(","));
 	return Err(buildFailure("convert.inPlaceLoss", message));
 }
 

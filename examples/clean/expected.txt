@@ -10,15 +10,16 @@ exit 1
 
 $ zettel validate --permissive damaged.bib
 {
-  "valid": true
+  "valid": false
 }
 damaged.bib:34:3: warning[bibtex.syntax]: expected `,` or the end of the entry
 damaged.bib:1:1: info[bibtex.lossFreeText]: text outside entries is not part of the bibliography
 damaged.bib:72:3: warning[model.duplicateField]: field "year" is repeated: the first one is kept (entry isham1981a, field year)
-exit 0
+error[validate.skippedInput]: part of the input was not read (see the warnings): the file is not valid
+exit 1
 
 $ zettel --diagnostics json normalise --permissive --in-place --months abbreviation library.bib
-{"protocolVersion":1,"diagnostics":[{"code":"bibtex.syntax","severity":"warning","message":"expected `,` or the end of the entry","location":{"offset":942,"line":34,"column":3}},{"code":"bibtex.lossFreeText","severity":"info","message":"text outside entries is not part of the bibliography","location":{"offset":0,"line":1,"column":1}},{"code":"model.duplicateField","severity":"warning","message":"field \"year\" is repeated: the first one is kept","location":{"offset":2289,"line":72,"column":3},"entry":"isham1981a","field":"year"},{"code":"normalise.month","severity":"info","message":"\"1\" becomes \"jan\"","entry":"einstein1905a","field":"month"},{"code":"normalise.month","severity":"info","message":"\"January\" becomes \"jan\"","entry":"schroedinger1926a","field":"month"},{"code":"convert.inPlaceLoss","severity":"error","message":"nothing is written: --in-place would delete what was not read (see line 34, 72). Repair the file, write to another with -o, or accept the loss with --allow-loss bibtex.syntax,model.duplicateField"}]}
+{"protocolVersion":1,"diagnostics":[{"code":"bibtex.syntax","severity":"warning","message":"expected `,` or the end of the entry","location":{"offset":942,"line":34,"column":3}},{"code":"bibtex.lossFreeText","severity":"info","message":"text outside entries is not part of the bibliography","location":{"offset":0,"line":1,"column":1}},{"code":"model.duplicateField","severity":"warning","message":"field \"year\" is repeated: the first one is kept","location":{"offset":2289,"line":72,"column":3},"entry":"isham1981a","field":"year"},{"code":"normalise.month","severity":"info","message":"\"1\" becomes \"jan\"","entry":"einstein1905a","field":"month"},{"code":"normalise.month","severity":"info","message":"\"January\" becomes \"jan\"","entry":"schroedinger1926a","field":"month"},{"code":"convert.inPlaceLoss","severity":"error","message":"nothing is written: --in-place would delete what is not kept (see line 34, 1, 72). Repair the file, write to another with -o, or accept the loss with --allow-loss bibtex.lossFreeText,bibtex.syntax,model.duplicateField"}]}
 exit 3
 
 library.bib is unchanged
@@ -31,6 +32,21 @@ library.bib:1:1: info[bibtex.lossFreeText]: text outside entries is not part of 
 exit 0
 
 $ zettel normalise --in-place --months abbreviation --field-order --drop-empty --tex-accents library.bib
+library.bib:1:1: info[bibtex.lossFreeText]: text outside entries is not part of the bibliography
+info[normalise.month]: "1" becomes "jan" (entry einstein1905a, field month)
+info[normalise.droppedEmpty]: the empty field is removed (entry einstein1905a, field note)
+info[normalise.fieldOrder]: fields are reordered (entry einstein1905a)
+info[normalise.month]: "January" becomes "jan" (entry schroedinger1926a, field month)
+info[normalise.droppedEmpty]: the empty field is removed (entry schroedinger1926a, field issn)
+info[normalise.fieldOrder]: fields are reordered (entry schroedinger1926a)
+info[normalise.fieldOrder]: fields are reordered (entry ginzburg1969a)
+info[normalise.fieldOrder]: fields are reordered (entry axford1977a)
+info[normalise.fieldOrder]: fields are reordered (entry finsler1918a)
+info[normalise.fieldOrder]: fields are reordered (entry isham1981a)
+error[convert.inPlaceLoss]: nothing is written: --in-place would delete what is not kept (see line 1). Repair the file, write to another with -o, or accept the loss with --allow-loss bibtex.lossFreeText
+exit 3
+
+$ zettel normalise --in-place --allow-loss bibtex.lossFreeText --months abbreviation --field-order --drop-empty --tex-accents library.bib
 library.bib:1:1: info[bibtex.lossFreeText]: text outside entries is not part of the bibliography
 info[normalise.month]: "1" becomes "jan" (entry einstein1905a, field month)
 info[normalise.droppedEmpty]: the empty field is removed (entry einstein1905a, field note)
@@ -115,7 +131,7 @@ $ cat library.bib
 	lccn = {lc83174840}
 }
 
-$ zettel normalise --permissive --in-place --allow-loss bibtex.syntax,model.duplicateField --months number lossy.bib
+$ zettel normalise --permissive --in-place --allow-loss bibtex.lossFreeText,bibtex.syntax,model.duplicateField --months number lossy.bib
 lossy.bib:34:3: warning[bibtex.syntax]: expected `,` or the end of the entry
 lossy.bib:1:1: info[bibtex.lossFreeText]: text outside entries is not part of the bibliography
 lossy.bib:72:3: warning[model.duplicateField]: field "year" is repeated: the first one is kept (entry isham1981a, field year)

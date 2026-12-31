@@ -110,28 +110,29 @@ exit 1
 
 ## Permissive reading
 
-`--permissive` turns both errors into warnings and carries on.
+`--permissive` turns both errors into warnings and carries on, but the file is still reported invalid when a part of it was skipped.
 
 ```text
 $ zettel validate --permissive damaged.bib
 {
-  "valid": true
+  "valid": false
 }
 damaged.bib:34:3: warning[bibtex.syntax]: expected `,` or the end of the entry
 damaged.bib:1:1: info[bibtex.lossFreeText]: text outside entries is not part of the bibliography
 damaged.bib:72:3: warning[model.duplicateField]: field "year" is repeated: the first one is kept (entry isham1981a, field year)
-exit 0
+error[validate.skippedInput]: part of the input was not read (see the warnings): the file is not valid
+exit 1
 ```
 
-**Pitfall:** `"valid": true` here refers to what was read. `ginzburg1969a` was skipped as a whole, not only the text after the missing comma. Do not use `validate --permissive` as a check of the file: validate strictly, or read the warnings.
+**Pitfall:** `ginzburg1969a` is skipped as a whole, not only the text after the missing comma.
 
 ## The in-place refusal
 
-Writing that bibliography over its source would delete `ginzburg1969a` and the second `year`, so `--in-place` refuses with exit status 3 and writes nothing.
+Writing that bibliography over its source would delete `ginzburg1969a`, the second `year`, and the comment line, so `--in-place` refuses with exit status 3 and writes nothing.
 
 ```text
 $ zettel --diagnostics json normalise --permissive --in-place --months abbreviation library.bib
-{"protocolVersion":1,"diagnostics":[{"code":"bibtex.syntax","severity":"warning","message":"expected `,` or the end of the entry","location":{"offset":942,"line":34,"column":3}},{"code":"bibtex.lossFreeText","severity":"info","message":"text outside entries is not part of the bibliography","location":{"offset":0,"line":1,"column":1}},{"code":"model.duplicateField","severity":"warning","message":"field \"year\" is repeated: the first one is kept","location":{"offset":2289,"line":72,"column":3},"entry":"isham1981a","field":"year"},{"code":"normalise.month","severity":"info","message":"\"1\" becomes \"jan\"","entry":"einstein1905a","field":"month"},{"code":"normalise.month","severity":"info","message":"\"January\" becomes \"jan\"","entry":"schroedinger1926a","field":"month"},{"code":"convert.inPlaceLoss","severity":"error","message":"nothing is written: --in-place would delete what was not read (see line 34, 72). Repair the file, write to another with -o, or accept the loss with --allow-loss bibtex.syntax,model.duplicateField"}]}
+{"protocolVersion":1,"diagnostics":[{"code":"bibtex.syntax","severity":"warning","message":"expected `,` or the end of the entry","location":{"offset":942,"line":34,"column":3}},{"code":"bibtex.lossFreeText","severity":"info","message":"text outside entries is not part of the bibliography","location":{"offset":0,"line":1,"column":1}},{"code":"model.duplicateField","severity":"warning","message":"field \"year\" is repeated: the first one is kept","location":{"offset":2289,"line":72,"column":3},"entry":"isham1981a","field":"year"},{"code":"normalise.month","severity":"info","message":"\"1\" becomes \"jan\"","entry":"einstein1905a","field":"month"},{"code":"normalise.month","severity":"info","message":"\"January\" becomes \"jan\"","entry":"schroedinger1926a","field":"month"},{"code":"convert.inPlaceLoss","severity":"error","message":"nothing is written: --in-place would delete what is not kept (see line 34, 1, 72). Repair the file, write to another with -o, or accept the loss with --allow-loss bibtex.lossFreeText,bibtex.syntax,model.duplicateField"}]}
 exit 3
 
 library.bib is unchanged
@@ -139,7 +140,7 @@ library.bib is unchanged
 
 ## Repair, then normalise
 
-The safe route is to repair the two errors by hand (`run.sh` uses `sed`) and then normalise strictly. Each change is reported.
+The safe route is to repair the two errors by hand (`run.sh` uses `sed`) and then normalise strictly. The `%` comment line at the top is not an entry and would be deleted, so `--in-place` first refuses; `--allow-loss bibtex.lossFreeText` accepts that. Each change is reported.
 
 ```text
 $ zettel validate library.bib
@@ -152,6 +153,23 @@ exit 0
 
 ```text
 $ zettel normalise --in-place --months abbreviation --field-order --drop-empty --tex-accents library.bib
+library.bib:1:1: info[bibtex.lossFreeText]: text outside entries is not part of the bibliography
+info[normalise.month]: "1" becomes "jan" (entry einstein1905a, field month)
+info[normalise.droppedEmpty]: the empty field is removed (entry einstein1905a, field note)
+info[normalise.fieldOrder]: fields are reordered (entry einstein1905a)
+info[normalise.month]: "January" becomes "jan" (entry schroedinger1926a, field month)
+info[normalise.droppedEmpty]: the empty field is removed (entry schroedinger1926a, field issn)
+info[normalise.fieldOrder]: fields are reordered (entry schroedinger1926a)
+info[normalise.fieldOrder]: fields are reordered (entry ginzburg1969a)
+info[normalise.fieldOrder]: fields are reordered (entry axford1977a)
+info[normalise.fieldOrder]: fields are reordered (entry finsler1918a)
+info[normalise.fieldOrder]: fields are reordered (entry isham1981a)
+error[convert.inPlaceLoss]: nothing is written: --in-place would delete what is not kept (see line 1). Repair the file, write to another with -o, or accept the loss with --allow-loss bibtex.lossFreeText
+exit 3
+```
+
+```text
+$ zettel normalise --in-place --allow-loss bibtex.lossFreeText --months abbreviation --field-order --drop-empty --tex-accents library.bib
 library.bib:1:1: info[bibtex.lossFreeText]: text outside entries is not part of the bibliography
 info[normalise.month]: "1" becomes "jan" (entry einstein1905a, field month)
 info[normalise.droppedEmpty]: the empty field is removed (entry einstein1905a, field note)
@@ -247,7 +265,7 @@ $ cat library.bib
 **Pitfalls:**
 
 - Without `--tex-accents`, `K\"orper` is written back as `Körper`, without a diagnostic. With it, the spelling may still differ from the source (`K{\"o}rper`).
-- The `%` comment line at the top is gone. Text outside entries is only reported, at `info` level (`bibtex.lossFreeText`), and `--in-place` does not refuse to drop it.
+- With `--allow-loss bibtex.lossFreeText` the `%` comment line at the top is gone.
 - The whole file is rewritten in the canonical layout. Keep a copy, or use `-o` and compare.
 
 `normalise --journals` is not shown: it replaces journal commands such as `\apj` by journal names, and no such command stands for a journal in these entries.
@@ -257,7 +275,7 @@ $ cat library.bib
 If the loss is acceptable, name the diagnostic codes in `--allow-loss`. Here `ginzburg1969a` is deleted for good, as the entry count shows.
 
 ```text
-$ zettel normalise --permissive --in-place --allow-loss bibtex.syntax,model.duplicateField --months number lossy.bib
+$ zettel normalise --permissive --in-place --allow-loss bibtex.lossFreeText,bibtex.syntax,model.duplicateField --months number lossy.bib
 lossy.bib:34:3: warning[bibtex.syntax]: expected `,` or the end of the entry
 lossy.bib:1:1: info[bibtex.lossFreeText]: text outside entries is not part of the bibliography
 lossy.bib:72:3: warning[model.duplicateField]: field "year" is repeated: the first one is kept (entry isham1981a, field year)

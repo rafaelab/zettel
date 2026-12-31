@@ -41,7 +41,7 @@ The exit status is 1 and nothing is written.
 | `keep-first` | Einstein only: Schrödinger is lost | mine |
 | `keep-last` | Schrödinger only: this copy of Einstein is lost | theirs |
 | `rename` | both, Schrödinger as `andp_2` | both, theirs as `ginzburg1969b` |
-| `combine` | needs `--prefer`, which drops one work's values | one entry with the fields of both |
+| `combine` | refuses: the works differ | one entry with the fields of both |
 
 Here `rename` is the right choice:
 
@@ -56,22 +56,24 @@ info[cli.renamed]: citations to "andp" should now use "andp_2" (entry at positio
 info[cli.renamed]: citations to "ginzburg1969a" should now use "ginzburg1969b" (entry at position 5)
 ```
 
-`combine` takes the union of the fields, but does not choose between values that differ:
+`combine` takes the union of the fields of one work.
+It refuses a shared key on plainly different works (different DOI or arXiv identifier, or different title and authors), with or without `--prefer`:
 
 ```sh
-zettel merge --policy combine mine.bib theirs.bib
+zettel merge --policy combine --prefer first mine.bib theirs.bib
 ```
 
 ```text
-error[combine.conflict]: entries "andp" and "andp" differ in author, title, doi, number, pages, volume, year: prefer `first` or `last`, or keep one (entry andp)
-error[combine.conflict]: entries "ginzburg1969a" and "ginzburg1969a" differ in title: prefer `first` or `last`, or keep one (entry ginzburg1969a)
+error[combine.distinctWorks]: the entries with the key "andp" are different works and are not combined: use the policy `rename`
 ```
 
-That long list of differing fields is the sign of a key clash.
-`--prefer first` or `--prefer last` would make the command succeed, at the price of one of the two works:
+For two copies of one work it works as expected.
+Where values differ, it needs `--prefer first` or `--prefer last`:
 
 ```sh
-zettel merge --policy combine --prefer first mine.bib theirs.bib -o merged.bib
+zettel get --key ginzburg1969a mine.bib -o ours.bib
+zettel get --key ginzburg1969a theirs.bib -o other.bib
+zettel merge --policy combine --prefer first ours.bib other.bib -o ginzburg.bib
 ```
 
 ## Same work, different keys: `duplicates`
@@ -249,10 +251,10 @@ If nothing was removed, no record is written and `info[cli.noRemoved]` says so.
 ## Pitfalls
 
 - `merge` is not deduplication: entries with different keys all survive, even with the same DOI.
-- A shared key does not mean a shared work. When merging, `keep-first`, `keep-last`, and `combine` act on the key alone, so look at the entries first; `rename` is the cautious choice.
+- A shared key does not mean a shared work. When merging, `keep-first` and `keep-last` act on the key alone, so look at the entries first; `rename` is the cautious choice.
 - After `rename`, only citations that meant the *second* library's entry should change. The message `citations to "andp" should now use "andp_2"` does not apply to those that meant yours.
 - `keep-first` and `keep-last` drop whole entries, including fields that only the dropped one had.
-- A difference of capitalisation in a title is enough for `combine` to stop.
+- A difference of capitalisation in a title is enough for `combine` to need `--prefer`.
 - `--prefer` is silently ignored with policies other than `combine`.
 - Dropping or renaming an entry breaks existing `\cite` commands: read the `cli.renamed` lines.
 - TeX accents such as `K\"orper` come out as `Körper`; add `--tex-accents` to write them as TeX again.

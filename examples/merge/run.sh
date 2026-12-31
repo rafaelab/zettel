@@ -22,9 +22,16 @@ echo '## merge --policy combine'
 status=0; "$zettel" merge --policy combine mine.bib theirs.bib || status=$?
 echo "exit $status"
 
+echo '## merge --policy combine --prefer first'
+status=0; "$zettel" merge --policy combine --prefer first mine.bib theirs.bib || status=$?
+echo "exit $status"
+
+# The two copies of one work can be combined: take them out first.
+"$zettel" get --key ginzburg1969a mine.bib -o "$tmp/ours.bib"
+"$zettel" get --key ginzburg1969a theirs.bib -o "$tmp/other.bib"
 for side in first last; do
-    echo "## merge --policy combine --prefer $side"
-    "$zettel" merge --policy combine --prefer "$side" mine.bib theirs.bib -o "$tmp/$side.bib"
+    echo "## merge --policy combine --prefer $side (ginzburg1969a only)"
+    "$zettel" merge --policy combine --prefer "$side" "$tmp/ours.bib" "$tmp/other.bib" -o "$tmp/$side.bib"
     summary "$tmp/$side.bib"
 done
 

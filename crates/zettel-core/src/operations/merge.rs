@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
+use super::deduplicate::isDistinctWork;
 use super::keys::{KeySet, isGeneratedKey, findAvailableKey};
 use super::shared::{Collapsed, Keep, KeyChange, Prefer, collapse, buildFailure, buildInfo, referenceFields, getReferences, rewriteReferences, setField, buildWarning};
 use crate::model::Expansion;
@@ -129,7 +130,16 @@ pub fn merge(inputs: &[Bibliography], policy: ConflictPolicy, prefer: Option<Pre
 		ConflictPolicy::Error => None,
 		ConflictPolicy::KeepFirst => Some(Keep::First),
 		ConflictPolicy::KeepLast => Some(Keep::Last),
-		ConflictPolicy::Combine => Some(Keep::Combine(prefer)),
+		ConflictPolicy::Combine => {
+			for group in &conflicting {
+				let first = &all.getEntries()[group[0]];
+				if group[1..].iter().any(|&i| isDistinctWork(&all, first, &all.getEntries()[i])) {
+					let message = format!("the entries with the key {:?} are different works and are not combined: use the policy `rename`", first.getKey().getStr());
+					return Err(buildFailure("combine.distinctWorks", message));
+				}
+			}
+			Some(Keep::Combine(prefer))
+		}
 		ConflictPolicy::Rename => {
 			let mut taken = KeySet::buildFromBibliography(&all);
 			// By input: old lower-case key to new key.

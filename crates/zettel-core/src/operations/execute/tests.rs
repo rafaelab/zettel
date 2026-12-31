@@ -453,3 +453,19 @@ fn regeneratedKeysDoNotMoveBetweenEntries() {
 
 
 // --------------------------------------------------------------------------------------------- //
+
+#[test]
+fn skippedInputMakesAFileInvalid() {
+	let text = "@misc{p, title={A}}\n@misc{q, title=\"unterminated}\n";
+	let mut request = Request::new(Operation::Validate(Default::default()), vec![Input { format: FormatName::Bibtex, data: text.to_owned() }]);
+	request.parse.permissive = true;
+	assert_eq!(execute(&request).unwrap().report.valid, Some(false));
+}
+
+#[test]
+fn combineRefusesDifferentWorks() {
+	let first = "@misc{a, author={Einstein, A.}, title={Electrodynamics}}";
+	let second = "@misc{a, author={Finsler, P.}, title={Curves and surfaces}}";
+	let failed = run("merge", json!({"policy": "combine", "prefer": "last"}), &[first, second]).unwrap_err();
+	assert_eq!(getCodes(&failed.diagnostics), ["combine.distinctWorks"]);
+}

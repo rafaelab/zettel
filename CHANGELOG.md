@@ -2,6 +2,12 @@
 
 ## [current]
 
+### Fixes
+
+- **Breaking:** `--in-place` refuses to delete the text between entries (`--allow-loss bibtex.lossFreeText` accepts it).
+- `validate` reports a file of which something was skipped as invalid.
+- `merge --policy combine` refuses entries that are plainly different works.
+
 ### Rust API
 
 - **Breaking:** functions and methods now start with a verb (`Entry::key` is `getKey`, `Request::fromJson` is `parseJson`, `profileOf` is `detectProfile`, and so on). The C ABI is unchanged.

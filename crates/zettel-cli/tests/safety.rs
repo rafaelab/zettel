@@ -147,4 +147,15 @@ fn inPlaceKeepsAFileThatWasNotReadWhole() {
 }
 
 
+#[test]
+fn inPlaceKeepsTextBetweenEntries() {
+	let scratch = Scratch::new("inPlaceFreeText");
+	let text = "% checked by me\n@misc{b, title={B}}\n@misc{a, title={A}}\n";
+	let file = scratch.write("lib.bib", text);
+	expectStatus(&runZettel(scratch.getPath(), &["normalise", &file, "--field-order", "--in-place"]), 3);
+	assert_eq!(scratch.read("lib.bib"), text);
+	expectStatus(&runZettel(scratch.getPath(), &["sort", &file, "--in-place", "--allow-loss", "bibtex.lossFreeText"]), 0);
+}
+
+
 // --------------------------------------------------------------------------------------------- //

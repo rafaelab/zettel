@@ -29,12 +29,13 @@ echo
 sed -e 's/publisher = {Pergamon Press}$/publisher = {Pergamon Press},/' -e '/^  year = {1981},$/d' damaged.bib > library.bib
 run validate library.bib
 run normalise --in-place --months abbreviation --field-order --drop-empty --tex-accents library.bib
+run normalise --in-place --allow-loss bibtex.lossFreeText --months abbreviation --field-order --drop-empty --tex-accents library.bib
 echo "\$ cat library.bib"
 cat library.bib
 echo
 
 # The other choice: accept what cannot be read.
 cp damaged.bib lossy.bib
-run normalise --permissive --in-place --allow-loss bibtex.syntax,model.duplicateField --months number lossy.bib
+run normalise --permissive --in-place --allow-loss bibtex.lossFreeText,bibtex.syntax,model.duplicateField --months number lossy.bib
 echo "\$ grep -c '^@' damaged.bib lossy.bib"
 grep -c '^@' damaged.bib lossy.bib

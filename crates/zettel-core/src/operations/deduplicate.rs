@@ -197,6 +197,24 @@ pub fn findDuplicates(bibliography: &Bibliography, options: &DetectOptions) -> V
 }
 
 
+/// Whether two entries are plainly different works: their DOIs or arXiv identifiers differ, or both their titles and their names do.
+///
+/// # Inputs
+/// - `bibliography`: bibliography that the entries belong to.
+/// - `first`: one entry.
+/// - `second`: the other entry.
+///
+/// # Output
+/// Returns `false` when a value that would tell them apart is missing.
+pub(super) fn isDistinctWork(bibliography: &Bibliography, first: &Entry, second: &Entry) -> bool {
+	let mut total = Expansion::default();
+	let a = _buildRecord(bibliography, first, &mut total);
+	let b = _buildRecord(bibliography, second, &mut total);
+	let otherTitle = ! a.title.is_empty() && ! b.title.is_empty() && (a.numbers != b.numbers || ! _hasSameWords(&a.title, &b.title));
+	return isDifferent(&a.doi, &b.doi) || isDifferent(&a.arxiv, &b.arxiv) || (otherTitle && ! hasSameNames(&a, &b));
+}
+
+
 /// Gathers what the comparison uses of `entry`.
 ///
 /// Identifiers are normalised, and the text of the fields is folded for comparison.

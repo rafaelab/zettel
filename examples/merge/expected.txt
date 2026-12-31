@@ -61,61 +61,25 @@ info[cli.renamed]: citations to "ginzburg1969a" should now use "ginzburg1969b" (
 	title = {The acceleration of cosmic rays by shock waves},
 	pages = {132--137},
 ## merge --policy combine
-error[combine.conflict]: entries "andp" and "andp" differ in author, title, doi, number, pages, volume, year: prefer `first` or `last`, or keep one (entry andp)
-error[combine.conflict]: entries "ginzburg1969a" and "ginzburg1969a" differ in title: prefer `first` or `last`, or keep one (entry ginzburg1969a)
+error[combine.distinctWorks]: the entries with the key "andp" are different works and are not combined: use the policy `rename`
 exit 1
 ## merge --policy combine --prefer first
-warning[combine.overridden]: `author` differs between "andp" and "andp": the first value is kept (entry andp)
-warning[combine.overridden]: `title` differs between "andp" and "andp": the first value is kept (entry andp)
-warning[combine.overridden]: `doi` differs between "andp" and "andp": the first value is kept (entry andp)
-warning[combine.overridden]: `number` differs between "andp" and "andp": the first value is kept (entry andp)
-warning[combine.overridden]: `pages` differs between "andp" and "andp": the first value is kept (entry andp)
-warning[combine.overridden]: `volume` differs between "andp" and "andp": the first value is kept (entry andp)
-warning[combine.overridden]: `year` differs between "andp" and "andp": the first value is kept (entry andp)
-warning[resolve.removed]: entry 3 ("andp") is removed in favour of entry 0 ("andp") (entry andp)
+error[combine.distinctWorks]: the entries with the key "andp" are different works and are not combined: use the policy `rename`
+exit 1
+## merge --policy combine --prefer first (ginzburg1969a only)
 warning[combine.overridden]: `title` differs between "ginzburg1969a" and "ginzburg1969a": the first value is kept (entry ginzburg1969a)
-warning[resolve.removed]: entry 5 ("ginzburg1969a") is removed in favour of entry 1 ("ginzburg1969a") (entry ginzburg1969a)
-@article{andp,
-	title = {Zur Elektrodynamik bewegter Körper},
-	pages = {891--921},
+warning[resolve.removed]: entry 1 ("ginzburg1969a") is removed in favour of entry 0 ("ginzburg1969a") (entry ginzburg1969a)
 @book{ginzburg1969a,
 	title = {The origin of cosmic rays},
 	adsurl = {https://ui.adsabs.harvard.edu/abs/1969ocr..book.....G},
 	file = {ginzburg1969a.pdf},
-@inproceedings{axford1977a,
-	title = {The acceleration of cosmic rays by shock waves},
-@article{Einstein:1905,
-	title = {Zur Elektrodynamik bewegter Körper},
-	adsurl = {https://ui.adsabs.harvard.edu/abs/1905AnP...322..891E},
-@inproceedings{Axford:1977,
-	title = {The acceleration of cosmic rays by shock waves},
-	pages = {132--137},
-## merge --policy combine --prefer last
-warning[combine.overridden]: `author` differs between "andp" and "andp": the last value is kept (entry andp)
-warning[combine.overridden]: `title` differs between "andp" and "andp": the last value is kept (entry andp)
-warning[combine.overridden]: `doi` differs between "andp" and "andp": the last value is kept (entry andp)
-warning[combine.overridden]: `number` differs between "andp" and "andp": the last value is kept (entry andp)
-warning[combine.overridden]: `pages` differs between "andp" and "andp": the last value is kept (entry andp)
-warning[combine.overridden]: `volume` differs between "andp" and "andp": the last value is kept (entry andp)
-warning[combine.overridden]: `year` differs between "andp" and "andp": the last value is kept (entry andp)
-warning[resolve.removed]: entry 3 ("andp") is removed in favour of entry 0 ("andp") (entry andp)
+## merge --policy combine --prefer last (ginzburg1969a only)
 warning[combine.overridden]: `title` differs between "ginzburg1969a" and "ginzburg1969a": the last value is kept (entry ginzburg1969a)
-warning[resolve.removed]: entry 5 ("ginzburg1969a") is removed in favour of entry 1 ("ginzburg1969a") (entry ginzburg1969a)
-@article{andp,
-	title = {Quantisierung als Eigenwertproblem},
-	pages = {489--527},
+warning[resolve.removed]: entry 1 ("ginzburg1969a") is removed in favour of entry 0 ("ginzburg1969a") (entry ginzburg1969a)
 @book{ginzburg1969a,
 	title = {The Origin of Cosmic Rays},
 	adsurl = {https://ui.adsabs.harvard.edu/abs/1969ocr..book.....G},
 	file = {ginzburg1969a.pdf},
-@inproceedings{axford1977a,
-	title = {The acceleration of cosmic rays by shock waves},
-@article{Einstein:1905,
-	title = {Zur Elektrodynamik bewegter Körper},
-	adsurl = {https://ui.adsabs.harvard.edu/abs/1905AnP...322..891E},
-@inproceedings{Axford:1977,
-	title = {The acceleration of cosmic rays by shock waves},
-	pages = {132--137},
 ## duplicates
 {
   "groups": [
