@@ -78,6 +78,47 @@ static void execute(const char *text, int32_t status, const char *inOutput, cons
 	free(input);
 }
 
+static void buildDoi(const char *text, int32_t status, const char *inOutput, const char *inDiagnostics) {
+	size_t length;
+	uint8_t *request = exact(text, &length);
+	expect(zettelBuildDoiRequest(request, length), status, inOutput, inDiagnostics);
+	free(request);
+}
+
+static void parseDoi(const char *text, uint16_t httpStatus, const char *answer, int32_t status, const char *inOutput, const char *inDiagnostics) {
+	size_t length, bodyLength;
+	uint8_t *request = exact(text, &length);
+	uint8_t *body = exact(answer, &bodyLength);
+	expect(zettelParseDoiResponse(request, length, httpStatus, body, bodyLength), status, inOutput, inDiagnostics);
+	free(request);
+	free(body);
+}
+
+/* Synthetic records only. */
+static void doi(void) {
+	const char *crossref = "{\"provider\":\"crossref\",\"doi\":\"10.5555/x\"}";
+	const char *datacite = "{\"provider\":\"datacite\",\"doi\":\"10.5555/x\"}";
+	const char *record = "{\"message\":{\"type\":\"journal-article\",\"DOI\":\"10.5555/x\",\"title\":[\"T\"],\"author\":[{\"family\":\"Doe\"}],\"issued\":{\"date-parts\":[[2001]]}}}";
+
+	buildDoi(crossref, zettelSuccess, "https://api.crossref.org/works/10.5555%2Fx", "[]");
+	buildDoi(datacite, zettelSuccess, "https://api.datacite.org/dois/10.5555/x", "[]");
+	buildDoi("{\"provider\":\"medra\",\"doi\":\"10.5555/x\"}", zettelUsage, "", "provider.unknownProvider");
+	buildDoi("{\"provider\":\"crossref\",\"doi\":\"x\"}", zettelUsage, "", "provider.invalidDoi");
+	buildDoi("{\"provider\":\"crossref\",\"doi\":\"10.5555/x\",\"extra\":1}", zettelUsage, "", "request.invalid");
+
+	parseDoi(crossref, 200, record, zettelSuccess, "\"Doe2001\"", "[");
+	parseDoi(datacite, 200, "{\"data\":{\"attributes\":{\"doi\":\"10.5555/x\",\"titles\":[{\"title\":\"T\"}]}}}", zettelSuccess, "\"schemaVersion\"", "[");
+	parseDoi("{\"provider\":\"crossref\",\"doi\":\"10.5555/y\"}", 200, record, zettelSuccess, "\"entries\"", "provider.doiMismatch");
+	parseDoi(crossref, 404, "none", zettelIo, "", "provider.status");
+	parseDoi(crossref, 200, "<html>", zettelInvalidData, "", "provider.invalidJson");
+
+	expect(zettelBuildDoiRequest(NULL, 0), zettelUsage, "", "request.invalid");
+	expect(zettelBuildDoiRequest(NULL, 4), zettelUsage, "", "request.invalid");
+	expect(zettelParseDoiResponse(NULL, 4, 200, NULL, 0), zettelUsage, "", "request.invalid");
+	expect(zettelParseDoiResponse((const uint8_t *)crossref, strlen(crossref), 200, NULL, 4), zettelUsage, "", "request.invalid");
+	expect(zettelParseDoiResponse((const uint8_t *)crossref, strlen(crossref), 200, NULL, 0), zettelInvalidData, "", "provider.invalidJson");
+}
+
 static const char *document = "{\"schemaVersion\":1,\"entries\":[{\"key\":\"a\",\"type\":\"misc\",\"fields\":{\"title\":\"T\"}}]}";
 
 static void ordinary(void) {
@@ -127,6 +168,7 @@ static void *repeated(void *rounds) {
 	for (int i = 0; i < *(const int *)rounds; i++) {
 		ordinary();
 		malformed();
+		doi();
 	}
 	return NULL;
 }
@@ -152,6 +194,7 @@ int main(void) {
 	ordinary();
 	malformed();
 	emptyAndNull();
+	doi();
 
 	pthread_attr_t attributes;
 	check(pthread_attr_init(&attributes) == 0);

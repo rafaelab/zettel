@@ -3,18 +3,18 @@
  * Written by hand: keep it in step with src/lib.rs.
  *
  * What it is for
- *   It lets a C program, or a program in any language that can call C, read, write, and edit bibliographies with the same code as the `zettel` program. The library is given text and gives text back: it reads and writes no file and uses no network.
+ *   It lets a C program, or a program in any language that can call C, read, write, and edit bibliographies with the same code as the `zettel` program. The library is given text and gives text back: it reads and writes no file and uses no network. To get the record of a DOI, it says what to ask for, you send the request, and it reads the answer.
  *
  * How to use it
  *   1. Check that zettelAbiVersion() equals zettelAbiVersionNumber.
- *   2. Call zettelParse, zettelRender, or zettelExecute.
+ *   2. Call zettelParse, zettelRender, zettelExecute, zettelBuildDoiRequest, or zettelParseDoiResponse.
  *   3. Look at `status`, then copy what you need from `output` and `diagnostics`.
  *   4. Pass the result to zettelResultFree, exactly once.
  *
  * Inputs
  *   You own every input, and must leave it unchanged until the call returns. The library keeps no pointer to it afterwards.
  *
- *   A bibliography or a request is given as a pointer and a length in bytes, in UTF-8. It does not need to end in a zero byte, and may contain one. With length 0 the pointer is not used and may be NULL; NULL with any other length is an error. More than zettelMaxInputLength bytes is an error, found before anything is read.
+ *   A bibliography, a request, or the body of an HTTP answer is given as a pointer and a length in bytes, in UTF-8. It does not need to end in a zero byte, and may contain one. With length 0 the pointer is not used and may be NULL; NULL with any other length is an error. More than zettelMaxInputLength bytes is an error, found before anything is read.
  *
  *   A format name is different: it is an ordinary C string, ending in a zero byte, and is one of "bibtex", "json", "jsonl", or "yaml", in lower case. NULL and any other string are errors. At most 16 bytes of it are read.
  *
@@ -30,6 +30,9 @@
  *                "location", "entry", and "field" are left out when unknown.
  *
  *   zettelSuccess means that there is an answer, not that the bibliography is free of errors. Read the diagnostics and, for the operation "validate", the "report" in the response.
+ *
+ * Versions
+ *   zettelAbiVersionNumber changes when an existing function, a layout, or the meaning of a status or an argument changes. It does not change when a function is added: zettelBuildDoiRequest and zettelParseDoiResponse are missing from older libraries of the same version, so a program that loads the library at run time must check that they are there.
  *
  * Threads and failures
  *   Calls return when the work is done. The library has no shared mutable state, so any number of threads may call it at once. Each call does its work on a thread of its own, with a stack of 8 MiB, so the caller's stack may be small.
@@ -49,7 +52,7 @@ extern "C" {
 /* The version of the interface that this header describes. Compare it with zettelAbiVersion() before using anything else. */
 #define zettelAbiVersionNumber 1u
 
-/* The most bytes that an input or a request may have: 256 MiB. */
+/* The most bytes that an input, a request, or the body of an HTTP answer may have: 256 MiB. */
 #define zettelMaxInputLength ((size_t)1 << 28)
 
 /*
@@ -61,7 +64,7 @@ enum {
 	zettelInvalidData = 1, /* the input is invalid, or the operation fails on it */
 	zettelUsage = 2,       /* an argument or the request is malformed */
 	zettelBlocked = 3,     /* writing would lose information, which is not allowed */
-	zettelIo = 4,          /* reserved; no function returns it */
+	zettelIo = 4,          /* a DOI provider answered with an HTTP status other than 200 */
 	zettelInternal = 5     /* the library failed */
 };
 
@@ -107,6 +110,31 @@ ZettelResult zettelRender(const uint8_t *input, size_t length, const char *forma
  * On success, `output` is the response, a JSON object {"protocolVersion", "output", "report", "diagnostics"}, where absent parts are left out. `diagnostics` of the result repeats those of the response.
  */
 ZettelResult zettelExecute(const uint8_t *request, size_t length);
+
+/*
+ * Looking up a DOI takes two calls, with your own HTTP client between them; the library uses no network.
+ * Both take the same request, a JSON object of UTF-8 text:
+ *
+ *   {"provider": "crossref", "doi": "10.5555/x", "userAgent": "...", "plusToken": "..."}
+ *
+ * "provider" is "crossref" or "datacite". "userAgent" and "plusToken" are optional; the token is sent to Crossref only. Any other member is an error.
+ *
+ * zettelBuildDoiRequest gives as `output` the request to send with GET:
+ *
+ *   {"url": "https://...", "headers": [["User-Agent", "..."], ["Accept", "application/json"]]}
+ *
+ * The headers hold the token, if you gave one, so do not print them. Do not let your HTTP client pass them on to another host after a redirect.
+ *
+ * zettelParseDoiResponse takes the HTTP status and the body of the answer, and gives as `output` a JSON document of schema version 1 with one entry. Its warnings include "provider.doiMismatch", when the record names another DOI than the one asked for.
+ *
+ * The status of a failure is
+ *   zettelUsage        "request.invalid", "request.tooLarge", "provider.unknownProvider", "provider.invalidDoi", "provider.invalidHeader" (a user agent or token that is not printable ASCII);
+ *   zettelIo           "provider.status", for an HTTP status other than 200;
+ *   zettelInvalidData  "provider.invalidJson", "provider.missingObject", and any other code, for an answer that holds no usable record.
+ */
+ZettelResult zettelBuildDoiRequest(const uint8_t *request, size_t length);
+
+ZettelResult zettelParseDoiResponse(const uint8_t *request, size_t requestLength, uint16_t httpStatus, const uint8_t *body, size_t bodyLength);
 
 /*
  * Releases the buffers of a result. Call it once for every result.

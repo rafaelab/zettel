@@ -207,6 +207,114 @@ fn panicsStayInside() {
 
 
 // --------------------------------------------------------------------------------------------- //
+//                                              DOI                                              //
+// --------------------------------------------------------------------------------------------- //
+
+
+/// Calls [`zettelBuildDoiRequest`] and takes its result.
+fn makeDoiRequest(request: &str) -> (i32, String, Value) {
+	// SAFETY: the slice outlives the call.
+	return take(unsafe { zettelBuildDoiRequest(request.as_ptr(), request.len()) });
+}
+
+
+/// Calls [`zettelParseDoiResponse`] and takes its result.
+fn makeDoiEntry(request: &str, status: u16, body: &[u8]) -> (i32, String, Value) {
+	// SAFETY: the slices outlive the call.
+	return take(unsafe { zettelParseDoiResponse(request.as_ptr(), request.len(), status, body.as_ptr(), body.len()) });
+}
+
+
+/// A synthetic record, in the layout of each provider.
+const crossrefBody: &[u8] = br#"{"message": {"type": "journal-article", "DOI": "10.5555/x", "title": ["T"], "author": [{"family": "Doe"}], "issued": {"date-parts": [[2001]]}}}"#;
+
+
+const dataCiteBody: &[u8] = br#"{"data": {"attributes": {"doi": "10.5555/x", "titles": [{"title": "T"}], "creators": [{"familyName": "Doe", "nameType": "Personal"}], "publicationYear": 2001}}}"#;
+
+
+#[test]
+fn doiRequestIsBuiltForBothProviders() {
+	for (provider, url, headers) in [("crossref", "https://api.crossref.org/works/10.5555%2Fx", 4), ("datacite", "https://api.datacite.org/dois/10.5555/x", 2)] {
+		let request = json!({"provider": provider, "doi": "doi:10.5555/x", "userAgent": "test/1", "plusToken": "secret"});
+		let (status, output, diagnostics) = makeDoiRequest(&request.to_string());
+		assert_eq!((status, diagnostics), (0, json!([])));
+		let output: Value = serde_json::from_str(&output).unwrap();
+		assert_eq!(output["url"], url);
+		assert_eq!(output["headers"][0], json!(["User-Agent", "test/1"]));
+		assert_eq!(output["headers"].as_array().unwrap().len(), headers, "{provider}");
+	}
+}
+
+
+#[test]
+fn doiResponseGivesOneEntry() {
+	for (provider, body) in [("crossref", crossrefBody), ("datacite", dataCiteBody)] {
+		let request = json!({"provider": provider, "doi": "10.5555/x", "userAgent": null}).to_string();
+		let (status, output, diagnostics) = makeDoiEntry(&request, 200, body);
+		assert_eq!(status, 0, "{provider}: {diagnostics}");
+		assert!(! getCodes(&diagnostics).contains(&"provider.doiMismatch"));
+		let output: Value = serde_json::from_str(&output).unwrap();
+		assert_eq!(output["schemaVersion"], 1);
+		assert_eq!(output["entries"].as_array().unwrap().len(), 1);
+		assert_eq!(output["entries"][0]["key"], "Doe2001");
+	}
+}
+
+
+#[test]
+fn anotherDoiInTheRecordIsAWarning() {
+	let (status, output, diagnostics) = makeDoiEntry(r#"{"provider": "crossref", "doi": "10.5555/y"}"#, 200, crossrefBody);
+	assert_eq!(status, 0);
+	assert!(! output.is_empty());
+	assert!(getCodes(&diagnostics).contains(&"provider.doiMismatch"));
+}
+
+
+#[test]
+fn doiFailuresHaveTheirStatus() {
+	let good = r#"{"provider": "crossref", "doi": "10.5555/x"}"#;
+	let requests = [("", "request.invalid"), ("{", "request.invalid"), ("[]", "request.invalid"), (r#"{"doi": "10.5555/x"}"#, "request.invalid"), (r#"{"provider": "crossref"}"#, "request.invalid"), (r#"{"provider": "crossref", "doi": "10.5555/x", "extra": 1}"#, "request.invalid"), (r#"{"provider": "medra", "doi": "10.5555/x"}"#, "provider.unknownProvider"), (r#"{"provider": "crossref", "doi": "x"}"#, "provider.invalidDoi"), (r#"{"provider": "crossref", "doi": "10.5555/x", "userAgent": "a\nb"}"#, "provider.invalidHeader")];
+	for (request, code) in requests {
+		for (status, output, diagnostics) in [makeDoiRequest(request), makeDoiEntry(request, 200, crossrefBody)] {
+			assert_eq!((status, output.as_str()), (2, ""), "{request}");
+			assert_eq!(getCodes(&diagnostics), [code], "{request}");
+		}
+	}
+	let answers: [(u16, &[u8], i32, &str); 4] = [(404, b"Resource not found.", 4, "provider.status"), (200, b"<html>", 1, "provider.invalidJson"), (200, b"", 1, "provider.invalidJson"), (200, b"{}", 1, "provider.missingObject")];
+	for (httpStatus, body, expected, code) in answers {
+		let (status, output, diagnostics) = makeDoiEntry(good, httpStatus, body);
+		assert_eq!((status, output.as_str()), (expected, ""), "{httpStatus}");
+		assert_eq!(getCodes(&diagnostics), [code]);
+	}
+}
+
+
+#[test]
+fn tokensReachNoDiagnostic() {
+	let requests = [r#""SECRET""#, r#"{"provider": "crossref", "doi": "10.5555/x", "plusToken": ["SECRET"]}"#, r#"{"provider": "crossref", "doi": "10.5555/x", "plusToken": "SECRET\n"  "#, r#"{"provider": "crossref", "doi": "10.5555/x", "plusToken": "SECRETé"}"#, r#"{"provider": "crossref", "doi": "x", "plusToken": "SECRET"}"#, r#"{"provider": "crossref", "doi": "10.5555/x", "SECRET": 1}"#];
+	for request in requests {
+		let (status, _, diagnostics) = makeDoiRequest(request);
+		assert_eq!(status, 2, "{request}");
+		assert!(! diagnostics.to_string().contains("SECRET"), "{diagnostics}");
+	}
+}
+
+
+#[test]
+fn doiArgumentsMayBeNullOnlyWhenEmpty() {
+	let request = br#"{"provider": "crossref", "doi": "10.5555/x"}"#;
+	// SAFETY: null pointers are what is tested; with length 0 they are not used.
+	let results = unsafe { [zettelBuildDoiRequest(ptr::null(), 0), zettelBuildDoiRequest(ptr::null(), 1), zettelParseDoiResponse(ptr::null(), 1, 200, ptr::null(), 0), zettelParseDoiResponse(request.as_ptr(), request.len(), 200, ptr::null(), 1), zettelParseDoiResponse(request.as_ptr(), request.len(), 200, ptr::null(), 0)] };
+	let expected = [(2, "request.invalid"), (2, "request.invalid"), (2, "request.invalid"), (2, "request.invalid"), (1, "provider.invalidJson")];
+	for (result, (expectedStatus, code)) in results.into_iter().zip(expected) {
+		let (status, _, diagnostics) = take(result);
+		assert_eq!(status, expectedStatus);
+		assert_eq!(getCodes(&diagnostics), [code]);
+	}
+}
+
+
+// --------------------------------------------------------------------------------------------- //
 //                                            layouts                                            //
 // --------------------------------------------------------------------------------------------- //
 

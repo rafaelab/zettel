@@ -1,11 +1,11 @@
 //! The C interface of zettel: it lets programs written in C, or in any language that can call C, use the same code as the `zettel` program.
 //!
-//! If you call the library, start with `include/zettel.h`, which declares the five functions and states the rules that a caller must follow.
+//! If you call the library, start with `include/zettel.h`, which declares the seven functions and states the rules that a caller must follow.
 //! The guide has a complete program in its chapter on calling zettel from C.
 //! This page is for those who change the interface.
 //!
 //! The crate holds no bibliography logic of its own.
-//! It turns the caller's pointers into Rust values, hands them to `zettel-core`, and turns the answer into buffers that C can read.
+//! It turns the caller's pointers into Rust values, hands them to `zettel-core` (and, for a DOI, to `zettel-providers`), and turns the answer into buffers that C can read.
 //! Since the compiler cannot check what a C caller passes in, this needs `unsafe` code, that is, code whose correctness rests on rules that people must keep.
 //! It is all in the functions that read the caller's pointers and in those that release memory, such as [`zettelResultFree`].
 //!
@@ -15,6 +15,7 @@
 //! - An input may have at most [`maxInputLength`] bytes.
 //! - The work runs on a stack of `workerStack` bytes, so that how deeply nested an input may be does not depend on the stack of the caller.
 //! - The library has no shared mutable state, so several threads may call it at once.
+//! - The library uses no network: for a DOI, the caller sends the request and gives the answer back.
 
 // Without unwinding, `catch_unwind` cannot hold a panic back from the caller.
 #[cfg(panic = "abort")]
@@ -29,6 +30,8 @@ use serde_json::Value;
 use zettel_core::operations::execute::{FormatName, Input, NoOptions, Operation, Request, Response, execute, encodeFailure};
 use zettel_core::{Diagnostic, Failure, Location, Severity};
 
+mod doi;
+
 
 // --------------------------------------------------------------------------------------------- //
 //                                           constants                                           //
@@ -37,7 +40,8 @@ use zettel_core::{Diagnostic, Failure, Location, Severity};
 
 /// The version of the C ABI, returned by [`zettelAbiVersion`].
 ///
-/// It changes when a symbol, a layout, a status, or the meaning of an argument changes.
+/// It changes when an existing symbol is removed or changes, or when a layout, the meaning of a status, or the meaning of an argument changes.
+/// Adding a symbol does not change it, because existing callers are unaffected: a caller that needs a newer symbol checks that the library has it.
 /// The request protocol and the interchange schema have versions of their own.
 pub const currentAbiVersion: u32 = 1;
 
@@ -79,7 +83,8 @@ pub enum Status {
 	Usage = 2,
 	/// The loss policy refuses the conversion.
 	Blocked = 3,
-	/// Reserved for input and output failures. The library reads and writes no file.
+	/// A DOI provider did not give the record: its answer has an HTTP status other than 200.
+	/// Only [`zettelParseDoiResponse`] returns it.
 	Io = 4,
 	/// The library failed: a panic, or no thread to work on.
 	Internal = 5,
@@ -370,6 +375,7 @@ fn _buildResult(outcome: Outcome) -> ZettelResult {
 
 
 /// Gets the status of a failure, from its first error, as the command-line program classifies it.
+/// An unknown provider and a header value that cannot be sent are [`Status::Usage`], as they are faults of the request.
 ///
 /// # Inputs
 /// - `failure`: the failure.
@@ -379,6 +385,8 @@ fn _buildResult(outcome: Outcome) -> ZettelResult {
 fn _getStatus(failure: &Failure) -> Status {
 	return match failure.diagnostics.iter().find(|d| d.getSeverity() == Severity::Error).map(Diagnostic::getCode) {
 		Some(code) if code.starts_with("request.") => Status::Usage,
+		Some("provider.invalidDoi" | "provider.invalidHeader" | "provider.unknownProvider") => Status::Usage,
+		Some("provider.status" | "provider.transport") => Status::Io,
 		Some(code) if code.starts_with("convert.") => Status::Blocked,
 		Some(code) if code.starts_with("internal.") => Status::Internal,
 		_ => Status::InvalidData,
@@ -500,12 +508,61 @@ pub unsafe extern "C" fn zettelExecute(request: *const u8, length: usize) -> Zet
 
 // --------------------------------------------------------------------------------------------- //
 //
+/// Builds the HTTP request for the record of a DOI, which the caller then sends: the library uses no network.
+///
+/// # Inputs
+/// - `request`, `length`: a JSON object in UTF-8, `{"provider": "crossref"|"datacite", "doi", "userAgent"?, "plusToken"?}`.
+///
+/// # Output
+/// Returns a [`ZettelResult`] whose `output` is `{"url", "headers": [[name, value], ...]}`.
+/// The headers hold the token, if one was given.
+///
+/// # Safety
+/// `request` must point to `length` readable bytes, or `length` must be 0.
+/// They must stay unchanged during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zettelBuildDoiRequest(request: *const u8, length: usize) -> ZettelResult {
+	return runAtBoundary(|| {
+		// SAFETY: the contract of this function is that of the reader.
+		let request = unsafe { getInputBytes(request, length)? };
+		return Ok(move || doi::computeRequest(request));
+	});
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Reads the answer to a request of [`zettelBuildDoiRequest`].
+///
+/// # Inputs
+/// - `request`, `requestLength`: the JSON object given to [`zettelBuildDoiRequest`].
+/// - `httpStatus`: the HTTP status of the answer.
+/// - `body`, `bodyLength`: the bytes of its body, with any content encoding removed.
+///
+/// # Output
+/// Returns a [`ZettelResult`] whose `output` is a version 1 JSON document with one entry.
+///
+/// # Safety
+/// `request` must point to `requestLength` readable bytes, or `requestLength` must be 0, and the same holds of `body` and `bodyLength`.
+/// Both must stay unchanged during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zettelParseDoiResponse(request: *const u8, requestLength: usize, httpStatus: u16, body: *const u8, bodyLength: usize) -> ZettelResult {
+	return runAtBoundary(|| {
+		// SAFETY: the contract of this function is that of both readers.
+		let (request, body) = unsafe { (getInputBytes(request, requestLength)?, getInputBytes(body, bodyLength)?) };
+		return Ok(move || doi::computeEntry(request, httpStatus, body));
+	});
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Releases the buffers of a result.
 ///
 /// A result of zeros, or one with empty buffers, is accepted.
 ///
 /// # Inputs
-/// - `result`: a result of [`zettelParse`], [`zettelRender`], or [`zettelExecute`], with its pointers and lengths unchanged.
+/// - `result`: a result of [`zettelParse`], [`zettelRender`], [`zettelExecute`], [`zettelBuildDoiRequest`], or [`zettelParseDoiResponse`], with its pointers and lengths unchanged.
 ///
 /// # Safety
 /// Every result must be released at most once, counting all copies of the structure, and its buffers must not be used afterwards.
