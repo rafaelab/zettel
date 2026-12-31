@@ -7,6 +7,7 @@
 - **Breaking:** `--in-place` refuses to delete the text between entries (`--allow-loss bibtex.lossFreeText` accepts it).
 - `validate` reports a file of which something was skipped as invalid.
 - `merge --policy combine` refuses entries that are plainly different works.
+- `fetch -o -`, and an output name with an unknown extension, give BibTeX.
 
 ### Rust API
 

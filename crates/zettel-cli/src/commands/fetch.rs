@@ -5,7 +5,8 @@ use zettel_core::{Bibliography, Failure, Format, RenderOptions, Severity, render
 use zettel_providers::{RequestOptions, Transport};
 
 use super::Session;
-use super::job::{Destination, getBibliographyDestination, refuseInPlace, writeOptions, writeTo};
+use super::job::{Destination, refuseInPlace, writeOptions, writeTo};
+use crate::files;
 use crate::cli::FetchArgs;
 
 
@@ -28,10 +29,9 @@ use crate::cli::FetchArgs;
 /// Returns [Failure] when `--in-place` is given, when the entry cannot be retrieved, or when it cannot be written.
 pub fn fetch(args: &FetchArgs, transport: &dyn Transport, session: &mut Session) -> Result<(), Failure> {
 	refuseInPlace(&args.write)?;
-	let (destination, format) = match &args.write.output {
-		Some(_) => getBibliographyDestination(&args.write, &[])?,
-		None => (Destination::Stdout, args.write.to.unwrap_or(FormatName::Bibtex)),
-	};
+	let path = args.write.output.as_ref().filter(|path| ! files::isDash(path));
+	let format = args.write.to.or_else(|| path.and_then(|path| files::formatOfPath(path))).unwrap_or(FormatName::Bibtex);
+	let destination = path.map_or(Destination::Stdout, |path| Destination::File { path: path.clone(), inPlace: false });
 
 	let fetched = zettel_providers::fetch(transport, args.provider, &args.doi, &RequestOptions::default())?;
 	session.diagnostics.extend(fetched.diagnostics);
@@ -76,6 +76,19 @@ mod tests {
 		fn get(&self, _: &HttpRequest) -> Result<HttpResponse, TransportError> {
 			let body = br#"{"message": {"type": "journal-article", "DOI": "10.5555/x", "title": ["T"], "article-number": "012345", "author": [{"family": "Doe"}], "issued": {"date-parts": [[2001]]}}}"#;
 			return Ok(HttpResponse { status: 200, body: body.to_vec() });
+		}
+	}
+
+	#[test]
+	fn outputWithoutAKnownFormatIsBibtex() {
+		for output in ["-".to_owned(), std::env::temp_dir().join(format!("zettel-fetch-{}.txt", std::process::id())).display().to_string()] {
+			let cli = Cli::try_parse_from(["zettel", "fetch", "10.5555/x", "-o", &output]).unwrap();
+			let Command::Fetch(args) = cli.command else { panic!("not fetch") };
+			fetch(&args, &Recorded, &mut Session::default()).unwrap();
+			if output != "-" {
+				assert!(std::fs::read_to_string(&output).unwrap().starts_with("@article"));
+				let _ = std::fs::remove_file(&output);
+			}
 		}
 	}
 
