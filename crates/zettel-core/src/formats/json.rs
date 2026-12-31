@@ -814,7 +814,7 @@ impl<'a> Reader<'a> {
 			self.warn(code, format!("{error}: {text:?} is kept as a literal name"));
 			list.push(self, person);
 		} else {
-			self.warn(code, format!("{error}: the name is skipped"));
+			self.warn("name.skipped", format!("{error}: the name is skipped"));
 		}
 		Some(())
 	}

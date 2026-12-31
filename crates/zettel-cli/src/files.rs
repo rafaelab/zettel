@@ -149,7 +149,8 @@ pub fn writeAtomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 	let dir = parentDir(&target);
 	let name = target.file_name().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the path has no file name"))?;
 	let permissions = fs::metadata(&target).ok().map(|m| m.permissions());
-	let (temporary, mut file) = createTemporary(&dir, name)?;
+	// A replacement is private until it has the permissions of the file that it replaces.
+	let (temporary, mut file) = createTemporary(&dir, name, permissions.is_some())?;
 	// Every step after the temporary file exists, so that a failure in any of them can remove it below.
 	let written = (|| {
 		file.write_all(bytes)?;
@@ -175,17 +176,26 @@ pub fn writeAtomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// # Inputs
 /// - `dir`: directory in which to create the file.
 /// - `name`: file name of the target that the temporary file stands for.
+/// - `private`: on Unix, gives the file no access for others from the moment it exists.
 ///
 /// # Output
 /// Returns the path of the new file, and the file opened for writing.
 ///
 /// # Errors
 /// Returns [io::Error] when the file cannot be created for a reason other than an existing name, or when all 1000 names are taken.
-fn createTemporary(dir: &Path, name: &std::ffi::OsStr) -> io::Result<(PathBuf, File)> {
+fn createTemporary(dir: &Path, name: &std::ffi::OsStr, private: bool) -> io::Result<(PathBuf, File)> {
 	let process = std::process::id();
 	for attempt in 0..1000u32 {
 		let candidate = dir.join(format!(".{}.{process}-{attempt}.tmp", name.to_string_lossy()));
-		match OpenOptions::new().write(true).create_new(true).open(&candidate) {
+		let mut options = OpenOptions::new();
+		options.write(true).create_new(true);
+		#[cfg(unix)]
+		if private {
+			std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+		}
+		#[cfg(not(unix))]
+		let _ = private;
+		match options.open(&candidate) {
 			Ok(file) => return Ok((candidate, file)),
 			Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
 			Err(error) => return Err(error),

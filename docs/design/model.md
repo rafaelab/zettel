@@ -483,17 +483,17 @@ Zettel/
 ├── crates/
 │   ├── zettel-core/src/
 │   │   ├── model/             bibliography, entry, value, person, date, identifier
-│   │   ├── syntax/bibtex/     lexer, parser, tree, edit      (no dependency on model)
-│   │   ├── formats/           bibtex (lowering and writer), json, yaml, legacy
-│   │   ├── operations/        validate, normalise, merge, search, sort, deduplicate
-│   │   └── diagnostic.rs
-│   ├── zettel-cli/            argument parsing, files, streams, exit codes
-│   └── zettel-ffi/            cdylib, include/zettel.h
-├── schemas/zettel-v1.schema.json
-└── fixtures/
+│   │   ├── formats/           bibtex (lexer, parser, lowering, writer), json, yaml, legacy
+│   │   ├── latex/             .aux, .bbl, bibliography styles
+│   │   ├── operations/        execute, validate, normalise, merge, search, sort, deduplicate, keys
+│   │   ├── error.rs, names.rs, tex.rs
+│   ├── zettel-cli/            argument parsing, files, streams, exit codes, HTTP transport
+│   ├── zettel-ffi/            cdylib, include/zettel.h
+│   └── zettel-providers/      DOI requests and responses (no network access)
+└── schemas/zettel-v1.schema.json
 ```
 
-Dependency direction: `syntax` to nothing; `model` to nothing; `formats` to both; `operations` to `model`; CLI and FFI to core only. Three crates are enough; keeping `syntax` free of the model allows it to be split out later. The core does no file or network access, prints nothing, and holds no global state.
+Dependency direction: the providers and the FFI depend on the core only; the CLI on the core and, for DOI retrieval, the providers. The core does no file or network access, prints nothing, and holds no global state.
 
 Core entry points:
 
@@ -509,10 +509,7 @@ pub fn parseSource(input: &[u8]) -> Result<SourceDocument, Failure>;
 
 **CLI.** A thin mapping of the core: `--from`, `--to`, `--profile`, `--macros keep|expand`, `--allow-loss <codes>`, `--permissive`, `--diagnostics text|json`. Suggested exit codes: 0 success; 1 invalid input; 2 usage error; 3 conversion blocked by the loss policy; 4 input or output failure. Writing to the input file requires `--in-place`.
 
-**C ABI.** The contract's header has two gaps that should be closed before it is frozen:
-
-1. `zettel_parse` and `zettel_render` take no options, so loss policy, strictness, macro handling, and profile cannot be passed. Either add an options buffer (JSON) to both, or keep only `zettelExecute` with `parse` and `render` operations. The latter is recommended: three symbols (`zettelAbiVersion`, `zettelExecute`, `zettelResultFree`) are enough.
-2. Diagnostics must accompany success, so the second buffer should be `diagnostics`, always a JSON array, not `error`.
+**C ABI.** `crates/zettel-ffi/include/zettel.h` is authoritative. ABI version 1 has five functions: `zettelAbiVersion`, `zettelParse`, `zettelRender`, `zettelExecute`, and `zettelResultFree`. `zettelParse` and `zettelRender` take no options and are strict; all options go through `zettelExecute`. Diagnostics accompany success as well as failure, always as a JSON array:
 
 ```c
 typedef struct {
@@ -522,7 +519,7 @@ typedef struct {
 } ZettelResult;
 ```
 
-Every request carries `protocolVersion`. Empty buffers are `{NULL, 0}`. Status codes mirror the CLI, plus one for an internal panic caught at the boundary. The library has no shared mutable state, so concurrent calls are safe.
+Status codes: 0 success, 1 invalid data, 2 usage, 3 blocked by the loss policy, 4 reserved (I/O), 5 internal. Inputs are limited to 256 MiB. Every request carries `protocolVersion`. Empty buffers are `{NULL, 0}`. The library has no shared mutable state, so concurrent calls are safe.
 
 **Julia boundary.** Only the semantic model crosses it. For source-preserving edits, Julia passes the original bytes and a list of edits to an `edit` operation and receives new bytes; Rust retains nothing between calls, so no handles are needed. This costs a reparse per call, to be measured (batch the edits).
 

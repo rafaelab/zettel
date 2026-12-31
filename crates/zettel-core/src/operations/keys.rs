@@ -4,7 +4,7 @@
 //!
 //! The crate does no file access, so the search for attachments (`matchingKeyFiles`) is not ported here.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
@@ -403,7 +403,7 @@ fn isTrue(value: &str) -> bool {
 	matches!(text.trim().to_lowercase().as_str(), "1" | "true" | "t" | "yes" | "y" | "on")
 }
 
-/// Removes the braces that enclose the whole of `text`, one pair at a time, as Zettel.jl does. `{\v{S}}ar` keeps its braces, because the first brace does not close at the end.
+/// Removes the braces that enclose the whole of `text`, one pair at a time, as Zettel.jl does. `{\v{S}}ar` keeps its braces, because the first brace does not close at the end. The time is linear in the length of `text`, however deep the braces are.
 ///
 /// # Inputs
 /// - `text`: the text to strip.
@@ -411,38 +411,29 @@ fn isTrue(value: &str) -> bool {
 /// # Output
 /// Returns the trimmed text without its enclosing braces.
 fn stripOuterBraces(text: &str) -> &str {
-	let mut text = text.trim();
-	while let Some(inner) = text.strip_prefix('{').and_then(|t| t.strip_suffix('}')) {
-		if !closesAtEnd(text) {
-			break;
-		}
-		text = inner.trim();
-	}
-	text
-}
-
-/// Whether the first `{` of `text` is closed by its last character.
-///
-/// # Inputs
-/// - `text`: the text to check, which should start with `{`.
-///
-/// # Output
-/// Returns `true` if the brace that matches the first `{` is the last character of `text`, and `false` otherwise.
-fn closesAtEnd(text: &str) -> bool {
-	let mut depth = 0_usize;
-	for (i, c) in text.char_indices() {
-		match c {
-			'{' => depth += 1,
-			'}' => {
-				depth = depth.saturating_sub(1);
-				if depth == 0 {
-					return i + c.len_utf8() == text.len();
+	let text = text.trim();
+	// For each `{`, by byte index, the index of the `}` that closes it.
+	let mut closing = HashMap::new();
+	let mut open = Vec::new();
+	for (i, byte) in text.bytes().enumerate() {
+		match byte {
+			b'{' => open.push(i),
+			b'}' => {
+				if let Some(start) = open.pop() {
+					closing.insert(start, i);
 				}
 			}
 			_ => {}
 		}
 	}
-	false
+
+	let (mut start, mut end) = (0, text.len());
+	while text[start..end].starts_with('{') && closing.get(&start) == Some(&(end - 1)) {
+		let inner = &text[start + 1..end - 1];
+		start += 1 + inner.len() - inner.trim_start().len();
+		end = start + inner.trim().len();
+	}
+	&text[start..end]
 }
 
 /// Whether `c` cannot appear in a key given by the user: white space, one of `{}(),"#%\=~`, or the byte order mark U+FEFF.
@@ -553,6 +544,13 @@ mod tests {
 			taken.insert(&format!("fermi2024{suffix}"));
 		}
 		assert!(matches!(nextAvailableKey("fermi", "2024", &taken), Err(KeyError::NoFreeSuffix(_))));
+	}
+
+	#[test]
+	fn outerBracesAreStripped() {
+		for (text, stripped) in [("{ {a} }", "a"), ("{\\v{S}}ar", "{\\v{S}}ar"), ("{a}{b}", "{a}{b}"), ("{ }", ""), ("{a", "{a"), ("{{é}}", "é")] {
+			assert_eq!(stripOuterBraces(text), stripped, "{text}");
+		}
 	}
 
 	#[test]

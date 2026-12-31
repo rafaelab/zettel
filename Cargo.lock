@@ -1196,10 +1196,19 @@ dependencies = [
 [[package]]
 name = "zettel-ffi"
 version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "zettel-core",
+]
 
 [[package]]
 name = "zettel-providers"
 version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "thiserror",
+ "zettel-core",
+]
 
 [[package]]
 name = "zmij"

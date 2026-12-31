@@ -1,6 +1,6 @@
 # Zettel
 
-Rust port of the core of Zettel.jl (`../Zettel.jl`). Nothing is implemented yet.
+Rust port of the core of Zettel.jl (`../Zettel.jl`): `zettel-core`, `zettel-cli` (program `zettel`), `zettel-ffi` (C ABI, header in `crates/zettel-ffi/include/zettel.h`) and `zettel-providers` (Crossref and DataCite).
 
 **The Julia wrapper does not go here.** It lives in `../Zettel.jl`. This repository holds only the Rust core, CLI, and C ABI.
 

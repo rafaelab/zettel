@@ -2,10 +2,11 @@
 //!
 //! Nothing is written when the response carries an error. An input is replaced only by `--in-place`; any other existing file named as an output is overwritten. The `--removed` file is written first, and the output only if that succeeds.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use zettel_core::operations::execute::{FormatName, Input, Operation, ProfileName, ReadOptions, Request, WriteOptions, execute};
-use zettel_core::{Failure, Profile, Severity};
+use zettel_core::operations::execute::{AllowLoss, FormatName, Input, Operation, ProfileName, ReadOptions, Request, WriteOptions, execute};
+use zettel_core::{Diagnostic, Failure, Profile, Severity};
 
 use super::Session;
 use crate::cli::{ParseArgs, ReadArgs, WriteArgs};
@@ -157,7 +158,7 @@ pub fn readOptions(parse: &ParseArgs) -> ReadOptions {
 /// # Output
 /// Returns the [WriteOptions] for `format`, with the profile, macro handling, loss policy, and TeX accents of `write`.
 pub fn writeOptions(write: &WriteArgs, format: FormatName) -> WriteOptions {
-	use zettel_core::operations::execute::{AllName, AllowLoss};
+	use zettel_core::operations::execute::AllName;
 	let allowLoss = if write.allowLoss.iter().any(|code| code == "all") { AllowLoss::All(AllName::All) } else { AllowLoss::Codes(write.allowLoss.iter().cloned().collect()) };
 	WriteOptions { format: Some(format), profile: write.profile.map(Into::into).unwrap_or_default(), macros: write.macros.into(), allowLoss, texAccents: write.texAccents }
 }
@@ -229,8 +230,13 @@ pub fn run(job: Job, session: &mut Session) -> Result<(), Failure> {
 		request.output.profile = ProfileName::ZettelJl2;
 	}
 
+	// Reformatting BibTeX keeps the text that it cannot read, so nothing is lost there.
+	let reformats = matches!(request.operation, Operation::Render(_)) && matches!(&request.inputs[..], [input] if input.format == FormatName::Bibtex) && request.output.format == Some(FormatName::Bibtex);
 	let response = execute(&request)?;
 	session.diagnostics.extend(response.diagnostics.iter().cloned());
+	if !reformats && matches!(job.sink, Sink::Bibliography { destination: Destination::File { inPlace: true, .. }, .. }) {
+		refuseDiscarding(&response.diagnostics, &request.output.allowLoss)?;
+	}
 	let failed = response.diagnostics.iter().any(|d| d.severity() == Severity::Error);
 	if cites {
 		for key in response.report.absent.iter().flatten() {
@@ -263,6 +269,37 @@ pub fn run(job: Job, session: &mut Session) -> Result<(), Failure> {
 		}
 		Sink::Text(destination) => writeTo(&destination, response.output.unwrap_or_default().as_bytes()),
 	}
+}
+
+/// Refuses to replace an input of which something was not read, unless `--allow-loss` names each such loss.
+///
+/// # Inputs
+/// - `diagnostics`: those of the response.
+/// - `allowed`: the losses that the user accepts.
+///
+/// # Output
+/// Returns `Ok(())` when nothing that was skipped is refused.
+///
+/// # Errors
+/// Returns [Failure] with the code `convert.inPlaceLoss`, naming the lines and the codes to allow.
+fn refuseDiscarding(diagnostics: &[Diagnostic], allowed: &AllowLoss) -> Result<(), Failure> {
+	let refused: Vec<&Diagnostic> = diagnostics
+		.iter()
+		.filter(|d| d.discardsInput())
+		.filter(|d| match allowed {
+			AllowLoss::All(_) => false,
+			AllowLoss::Codes(codes) => !codes.iter().any(|code| code == d.code()),
+		})
+		.collect();
+	if refused.is_empty() {
+		return Ok(());
+	}
+	let mut lines: Vec<String> = refused.iter().filter_map(|d| d.location()).map(|l| l.line().to_string()).collect();
+	lines.dedup();
+	let codes: BTreeSet<&str> = refused.iter().map(|d| d.code()).collect();
+	let place = if lines.is_empty() { String::new() } else { format!(" (see line {})", lines.join(", ")) };
+	let message = format!("nothing is written: --in-place would delete what was not read{place}. Repair the file, write to another with -o, or accept the loss with --allow-loss {}", codes.into_iter().collect::<Vec<_>>().join(","));
+	Err(failure("convert.inPlaceLoss", message))
 }
 
 /// Prints a report as pretty JSON on standard output.

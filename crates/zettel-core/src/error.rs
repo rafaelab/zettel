@@ -227,6 +227,14 @@ impl Diagnostic {
 		self
 	}
 
+	/// Whether reading left part of the input out of the bibliography, so that writing the bibliography over its source would delete it. Only permissive reading gives such a diagnostic without failing.
+	///
+	/// # Output
+	/// Returns `true` for a warning of skipped text (`bibtex.syntax`), a repeated field (`model.duplicateField`), an exceeded limit (`bibtex.limit`), or a skipped name (`name.skipped`).
+	pub fn discardsInput(&self) -> bool {
+		self.severity == Severity::Warning && matches!(self.code, "bibtex.syntax" | "model.duplicateField" | "bibtex.limit" | "name.skipped")
+	}
+
 	/// Stable code of the diagnostic.
 	///
 	/// # Output

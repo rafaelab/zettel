@@ -4,9 +4,9 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::keys::{KeySet, checkForcedKey, generateKey, isGeneratedKey, yearToken};
+use super::keys::{KeySet, baseToken, checkForcedKey, generateKey, isGeneratedKey, yearToken};
 use super::shared::{KeyChange, failure, rewriteReferences, warning};
-use crate::{Bibliography, Diagnostic, Failure};
+use crate::{Bibliography, CitationKey, Diagnostic, Entry, Failure};
 
 /// Which entries receive a new key.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,7 +37,7 @@ pub struct KeyOptions {
 
 /// Changes keys in place and rewrites the `crossref` and `xdata` fields that name them. An entry without a four-digit year keeps its key, with a warning. A key in use, ignoring case, is never assigned.
 ///
-/// The entries that keep their key reserve it, and the old keys of the others are free to be reused. A key that was shared by several entries is changed, but references to it are left as they are, with a warning.
+/// An entry whose key already has its base token and year, ignoring case, keeps it (in lowercase), so that the suffixes of a group do not move between its entries. A generated key is never the old key of another entry, which would make existing citations point to a different work. A key that was shared by several entries is changed, but references to it are left as they are, with a warning.
 ///
 /// # Inputs
 /// - `bibliography`: the bibliography whose keys are changed in place.
@@ -79,7 +79,7 @@ pub fn generateKeys(bibliography: &mut Bibliography, options: &KeyOptions) -> Re
 		}
 	}
 	let regenerated: HashSet<usize> = eligible.iter().copied().collect();
-	// Keys that stay are reserved. The old keys of the eligible entries are free.
+	// Keys that stay are reserved.
 	let mut taken = KeySet::default();
 	for key in &options.reserved {
 		taken.insert(key);
@@ -91,6 +91,25 @@ pub fn generateKeys(bibliography: &mut Bibliography, options: &KeyOptions) -> Re
 	}
 
 	let original = bibliography.clone();
+	// The keys that entries keep, up to case. A shared key goes to the first entry that it suits.
+	let mut retained = HashMap::new();
+	// What a generated key must avoid: besides `taken`, every old key.
+	let mut used = taken.clone();
+	if options.forcedKey.is_none() {
+		for &i in &eligible {
+			let entry = &original.entries()[i];
+			let key = entry.key().asStr().to_lowercase();
+			if !taken.contains(&key) && suits(&key, entry, &original) {
+				taken.insert(&key);
+				used.insert(&key);
+				retained.insert(i, key);
+			}
+		}
+		for &i in &eligible {
+			used.insert(original.entries()[i].key().asStr());
+		}
+	}
+
 	let mut changes = Vec::new();
 	for i in eligible {
 		let entry = &original.entries()[i];
@@ -102,9 +121,12 @@ pub fn generateKeys(bibliography: &mut Bibliography, options: &KeyOptions) -> Re
 				}
 				key
 			}
-			None => generateKey(entry, &original, &taken).map_err(|e| failure("key.notGenerated", e.to_string()))?,
+			None => match retained.get(&i) {
+				Some(kept) => CitationKey::new(kept.as_str()).map_err(|e| failure("key.invalid", e.to_string()))?,
+				None => generateKey(entry, &original, &used).map_err(|e| failure("key.notGenerated", e.to_string()))?,
+			},
 		};
-		taken.insert(key.asStr());
+		used.insert(key.asStr());
 		if key != *entry.key() {
 			changes.push(KeyChange { position: i, from: entry.key().to_string(), to: key.to_string() });
 			bibliography.entriesMut()[i].setKey(key);
@@ -129,4 +151,20 @@ pub fn generateKeys(bibliography: &mut Bibliography, options: &KeyOptions) -> Re
 		rewriteReferences(&original, entry, &renamed, &mut diagnostics)?;
 	}
 	Ok((changes, diagnostics))
+}
+
+/// Whether `key`, in lowercase, is a generated key with the base token and year of `entry`.
+///
+/// # Inputs
+/// - `key`: the key to test.
+/// - `entry`: the entry that it is the key of.
+/// - `bibliography`: the bibliography that resolves macros in the entry.
+///
+/// # Output
+/// Returns `true` when a regenerated key could differ from `key` only in its suffix.
+fn suits(key: &str, entry: &Entry, bibliography: &Bibliography) -> bool {
+	let Ok(year) = yearToken(entry, bibliography) else {
+		return false;
+	};
+	isGeneratedKey(key) && key[..key.len() - 1] == format!("{}{year}", baseToken(entry, bibliography))
 }

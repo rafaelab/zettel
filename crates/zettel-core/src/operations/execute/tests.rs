@@ -381,3 +381,29 @@ fn getOfAnAbsentKeyIsNotFound() {
 	let failed = run("get", json!({"key": "nobody"}), &["@misc{a,}"]).unwrap_err();
 	assert_eq!(codes(&failed.diagnostics), ["get.notFound"]);
 }
+
+#[test]
+fn regeneratedKeysDoNotMoveBetweenEntries() {
+	let text = "@misc{smith2024b, author={Smith, A.}, title={Second}, year=2024}\n@misc{smith2024a, author={Smith, A.}, title={First}, year=2024}\n@misc{doe2024a, author={Smith, A.}, title={Third}, year=2024}";
+	let response = run("generateKeys", json!({"scope": "all"}), &[text]).unwrap();
+	let changes: Vec<(&str, &str)> = response.report.renamed.iter().map(|c| (c.from.as_str(), c.to.as_str())).collect();
+	assert_eq!(changes, [("doe2024a", "smith2024c")]);
+}
+
+#[test]
+fn namesakesAreNotDuplicates() {
+	let entry = |key: &str, author: &str| format!("@book{{{key}, author={{{author}}}, title={{Quantum Mechanics}}, year=2000}}\n");
+	let groups = |authors: &[&str]| {
+		let text: String = authors.iter().enumerate().map(|(i, a)| entry(&format!("k{i}"), a)).collect();
+		let response = run("duplicates", json!({}), &[&text]).unwrap();
+		response.report.groups.unwrap().iter().map(|g| g.keys.clone()).collect::<Vec<_>>()
+	};
+	for different in [["Smith, John", "Smith, Alice"], ["Smith, John", "Smith, James"], ["Li, Wei", "Li, Na"], ["Smith, J. and Doe, A.", "Smith, J. and Roe, B."], ["Smith, J. and Doe, A.", "Smith, J."]] {
+		assert!(groups(&different).is_empty(), "{different:?}");
+	}
+	for same in [["Smith, John", "Smith, J."], ["Smith, John A.", "Smith, John"], ["Dupont, Jean-Pierre", "Dupont, J.-P."], ["Smith, J. and Doe, A.", "Smith, J. and others"]] {
+		assert_eq!(groups(&same).len(), 1, "{same:?}");
+	}
+	// A bare surname does not join two different people.
+	assert_eq!(groups(&["Smith, John", "Smith", "Smith, Alice"]), [["k0", "k1"]]);
+}

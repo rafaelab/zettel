@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use super::shared::{Collapsed, Keep, KeyChange, Prefer, collapse, failure, fieldText, fold, foldWords, references, surname};
 use crate::model::Expansion;
 use crate::names::{parseName, splitNames};
-use crate::{Bibliography, Diagnostic, Entry, Failure, FieldValue, Scheme};
+use crate::{Bibliography, Diagnostic, Entry, Failure, FieldValue, Person, Scheme};
 
 /// How similar two texts must be.
 ///
@@ -32,7 +32,7 @@ pub enum Reason {
 	Identical,
 	Doi,
 	Arxiv,
-	/// The same year, first surname, and title, without conflicting volume, pages, or venue. Titles may differ slightly where a volume or first page agrees.
+	/// The same year, names, and title, without conflicting volume, pages, or venue. Titles may differ slightly where a volume or first page agrees. Given names may be abbreviated or missing, and a list that ends in `others` may be shorter.
 	Metadata,
 }
 
@@ -55,7 +55,8 @@ pub struct DuplicateGroup {
 /// - `doi`: normalised DOI, if the entry has one.
 /// - `arxiv`: arXiv identifier in lower case, without its version.
 /// - `year`: year of the date, or of the `year` field, if any.
-/// - `surname`: folded surname of the first name of the first of `author`, `editor`, or `collaboration` that gives one.
+/// - `names`: the names of the first of `author`, `editor`, or `collaboration` that gives one.
+/// - `truncated`: whether that list ends in `others`.
 /// - `title`: the words and mathematical signs of the title, separated by spaces.
 /// - `numbers`: numbers and roman numerals of the title, which tell parts of a series apart.
 /// - `venue`: folded journal title, or else booktitle.
@@ -68,7 +69,8 @@ struct Record {
 	doi: Option<String>,
 	arxiv: Option<String>,
 	year: Option<String>,
-	surname: Option<String>,
+	names: Vec<Name>,
+	truncated: bool,
 	title: Vec<char>,
 	numbers: Vec<String>,
 	venue: Vec<char>,
@@ -77,6 +79,12 @@ struct Record {
 	parts: [Option<String>; 4],
 	parents: Vec<String>,
 	content: Option<String>,
+}
+
+/// The folded words of one name: those of the surname, and those of the given names.
+struct Name {
+	surname: String,
+	given: Vec<String>,
 }
 
 /// Fields that tell apart works that otherwise look alike.
@@ -178,6 +186,60 @@ fn isNumeral(word: &str) -> bool {
 	word.chars().any(|c| c.is_ascii_digit()) || romanNumerals.contains(&word)
 }
 
+/// The names of one field, folded for comparison. A name without a surname is left out.
+///
+/// # Inputs
+/// - `bibliography`: bibliography that resolves a macro in the field.
+/// - `entry`: the entry to read.
+/// - `field`: `author`, `editor`, or `collaboration`.
+///
+/// # Output
+/// Returns the names, and whether the list ends in `others`.
+fn namesOf(bibliography: &Bibliography, entry: &Entry, field: &str) -> (Vec<Name>, bool) {
+	let (people, truncated): (Vec<Person>, bool) = match entry.get(field) {
+		Some(FieldValue::Names(list)) => (list.names().to_vec(), list.isTruncated()),
+		Some(value) => {
+			let text = bibliography.resolve(value).unwrap_or_default();
+			let parts = splitNames(&text);
+			let truncated = parts.last().is_some_and(|part| *part == "others");
+			(parts.iter().take(parts.len() - usize::from(truncated)).filter_map(|part| parseName(part, field == "collaboration").ok()).collect(), truncated)
+		}
+		None => (Vec::new(), false),
+	};
+	let names = people
+		.iter()
+		.map(|person| {
+			let given = match person {
+				Person::Personal(name) => name.given().map(foldWords).unwrap_or_default(),
+				Person::Literal(_) => String::new(),
+			};
+			Name { surname: foldWords(&surname(person)), given: given.split_whitespace().map(str::to_owned).collect() }
+		})
+		.filter(|name| !name.surname.is_empty())
+		.collect();
+	(names, truncated)
+}
+
+/// Whether two name lists can be those of one work.
+///
+/// Surnames must be equal. Given names are compared in turn, as far as both have them: two that are spelt out must be equal, and otherwise their initials. The lists have the same length, unless the shorter one ends in `others`.
+///
+/// # Inputs
+/// - `a`: first record.
+/// - `b`: second record.
+///
+/// # Output
+/// Returns `true` also when one of the records has no names.
+fn sameNames(a: &Record, b: &Record) -> bool {
+	if a.names.is_empty() || b.names.is_empty() {
+		return true;
+	}
+	let (x, y) = (a.names.len(), b.names.len());
+	let lengths = x == y || (x < y && a.truncated) || (y < x && b.truncated);
+	let sameGiven = |p: &String, q: &String| if p.chars().count() > 1 && q.chars().count() > 1 { p == q } else { p.chars().next() == q.chars().next() };
+	lengths && a.names.iter().zip(&b.names).all(|(m, n)| m.surname == n.surname && m.given.iter().zip(&n.given).all(|(p, q)| sameGiven(p, q)))
+}
+
 /// Gathers what the comparison uses of `entry`.
 ///
 /// Identifiers are normalised, and the text of the fields is folded for comparison.
@@ -208,21 +270,12 @@ fn record(bibliography: &Bibliography, entry: &Entry, total: &mut Expansion) -> 
 	// The first page only: `1--5` and `1` do not conflict.
 	let pages = text("pages").and_then(|p| p.split(' ').next().map(str::to_owned));
 	let parts = partFields.map(&mut text);
-	let surname = ["author", "editor", "collaboration"].into_iter().find_map(|name| {
-		let first = match entry.get(name)? {
-			FieldValue::Names(list) => list.names().first().cloned(),
-			value => {
-				let text = bibliography.resolve(value).ok()?;
-				parseName(splitNames(&text).first()?, name == "collaboration").ok()
-			}
-		}?;
-		Some(foldWords(&surname(&first))).filter(|s| !s.is_empty())
-	});
+	let (names, truncated) = ["author", "editor", "collaboration"].into_iter().map(|field| namesOf(bibliography, entry, field)).find(|(names, _)| !names.is_empty()).unwrap_or_default();
 	let content = (!entry.fields().isEmpty()).then(|| {
 		let fields: BTreeMap<String, String> = entry.fields().iter().map(|(n, v)| (n.to_ascii_lowercase(), format!("{v:?}"))).collect();
 		format!("{} {fields:?}", entry.entryType().asStr().to_ascii_lowercase())
 	});
-	Record { doi: identifier(Scheme::Doi), arxiv, year, surname, numbers: title.split(' ').filter(|w| isNumeral(w)).map(str::to_owned).collect(), title: title.chars().collect(), venue: venue.unwrap_or_default().chars().collect(), volume, pages, parts, parents: ["crossref", "xdata"].into_iter().flat_map(|f| references(bibliography, entry, f, total)).map(|k| k.to_lowercase()).collect(), content }
+	Record { doi: identifier(Scheme::Doi), arxiv, year, names, truncated, numbers: title.split(' ').filter(|w| isNumeral(w)).map(str::to_owned).collect(), title: title.chars().collect(), venue: venue.unwrap_or_default().chars().collect(), volume, pages, parts, parents: ["crossref", "xdata"].into_iter().flat_map(|f| references(bibliography, entry, f, total)).map(|k| k.to_lowercase()).collect(), content }
 }
 
 /// Whether two titles are alike.
@@ -339,14 +392,14 @@ fn reason(a: &Record, b: &Record, bucket: Reason, threshold: f64) -> Option<Reas
 		Reason::Identical => true,
 		// A DOI can stand on a book and its chapters, so the titles must not disagree.
 		Reason::Doi | Reason::Arxiv => a.title.is_empty() || b.title.is_empty() || titles(threshold.min(0.8)),
-		Reason::Metadata => !a.title.is_empty() && (a.title == b.title || (corroborated(a, b) && titles(threshold))) && !misplaced(a, b) && (a.venue.is_empty() || b.venue.is_empty() || similar(&a.venue, &b.venue, threshold)),
+		Reason::Metadata => !a.title.is_empty() && sameNames(a, b) && (a.title == b.title || (corroborated(a, b) && titles(threshold))) && !misplaced(a, b) && (a.venue.is_empty() || b.venue.is_empty() || similar(&a.venue, &b.venue, threshold)),
 	};
 	matched.then_some(bucket)
 }
 
 /// The groups of entries that seem to be one work, by first position. Citation keys are not compared.
 ///
-/// Entries share a bucket when they have the same content, DOI, arXiv identifier, or year with a first surname (or with a title, if they have no surname). Within each bucket, every pair is tested with `reason` and joined into a cluster. Two clusters merge only when no member of one clashes with a member of the other, by `excluded` or by a difference in volume or pages for a metadata match.
+/// Entries share a bucket when they have the same content, DOI, arXiv identifier, or year with a first surname (or with a title, if they have no surname). Within each bucket, every pair is tested with `reason` and joined into a cluster. Two clusters merge only when no member of one clashes with a member of the other, by `excluded`, or, for a metadata match, by a difference in names, volume, or pages.
 ///
 /// # Inputs
 /// - `bibliography`: bibliography to search. It is not changed.
@@ -372,8 +425,8 @@ pub fn findDuplicates(bibliography: &Bibliography, options: &DetectOptions) -> V
 			put(Reason::Arxiv, arxiv.clone());
 		}
 		if let Some(year) = &r.year {
-			let who = match &r.surname {
-				Some(surname) => format!("name {surname}"),
+			let who = match r.names.first() {
+				Some(name) => format!("name {}", name.surname),
 				None => format!("title {}", r.title.iter().collect::<String>()),
 			};
 			put(Reason::Metadata, format!("{year} {who}"));
@@ -396,7 +449,7 @@ pub fn findDuplicates(bibliography: &Bibliography, options: &DetectOptions) -> V
 				let list = |c: usize| clusters.get(&c).map_or(vec![c], |x| x.0.clone());
 				let (left, right) = (list(a), list(b));
 				// Whole clusters must be compatible, or a chain of likenesses would join entries that are plainly different. `excluded` includes titles that differ in a number, sign, or word.
-				let clash = left.iter().any(|&x| right.iter().any(|&y| excluded(entries, &records, x, y) || (found == Reason::Metadata && misplaced(&records[x], &records[y]))));
+				let clash = left.iter().any(|&x| right.iter().any(|&y| excluded(entries, &records, x, y) || (found == Reason::Metadata && (misplaced(&records[x], &records[y]) || !sameNames(&records[x], &records[y])))));
 				if clash {
 					continue;
 				}

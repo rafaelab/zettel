@@ -1,0 +1,23 @@
+# Changelog
+
+## [current]
+
+### Core
+
+- Added the data model and the readers and writers for BibTeX, JSON (version 1 and Zettel.jl 2.x layouts) and YAML, with TeX to Unicode conversion and name parsing.
+- Added validation, normalisation, sorting, searching, merging, deduplication, citation key generation, and `.aux` and `.bbl` processing.
+- Key generation keeps a key that already has the right base and year, and never gives an entry the old key of another one (unlike Zettel.jl).
+- Duplicate detection by metadata compares all the names, with their initials, so that different people with one surname are not merged.
+- Key generation now takes linear time on deeply nested braces.
+
+### Command line
+
+- Added the `zettel` program. With `--permissive`, `--in-place` refuses to write over a file of which something was not read, unless `--allow-loss` accepts it. Replacing a file no longer exposes its contents in a temporary file with wider permissions.
+
+### C ABI
+
+- Added the five-function C ABI (`zettelAbiVersion`, `zettelParse`, `zettelRender`, `zettelExecute`, `zettelResultFree`) and its header `zettel.h`.
+
+### DOI retrieval
+
+- Added Crossref and DataCite request building and response parsing. TeX commands in provider text are reported (`provider.tex`). No HTTP transport is included yet.

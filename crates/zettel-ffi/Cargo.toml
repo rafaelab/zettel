@@ -10,5 +10,9 @@ license.workspace = true
 name = "zettel"
 crate-type = ["cdylib"]
 
+[dependencies]
+serde_json.workspace = true
+zettel-core = { path = "../zettel-core" }
+
 [lints]
 workspace = true

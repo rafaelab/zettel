@@ -99,3 +99,20 @@ fn aJsonlFileHoldingOneDocumentIsJson() {
 	expectStatus(&run, 1);
 	assert!(run.stderr.contains("json.syntax"), "{}", run.stderr);
 }
+
+#[test]
+fn inPlaceKeepsAFileThatWasNotReadWhole() {
+	let scratch = Scratch::new("inPlaceSkipped");
+	for (name, text) in [("syntax.bib", "@misc{p, title={A}}\n@misc{q, title=\"unterminated}\n@misc{r, title={R}}\n"), ("repeated.bib", "@misc{a, t={x}, t={y}}\n")] {
+		let file = scratch.write(name, text);
+		let refused = zettel(scratch.path(), &["sort", &file, "--permissive", "--in-place"]);
+		expectStatus(&refused, 3);
+		assert!(refused.stderr.contains("--allow-loss"), "{}", refused.stderr);
+		assert_eq!(scratch.read(name), text);
+
+		expectStatus(&zettel(scratch.path(), &["sort", &file, "--permissive", "-o", "other.bib"]), 0);
+		expectStatus(&zettel(scratch.path(), &["convert", &file, "--permissive", "--in-place"]), 0);
+		scratch.write(name, text);
+		expectStatus(&zettel(scratch.path(), &["sort", &file, "--permissive", "--in-place", "--allow-loss", "bibtex.syntax,model.duplicateField"]), 0);
+	}
+}
