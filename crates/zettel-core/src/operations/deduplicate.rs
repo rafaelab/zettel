@@ -10,10 +10,11 @@ use crate::names::{parseName, splitNames};
 use crate::{Bibliography, Diagnostic, Entry, Failure, FieldValue, Scheme};
 
 /// How similar two texts must be.
+///
+/// `threshold` is the similarity of titles, and of journal or book titles, from 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct DetectOptions {
-	/// Similarity of titles, and of journal or book titles, from 0 to 1.
 	pub threshold: f64,
 }
 
@@ -36,6 +37,11 @@ pub enum Reason {
 }
 
 /// Entries that seem to be one work.
+///
+/// # Fields
+/// - `positions`: positions of the entries in the input, in ascending order.
+/// - `keys`: citation keys of the entries, in the same order as `positions`.
+/// - `reasons`: why the entries were taken to be one work.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DuplicateGroup {
 	pub positions: Vec<usize>,
@@ -44,19 +50,30 @@ pub struct DuplicateGroup {
 }
 
 /// What the comparison uses of one entry.
+///
+/// # Fields
+/// - `doi`: normalised DOI, if the entry has one.
+/// - `arxiv`: arXiv identifier in lower case, without its version.
+/// - `year`: year of the date, or of the `year` field, if any.
+/// - `surname`: folded surname of the first name of the first of `author`, `editor`, or `collaboration` that gives one.
+/// - `title`: the words and mathematical signs of the title, separated by spaces.
+/// - `numbers`: numbers and roman numerals of the title, which tell parts of a series apart.
+/// - `venue`: folded journal title, or else booktitle.
+/// - `volume`: folded volume.
+/// - `pages`: folded first page only.
+/// - `parts`: [`partFields`], in their order.
+/// - `parents`: lower-case keys named by `crossref` and `xdata`.
+/// - `content`: entry type and fields, for finding identical entries.
 struct Record {
 	doi: Option<String>,
 	arxiv: Option<String>,
 	year: Option<String>,
 	surname: Option<String>,
-	/// The words and mathematical signs of the title, separated by spaces.
 	title: Vec<char>,
-	/// Numbers and roman numerals of the title, which tell parts of a series apart.
 	numbers: Vec<String>,
 	venue: Vec<char>,
 	volume: Option<String>,
 	pages: Option<String>,
-	/// [`partFields`], in their order.
 	parts: [Option<String>; 4],
 	parents: Vec<String>,
 	content: Option<String>,
@@ -68,8 +85,13 @@ const partFields: [&str; 4] = ["chapter", "number", "eid", "edition"];
 /// Above this length titles are only compared for equality, which bounds the time.
 const maxFuzzy: usize = 1000;
 
-/// [`foldWords`] that keeps mathematical signs and relations as words. A hyphen
-/// between letters or digits joins words and is not a sign.
+/// Like [`foldWords`], but keeps mathematical signs and relations as words. A hyphen between letters or digits joins words and is not a sign.
+///
+/// # Inputs
+/// - `text`: the title as written in the entry.
+///
+/// # Output
+/// The folded words and signs, separated by single spaces.
 fn titleWords(text: &str) -> String {
 	let chars: Vec<char> = fold(text).chars().collect();
 	let mut words: Vec<String> = Vec::new();
@@ -99,6 +121,13 @@ fn titleWords(text: &str) -> String {
 }
 
 /// Whether two words are one word, spelt differently or slightly mistyped. Short words and replaced letters are never taken for mistakes: `gev` is not `tev`, and `proton` is not `photon`.
+///
+/// # Inputs
+/// - `a`: first word, as produced by [`titleWords`].
+/// - `b`: second word, as produced by [`titleWords`].
+///
+/// # Output
+/// Returns `true` when the words are equal after `z` is read as `s` and `our` as `or`. Also `true` when one word has one letter more, which is either a final `s` after at least four letters, or another letter after the first in a word of at least eight letters. Also `true` when two neighbouring letters are exchanged in a word of at least eight letters.
 fn sameWord(a: &str, b: &str) -> bool {
 	let spelling = |w: &str| w.replace('z', "s").replace("our", "or");
 	let (a, b) = (spelling(a), spelling(b));
@@ -110,8 +139,7 @@ fn sameWord(a: &str, b: &str) -> bool {
 	let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
 	let at = short.iter().zip(&long).take_while(|(x, y)| x == y).count();
 	if long.len() == short.len() + 1 {
-		// A plural, or one letter left out of a long word, though not its first,
-		// which can negate it.
+		// A plural, or one letter left out of a long word, though not its first, which can negate it.
 		let plural = short.len() >= 4 && at == short.len() && long[at] == 's';
 		plural || (short.len() >= 8 && at > 0 && short[at..] == long[at + 1..])
 	} else {
@@ -121,6 +149,13 @@ fn sameWord(a: &str, b: &str) -> bool {
 }
 
 /// Whether the words of two titles correspond, one to one.
+///
+/// # Inputs
+/// - `a`: first title, as produced by [`titleWords`].
+/// - `b`: second title, as produced by [`titleWords`].
+///
+/// # Output
+/// Returns `true` when the titles are equal, when their words join to the same text, or when they have the same number of words and each pair satisfies [`sameWord`].
 fn sameWords(a: &[char], b: &[char]) -> bool {
 	if a == b {
 		return true;
@@ -131,11 +166,29 @@ fn sameWords(a: &[char], b: &[char]) -> bool {
 	x.concat() == y.concat() || (x.len() == y.len() && x.iter().zip(&y).all(|(a, b)| sameWord(a, b)))
 }
 
+/// Whether a word contains a digit or is a roman numeral from `i` to `xii`.
+///
+/// # Inputs
+/// - `word`: a word of a title.
+///
+/// # Output
+/// Returns `true` when the word has an ASCII digit or is one of the listed roman numerals.
 fn isNumeral(word: &str) -> bool {
 	const romanNumerals: [&str; 12] = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii"];
 	word.chars().any(|c| c.is_ascii_digit()) || romanNumerals.contains(&word)
 }
 
+/// Gathers what the comparison uses of `entry`.
+///
+/// Identifiers are normalised, and the text of the fields is folded for comparison.
+///
+/// # Inputs
+/// - `bibliography`: bibliography that `entry` belongs to, for resolving values and references.
+/// - `entry`: the entry to read.
+/// - `total`: expansion state shared by the values read, passed on to [`fieldText`] and [`references`].
+///
+/// # Output
+/// Returns the [`Record`] of `entry`.
 fn record(bibliography: &Bibliography, entry: &Entry, total: &mut Expansion) -> Record {
 	let identifiers = entry.identifiers();
 	let identifier = |scheme| identifiers.iter().find(|i| *i.scheme() == scheme).map(|i| i.normalised());
@@ -169,23 +222,20 @@ fn record(bibliography: &Bibliography, entry: &Entry, total: &mut Expansion) -> 
 		let fields: BTreeMap<String, String> = entry.fields().iter().map(|(n, v)| (n.to_ascii_lowercase(), format!("{v:?}"))).collect();
 		format!("{} {fields:?}", entry.entryType().asStr().to_ascii_lowercase())
 	});
-	Record {
-		doi: identifier(Scheme::Doi),
-		arxiv,
-		year,
-		surname,
-		numbers: title.split(' ').filter(|w| isNumeral(w)).map(str::to_owned).collect(),
-		title: title.chars().collect(),
-		venue: venue.unwrap_or_default().chars().collect(),
-		volume,
-		pages,
-		parts,
-		parents: ["crossref", "xdata"].into_iter().flat_map(|f| references(bibliography, entry, f, total)).map(|k| k.to_lowercase()).collect(),
-		content,
-	}
+	Record { doi: identifier(Scheme::Doi), arxiv, year, surname, numbers: title.split(' ').filter(|w| isNumeral(w)).map(str::to_owned).collect(), title: title.chars().collect(), venue: venue.unwrap_or_default().chars().collect(), volume, pages, parts, parents: ["crossref", "xdata"].into_iter().flat_map(|f| references(bibliography, entry, f, total)).map(|k| k.to_lowercase()).collect(), content }
 }
 
-/// One minus the Levenshtein distance over the longer length is at least `threshold`.
+/// Whether two titles are alike.
+///
+/// Titles are alike when one minus the Levenshtein distance over the longer length is at least `threshold`. Titles longer than [`maxFuzzy`] are only alike when equal.
+///
+/// # Inputs
+/// - `a`: first title, as characters.
+/// - `b`: second title, as characters.
+/// - `threshold`: smallest similarity that counts as alike, from 0 to 1.
+///
+/// # Output
+/// Returns `true` when the titles are alike.
 fn similar(a: &[char], b: &[char], threshold: f64) -> bool {
 	let longest = a.len().max(b.len());
 	if a == b {
@@ -195,6 +245,7 @@ fn similar(a: &[char], b: &[char], threshold: f64) -> bool {
 	if longest > maxFuzzy || a.len().abs_diff(b.len()) > allowed {
 		return false;
 	}
+	// One row of the distance table at a time. Stop once no cell can stay within `allowed`.
 	let mut row: Vec<usize> = (0..=b.len()).collect();
 	for (i, &x) in a.iter().enumerate() {
 		let mut diagonal = row[0];
@@ -211,11 +262,30 @@ fn similar(a: &[char], b: &[char], threshold: f64) -> bool {
 	row[b.len()] <= allowed
 }
 
+/// Whether two optional values are both present and differ.
+///
+/// # Inputs
+/// - `a`: first value.
+/// - `b`: second value.
+///
+/// # Output
+/// Returns `true` only when both are `Some` and unequal. A missing value never differs.
 fn differ<T: PartialEq>(a: &Option<T>, b: &Option<T>) -> bool {
 	matches!((a, b), (Some(x), Some(y)) if x != y)
 }
 
 /// What rules out that two entries are one work, whatever else they share.
+///
+/// Entries are excluded when their DOIs or arXiv identifiers differ, when one names the other by `crossref` or `xdata`, when a whole work (book or proceedings) is paired with a part of a work, when a part field differs, or when their titles differ in words or numbers.
+///
+/// # Inputs
+/// - `entries`: all entries of the bibliography, in position order.
+/// - `records`: the [`Record`] of each entry in `entries`.
+/// - `i`: position of the first entry.
+/// - `j`: position of the second entry.
+///
+/// # Output
+/// Returns `true` when the two entries must not be taken as one work.
 fn excluded(entries: &[Entry], records: &[Record], i: usize, j: usize) -> bool {
 	let (a, b) = (&records[i], &records[j]);
 	let child = |x: &Record, y: usize| x.parents.contains(&entries[y].key().asStr().to_lowercase());
@@ -223,44 +293,67 @@ fn excluded(entries: &[Entry], records: &[Record], i: usize, j: usize) -> bool {
 	let whole = |k: &str| matches!(k, "book" | "proceedings");
 	let part = |k: &str| matches!(k, "inbook" | "incollection" | "inproceedings" | "conference");
 	let (p, q) = (kind(i), kind(j));
-	differ(&a.doi, &b.doi)
-		|| differ(&a.arxiv, &b.arxiv)
-		|| child(a, j)
-		|| child(b, i)
-		|| (whole(&p) && part(&q))
-		|| (whole(&q) && part(&p))
-		|| a.parts.iter().zip(&b.parts).any(|(x, y)| differ(x, y))
-		|| (!a.title.is_empty() && !b.title.is_empty() && (a.numbers != b.numbers || !sameWords(&a.title, &b.title)))
+	differ(&a.doi, &b.doi) || differ(&a.arxiv, &b.arxiv) || child(a, j) || child(b, i) || (whole(&p) && part(&q)) || (whole(&q) && part(&p)) || a.parts.iter().zip(&b.parts).any(|(x, y)| differ(x, y)) || (!a.title.is_empty() && !b.title.is_empty() && (a.numbers != b.numbers || !sameWords(&a.title, &b.title)))
 }
 
-/// Volume or pages differ.
+/// Whether the volume or the first page differs.
+///
+/// # Inputs
+/// - `a`: first record.
+/// - `b`: second record.
+///
+/// # Output
+/// Returns `true` when the volumes, or the first pages, are both present and differ.
 fn misplaced(a: &Record, b: &Record) -> bool {
 	differ(&a.volume, &b.volume) || differ(&a.pages, &b.pages)
 }
 
-/// Something besides year, name, and title agrees: volume, first page, or identifier.
+/// Whether something besides year, name, and title agrees: volume, first page, eid, DOI, or arXiv identifier.
+///
+/// # Inputs
+/// - `a`: first record.
+/// - `b`: second record.
+///
+/// # Output
+/// Returns `true` when at least one of those values is present in both records and is equal.
 fn corroborated(a: &Record, b: &Record) -> bool {
 	let agree = |x: &Option<String>, y: &Option<String>| x.is_some() && x == y;
 	agree(&a.volume, &b.volume) || agree(&a.pages, &b.pages) || agree(&a.parts[2], &b.parts[2]) || agree(&a.doi, &b.doi) || agree(&a.arxiv, &b.arxiv)
 }
 
+/// Gives the reason of `bucket` when two records match under it.
+///
+/// `Identical` always matches, since the bucket already compares content. `Doi` and `Arxiv` match when a title is missing or when the titles are alike at `threshold`, capped at 0.8. `Metadata` needs a title that is equal or corroborated and alike at `threshold`, no difference in volume or first page, and venues that are missing or alike.
+///
+/// # Inputs
+/// - `a`: first record.
+/// - `b`: second record.
+/// - `bucket`: the kind of match under which the two records share a bucket.
+/// - `threshold`: similarity required of titles, from 0 to 1.
+///
+/// # Output
+/// Returns `Some(bucket)` when the records match, or `None` otherwise.
 fn reason(a: &Record, b: &Record, bucket: Reason, threshold: f64) -> Option<Reason> {
 	let titles = |t: f64| similar(&a.title, &b.title, t);
 	let matched = match bucket {
 		Reason::Identical => true,
 		// A DOI can stand on a book and its chapters, so the titles must not disagree.
 		Reason::Doi | Reason::Arxiv => a.title.is_empty() || b.title.is_empty() || titles(threshold.min(0.8)),
-		Reason::Metadata => {
-			!a.title.is_empty()
-				&& (a.title == b.title || (corroborated(a, b) && titles(threshold)))
-				&& !misplaced(a, b)
-				&& (a.venue.is_empty() || b.venue.is_empty() || similar(&a.venue, &b.venue, threshold))
-		}
+		Reason::Metadata => !a.title.is_empty() && (a.title == b.title || (corroborated(a, b) && titles(threshold))) && !misplaced(a, b) && (a.venue.is_empty() || b.venue.is_empty() || similar(&a.venue, &b.venue, threshold)),
 	};
 	matched.then_some(bucket)
 }
 
 /// The groups of entries that seem to be one work, by first position. Citation keys are not compared.
+///
+/// Entries share a bucket when they have the same content, DOI, arXiv identifier, or year with a first surname (or with a title, if they have no surname). Within each bucket, every pair is tested with `reason` and joined into a cluster. Two clusters merge only when no member of one clashes with a member of the other, by `excluded` or by a difference in volume or pages for a metadata match.
+///
+/// # Inputs
+/// - `bibliography`: bibliography to search. It is not changed.
+/// - `options`: how similar titles must be.
+///
+/// # Output
+/// Returns one [`DuplicateGroup`] for each cluster of two or more entries, ordered by the first position of each group.
 pub fn findDuplicates(bibliography: &Bibliography, options: &DetectOptions) -> Vec<DuplicateGroup> {
 	let entries = bibliography.entries();
 	let mut total = Expansion::default();
@@ -321,8 +414,7 @@ pub fn findDuplicates(bibliography: &Bibliography, options: &DetectOptions) -> V
 		}
 	}
 
-	let mut groups: Vec<DuplicateGroup> =
-		clusters.into_values().map(|(positions, reasons)| DuplicateGroup { keys: positions.iter().map(|&i| entries[i].key().to_string()).collect(), positions, reasons }).collect();
+	let mut groups: Vec<DuplicateGroup> = clusters.into_values().map(|(positions, reasons)| DuplicateGroup { keys: positions.iter().map(|&i| entries[i].key().to_string()).collect(), positions, reasons }).collect();
 	groups.sort_by_key(|g| g.positions[0]);
 	groups
 }
@@ -337,23 +429,42 @@ pub enum DuplicatePolicy {
 	KeepFirst,
 	/// Keep the last entry and drop the others.
 	KeepLast,
-	/// Unite the fields under the first key. Values that differ are an error unless
-	/// `prefer` says which to keep.
+	/// Unite the fields under the first key. Values that differ are an error unless `prefer` says which to keep.
 	Combine,
 }
 
 /// The result of [`deduplicate`].
+///
+/// # Fields
+/// - `bibliography`: copy of the input with the duplicates resolved.
+/// - `groups`: the groups found by [`findDuplicates`].
+/// - `removed`: the entries that were dropped or absorbed, as they were.
+/// - `replaced`: the keys that were removed, each with the key that replaces it.
+/// - `diagnostics`: messages about each entry that was removed or changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Deduplicated {
 	pub bibliography: Bibliography,
 	pub groups: Vec<DuplicateGroup>,
-	/// The entries that were dropped or absorbed, as they were.
 	pub removed: Vec<Entry>,
 	pub replaced: Vec<KeyChange>,
 	pub diagnostics: Vec<Diagnostic>,
 }
 
 /// Resolves the groups of [`findDuplicates`] as `policy` says.
+///
+/// [`DuplicatePolicy::Error`] fails when there is any group. [`DuplicatePolicy::KeepFirst`] and [`DuplicatePolicy::KeepLast`] keep one entry of each group. [`DuplicatePolicy::Combine`] unites the fields under the first key. Values that differ are an error unless `prefer` says which to keep.
+///
+/// # Inputs
+/// - `bibliography`: bibliography to resolve. It is not changed; the result holds a copy.
+/// - `detect`: how similar entries must be to count as duplicates.
+/// - `policy`: what to do with each group.
+/// - `prefer`: which conflicting value to keep when combining, or `None` to report the conflict as an error.
+///
+/// # Output
+/// Returns the [`Deduplicated`] result: the resolved bibliography, the groups, the removed entries, the key changes, and the diagnostics.
+///
+/// # Errors
+/// Returns [`Failure`] when `policy` is [`DuplicatePolicy::Error`] and there are groups, when combined entries conflict with no preference, or when a field cannot be set.
 pub fn deduplicate(bibliography: &Bibliography, detect: &DetectOptions, policy: DuplicatePolicy, prefer: Option<Prefer>) -> Result<Deduplicated, Failure> {
 	let groups = findDuplicates(bibliography, detect);
 	let keep = match policy {

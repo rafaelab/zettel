@@ -2,6 +2,7 @@
 
 use super::Entry;
 
+/// The kind of an [`Identifier`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Scheme {
 	Doi,
@@ -15,6 +16,8 @@ pub enum Scheme {
 }
 
 /// An identifier, with its value as stored.
+///
+/// `scheme` is the kind of identifier, and `value` is its text as stored.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Identifier {
 	scheme: Scheme,
@@ -22,15 +25,28 @@ pub struct Identifier {
 }
 
 impl Identifier {
+	/// The kind of identifier.
+	///
+	/// # Output
+	/// Returns the scheme.
 	pub fn scheme(&self) -> &Scheme {
 		&self.scheme
 	}
 
+	/// The text of the identifier, as stored.
+	///
+	/// # Output
+	/// Returns the value.
 	pub fn value(&self) -> &str {
 		&self.value
 	}
 
-	/// The form used for comparison: DOIs in lower case and without a `doi.org` prefix, ISBNs without hyphens or spaces, and everything else unchanged.
+	/// Returns the form of the value that is used for comparison.
+	///
+	/// DOIs are in lower case and without a `doi.org` or `dx.doi.org` URL prefix. ISBNs have no hyphens or spaces and are in upper case. Everything else is unchanged.
+	///
+	/// # Output
+	/// Returns the normalised value as text.
 	pub fn normalised(&self) -> String {
 		match self.scheme {
 			Scheme::Doi => {
@@ -44,7 +60,12 @@ impl Identifier {
 }
 
 impl Entry {
-	/// The non-empty identifiers of this entry. Their syntax is not checked.
+	/// Collects the identifiers held in the fields of this entry.
+	///
+	/// The fields read are `doi`, `eprint`, `isbn`, `issn`, and `adsurl`. An `eprint` is read as arXiv unless `archivePrefix`, or else `eprinttype`, names another archive. Their syntax is not checked.
+	///
+	/// # Output
+	/// Returns the identifiers of the fields that are present and non-empty, in the order `doi`, `eprint`, `isbn`, `issn`, `adsurl`.
 	pub fn identifiers(&self) -> Vec<Identifier> {
 		let text = |name| self.get(name).and_then(|v| v.asText()).filter(|s| !s.is_empty());
 		let archive = text("archiveprefix").or_else(|| text("eprinttype"));
@@ -52,10 +73,7 @@ impl Entry {
 			Some(a) if !a.eq_ignore_ascii_case("arxiv") => Scheme::Other(a.to_owned()),
 			_ => Scheme::Arxiv,
 		};
-		[("doi", Scheme::Doi), ("eprint", eprint), ("isbn", Scheme::Isbn), ("issn", Scheme::Issn), ("adsurl", Scheme::Ads)]
-			.into_iter()
-			.filter_map(|(name, scheme)| Some(Identifier { scheme, value: text(name)?.to_owned() }))
-			.collect()
+		[("doi", Scheme::Doi), ("eprint", eprint), ("isbn", Scheme::Isbn), ("issn", Scheme::Issn), ("adsurl", Scheme::Ads)].into_iter().filter_map(|(name, scheme)| Some(Identifier { scheme, value: text(name)?.to_owned() })).collect()
 	}
 }
 

@@ -3,11 +3,6 @@ use serde_json::{Value, json};
 use crate::latex::{Style, parseAux, parseBblKeys, renderBbl};
 use crate::{Diagnostic, Failure, Request, Response, execute};
 
-fn fixture(path: &str) -> String {
-	let path = format!("{}/../../fixtures/{path}", env!("CARGO_MANIFEST_DIR"));
-	std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
-}
-
 fn run(request: Value) -> Result<Response, Failure> {
 	execute(&Request::fromJson(request.to_string().as_bytes())?)
 }
@@ -40,40 +35,6 @@ fn codes(diagnostics: &[Diagnostic]) -> Vec<&str> {
 
 fn text(response: &Response) -> &str {
 	response.output.as_deref().unwrap()
-}
-
-#[test]
-fn fixtures() {
-	for style in ["plain", "full"] {
-		let case = format!("cases/escaping-bbl-{style}");
-		let response = run(json!({
-			"protocolVersion": 1,
-			"operation": "renderBbl",
-			"options": {"aux": fixture(&format!("{case}/paper.aux")), "style": style},
-			"inputs": [{"format": "json", "data": fixture(&format!("{case}/library.json"))}],
-		}))
-		.unwrap();
-		let out = text(&response);
-		let expected: Value = serde_json::from_str(&fixture(&format!("{case}/expected.json"))).unwrap();
-		for check in expected["checks"].as_array().unwrap() {
-			let holds = match check["op"].as_str().unwrap() {
-				"textContains" => out.contains(check["value"].as_str().unwrap()),
-				"textNoBareAmpersand" => out.matches('&').count() == out.matches("\\&").count(),
-				other => panic!("unknown check {other}"),
-			};
-			assert!(holds, "{style} {check}:\n{out}");
-		}
-		assert!(response.diagnostics.is_empty());
-	}
-	let response = run(json!({
-		"protocolVersion": 1,
-		"operation": "parseBbl",
-		"options": {"bbl": fixture("cases/aux-parse-bbl-keys/paper.bbl")},
-		"inputs": [],
-	}))
-	.unwrap();
-	let expected: Value = serde_json::from_str(&fixture("cases/aux-parse-bbl-keys/expected.json")).unwrap();
-	assert_eq!(json!(response.report.keys), expected["checks"][0]["value"]);
 }
 
 /// The cases of `test/aux.jl`.

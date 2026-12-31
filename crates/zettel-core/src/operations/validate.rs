@@ -7,6 +7,12 @@ use crate::model::Expansion;
 use crate::{Bibliography, Diagnostic, Entry, FieldValue, KnownType, Scheme, Severity};
 
 /// The required fields of the standard BibTeX styles. Each group is met by any of its names; the biblatex names `date`, `journaltitle`, and `institution` count too.
+///
+/// # Inputs
+/// - `kind`: the standard entry type.
+///
+/// # Output
+/// Returns one slice of names for each requirement of `kind`. Empty for `misc`.
 fn required(kind: KnownType) -> &'static [&'static [&'static str]] {
 	const authorFields: &[&str] = &["author"];
 	const eitherFields: &[&str] = &["author", "editor"];
@@ -30,7 +36,16 @@ fn required(kind: KnownType) -> &'static [&'static [&'static str]] {
 	}
 }
 
-/// The check digit of an ISBN-10, ISBN-13, or ISSN is right.
+/// Whether the check digit of an ISBN-10, ISBN-13, or ISSN is right.
+///
+/// An `X` is read as 10, and is only allowed as the last character of an ISBN-10 or an ISSN.
+///
+/// # Inputs
+/// - `code`: the number, without hyphens or spaces.
+/// - `issn`: `true` for an ISSN, `false` for an ISBN.
+///
+/// # Output
+/// Returns `true` when the code has eight digits (ISSN) or ten or thirteen digits (ISBN) and the check digit is right. Returns `false` for any other length or character.
 fn checksum(code: &str, issn: bool) -> bool {
 	let digits: Option<Vec<u32>> = code
 		.chars()
@@ -56,6 +71,15 @@ fn checksum(code: &str, issn: bool) -> bool {
 	}
 }
 
+/// Whether an identifier has the form of an arXiv identifier.
+///
+/// A leading `arXiv:` and a version suffix such as `v2` are ignored. A new identifier is `YYMM.NNNN` or `YYMM.NNNNN`, and an old one is `archive/NNNNNNN`.
+///
+/// # Inputs
+/// - `id`: the identifier as written.
+///
+/// # Output
+/// Returns `true` when the identifier has one of those forms.
 fn isArxiv(id: &str) -> bool {
 	let id = id.strip_prefix("arXiv:").unwrap_or(id);
 	let id = match id.rsplit_once('v') {
@@ -63,13 +87,16 @@ fn isArxiv(id: &str) -> bool {
 		_ => id,
 	};
 	let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-	if let Some((archive, number)) = id.split_once('/') {
-		!archive.is_empty() && number.len() == 7 && digits(number)
-	} else {
-		id.split_once('.').is_some_and(|(month, number)| month.len() == 4 && digits(month) && (4..=5).contains(&number.len()) && digits(number))
-	}
+	if let Some((archive, number)) = id.split_once('/') { !archive.is_empty() && number.len() == 7 && digits(number) } else { id.split_once('.').is_some_and(|(month, number)| month.len() == 4 && digits(month) && (4..=5).contains(&number.len()) && digits(number)) }
 }
 
+/// Whether the braces of `text` balance.
+///
+/// # Inputs
+/// - `text`: the text to check.
+///
+/// # Output
+/// Returns `true` when no `}` closes a `{` that is not open, and every `{` is closed by the end.
 fn balanced(text: &str) -> bool {
 	text.chars().try_fold(0_usize, |depth, c| match c {
 		'{' => Some(depth + 1),
@@ -78,6 +105,13 @@ fn balanced(text: &str) -> bool {
 	}) == Some(0)
 }
 
+/// Adds a warning for each identifier of `entry` that is malformed.
+///
+/// DOIs must have the form `10.prefix/suffix`. arXiv identifiers are only checked when the entry has `archiveprefix` or `eprinttype`. ISBNs and ISSNs are checked for their form and check digit. Several ISBNs or ISSNs separated by commas or semicolons are each checked.
+///
+/// # Inputs
+/// - `entry`: the entry to check.
+/// - `diagnostics`: receives a warning for each malformed identifier.
 fn checkIdentifiers(entry: &Entry, diagnostics: &mut Vec<Diagnostic>) {
 	let arxiv = entry.get("archiveprefix").is_some() || entry.get("eprinttype").is_some();
 	for identifier in entry.identifiers() {
@@ -87,8 +121,7 @@ fn checkIdentifiers(entry: &Entry, diagnostics: &mut Vec<Diagnostic>) {
 		let (code, field, ok) = match identifier.scheme() {
 			Scheme::Doi => {
 				let doi = identifier.normalised();
-				let ok =
-					doi.strip_prefix("10.").is_some_and(|rest| rest.split_once('/').is_some_and(|(a, b)| !a.is_empty() && !b.is_empty())) && !doi.contains(char::is_whitespace);
+				let ok = doi.strip_prefix("10.").is_some_and(|rest| rest.split_once('/').is_some_and(|(a, b)| !a.is_empty() && !b.is_empty())) && !doi.contains(char::is_whitespace);
 				("validate.invalidDoi", "doi", ok)
 			}
 			Scheme::Arxiv if arxiv => ("validate.invalidArxiv", "eprint", isArxiv(value)),
@@ -103,6 +136,13 @@ fn checkIdentifiers(entry: &Entry, diagnostics: &mut Vec<Diagnostic>) {
 	}
 }
 
+/// Adds a warning when the `date` or `year` of `entry` cannot be read, or when `year` conflicts with `date`.
+///
+/// `date` is used when present, and `year` otherwise.
+///
+/// # Inputs
+/// - `entry`: the entry to check.
+/// - `diagnostics`: receives a warning for each doubtful date.
 fn checkDates(entry: &Entry, diagnostics: &mut Vec<Diagnostic>) {
 	let text = |name| entry.get(name).and_then(FieldValue::asText);
 	let key = entry.key().asStr();
@@ -127,16 +167,26 @@ fn checkDates(entry: &Entry, diagnostics: &mut Vec<Diagnostic>) {
 }
 
 /// The first few of `several` positions, and how many there are: every child of a repeated key would otherwise list them all.
+///
+/// # Inputs
+/// - `several`: positions of the entries that share a key.
+///
+/// # Output
+/// Returns the positions in full when there are at most four, or else their count with the first four.
 fn positions(several: &[usize]) -> String {
 	const shownLimit: usize = 4;
-	if several.len() <= shownLimit {
-		format!("the entries at positions {several:?}")
-	} else {
-		format!("{} entries, the first at positions {:?}", several.len(), &several[..shownLimit])
-	}
+	if several.len() <= shownLimit { format!("the entries at positions {several:?}") } else { format!("{} entries, the first at positions {:?}", several.len(), &several[..shownLimit]) }
 }
 
 /// Reports what is wrong or doubtful. Errors are what BibTeX cannot process or what makes a key ambiguous: repeated keys, missing or cyclic cross-references, and undefined macros. Everything else is a warning.
+///
+/// The checks cover repeated keys, undefined macros, unbalanced braces, `crossref` and `xdata` parents, required fields of standard types, dates, and identifiers. An entry of a type that is not standard gets an information message.
+///
+/// # Inputs
+/// - `bibliography`: bibliography to check. It is not changed.
+///
+/// # Output
+/// Returns the diagnostics: first the key collisions and the undefined macros of preambles and `@string` definitions, then those of each entry in turn.
 pub fn validate(bibliography: &Bibliography) -> Vec<Diagnostic> {
 	let entries = bibliography.entries();
 	let mut diagnostics: Vec<Diagnostic> = bibliography
@@ -186,9 +236,7 @@ pub fn validate(bibliography: &Bibliography) -> Vec<Diagnostic> {
 				let found = keys.get(&parent.to_lowercase()).map(Vec::as_slice);
 				let report = match found {
 					None => Some(("validate.missingParent", Severity::Error, format!("no entry has the key {parent:?}"))),
-					Some([p]) if *p < i && field == "crossref" => {
-						Some(("validate.parentBeforeChild", Severity::Warning, format!("{parent:?} stands above: classic BibTeX needs it below")))
-					}
+					Some([p]) if *p < i && field == "crossref" => Some(("validate.parentBeforeChild", Severity::Warning, format!("{parent:?} stands above: classic BibTeX needs it below"))),
 					Some([_]) => None,
 					Some(several) => Some(("validate.ambiguousParent", Severity::Error, format!("{parent:?} names {}", positions(several)))),
 				};
@@ -202,9 +250,7 @@ pub fn validate(bibliography: &Bibliography) -> Vec<Diagnostic> {
 		let mut chain = vec![i];
 		let mut visited = HashSet::from([i]);
 		let mut current = entry;
-		while let Some(parent) =
-			references(bibliography, current, "crossref", &mut referencesTotal).first().and_then(|k| keys.get(&k.to_lowercase())).and_then(|positions| positions.first().copied())
-		{
+		while let Some(parent) = references(bibliography, current, "crossref", &mut referencesTotal).first().and_then(|k| keys.get(&k.to_lowercase())).and_then(|positions| positions.first().copied()) {
 			if !visited.insert(parent) {
 				if parent == i {
 					let message = "the cross-references form a cycle";

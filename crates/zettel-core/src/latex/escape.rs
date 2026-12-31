@@ -7,6 +7,14 @@ use unicode_normalization::UnicodeNormalization;
 use crate::tex::{MathContext, encodeTex, scanMath, verbatimArgument};
 
 /// What had to be changed for a value to compile, or may still not compile.
+///
+/// # Fields
+/// - `braces`: an unpaired brace was escaped with a backslash.
+/// - `dollar`: an unpaired `$` was escaped.
+/// - `delimiter`: a backslash before `(`, `)`, `[` or `]` outside math was written as text.
+/// - `backslash`: a final lone backslash was replaced.
+/// - `control`: a control character or a byte order mark was left out.
+/// - `unknown`: characters left as UTF-8, which LaTeX may not know.
 #[derive(Debug, Default)]
 pub(super) struct Notes {
 	pub(super) braces: bool,
@@ -14,7 +22,6 @@ pub(super) struct Notes {
 	pub(super) delimiter: bool,
 	pub(super) backslash: bool,
 	pub(super) control: bool,
-	/// Characters left as UTF-8, which LaTeX may not know.
 	pub(super) unknown: BTreeSet<char>,
 }
 
@@ -62,12 +69,23 @@ const punctuation: &[(char, &str)] = &[('‘', "`"), ('’', "'"), ('…', "\\ld
 /// How a non-ASCII character is written.
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
+	/// Running text.
 	Text,
+	/// Math, where a character with no math command is kept as UTF-8.
 	Math,
-	/// Letters stay as they are: for `\bibitem` labels.
+	/// Greek letters become math commands; other characters stay as they are.
 	Label,
 }
 
+/// Writes a non-ASCII character as TeX, in the given mode.
+///
+/// A Greek letter becomes its math command, followed by a space in math and otherwise wrapped in `\ensuremath`. In label mode other characters stay UTF-8. In math they are kept and noted as unknown. In text, a character of `punctuation` is written as its TeX, and any other character is written by [`encodeTex`], and noted as unknown when the result is still not ASCII.
+///
+/// # Inputs
+/// - `c`: the character.
+/// - `mode`: where the character is written.
+/// - `out`: the TeX written so far, to which the result is appended.
+/// - `notes`: the repairs of the value, which may gain an unknown character.
 fn nonAscii(c: char, mode: Mode, out: &mut String, notes: &mut Notes) {
 	if let Some((_, name)) = mathCommands.iter().find(|(m, _)| *m == c) {
 		if mode == Mode::Math {
@@ -98,7 +116,16 @@ fn nonAscii(c: char, mode: Mode, out: &mut String, notes: &mut Notes) {
 	}
 }
 
-/// NFC, with every run of white space as one space, since a blank line ends a paragraph, and without control characters.
+/// Normalises `text` to NFC, with each run of white space as one space and without control characters.
+///
+/// A blank line ends a paragraph in TeX, so a run of white space becomes one space, and leading white space is dropped. A final space is dropped unless an odd number of backslashes precedes it, which makes it an escaped space. Control characters and the byte order mark are left out and noted as `control`.
+///
+/// # Inputs
+/// - `text`: the value to normalise.
+/// - `notes`: the repairs of the value.
+///
+/// # Output
+/// Returns the normalised characters.
 fn normalise(text: &str, notes: &mut Notes) -> Vec<char> {
 	let mut out: Vec<char> = Vec::with_capacity(text.len());
 	for c in text.nfc() {
@@ -123,6 +150,15 @@ fn normalise(text: &str, notes: &mut Notes) -> Vec<char> {
 }
 
 /// Escapes the braces that TeX could not pair, and a final lone backslash.
+///
+/// A `}` with no open `{` before it, and a `{` that is never closed, are escaped with a backslash. A backslash at the very end is replaced with `\textbackslash{}` and noted as `backslash`. A character after a backslash is skipped when the braces are paired.
+///
+/// # Inputs
+/// - `chars`: the characters of the value.
+/// - `notes`: the repairs of the value.
+///
+/// # Output
+/// Returns the characters, with the escapes added.
 fn balance(mut chars: Vec<char>, notes: &mut Notes) -> Vec<char> {
 	let mut open = Vec::new();
 	let mut unmatched = BTreeSet::new();
@@ -158,7 +194,16 @@ fn balance(mut chars: Vec<char>, notes: &mut Notes) -> Vec<char> {
 	out
 }
 
-/// A value of a TeX field, which is Unicode with TeX markup (`model.md`, section 3.8).
+/// Converts a value of a TeX field, which is Unicode with TeX markup (`model.md`, section 3.8), to TeX that compiles.
+///
+/// The braces are balanced first. Outside verbatim arguments (see [`verbatimArgument`]), `_` and `^` are escaped outside math, and a `$` is escaped only when it has no partner. `%` and `#` are escaped everywhere, and a `&` is escaped unless the value contains `\begin` and the `&` is in math. A backslash before `(`, `)`, `[` or `]` outside math is written as text. A verbatim argument keeps its other characters as they are.
+///
+/// # Inputs
+/// - `text`: the value of the field.
+/// - `notes`: the repairs of the value.
+///
+/// # Output
+/// Returns the TeX of the value.
 pub(super) fn tex(text: &str, notes: &mut Notes) -> String {
 	let chars = balance(normalise(text, notes), notes);
 	let scan = scanMath(&chars, MathContext::default());
@@ -213,6 +258,13 @@ pub(super) fn tex(text: &str, notes: &mut Notes) -> String {
 	out
 }
 
+/// Writes `c` as it is when it is ASCII, and otherwise with [`nonAscii`] in the mode that `math` gives.
+///
+/// # Inputs
+/// - `c`: the character.
+/// - `math`: whether the character is in math.
+/// - `out`: the TeX written so far, to which the result is appended.
+/// - `notes`: the repairs of the value.
 fn nonAsciiOr(c: char, math: bool, out: &mut String, notes: &mut Notes) {
 	if c.is_ascii() {
 		out.push(c);
@@ -222,6 +274,17 @@ fn nonAsciiOr(c: char, math: bool, out: &mut String, notes: &mut Notes) {
 	}
 }
 
+/// Escapes `text` so that TeX prints each character as written, with non-ASCII characters written in `mode`.
+///
+/// A backslash before `_`, `%`, `#`, `&`, or `$` is kept as an escape, since BibTeX files often have it in a URL. Any other backslash becomes `\textbackslash{}`. Braces, `$`, `&`, `#`, `_`, and `%` are escaped, and so are `^`, `~`, `<`, `>`, and `|`. A hyphen followed by another is written as `-{}`, so that `--` is not read as a dash.
+///
+/// # Inputs
+/// - `text`: the text to escape.
+/// - `mode`: where the non-ASCII characters are written.
+/// - `notes`: the repairs of the text.
+///
+/// # Output
+/// Returns the escaped text.
 fn literalIn(text: &str, mode: Mode, notes: &mut Notes) -> String {
 	let chars = normalise(text, notes);
 	let mut out = String::with_capacity(text.len());
@@ -252,11 +315,29 @@ fn literalIn(text: &str, mode: Mode, notes: &mut Notes) -> String {
 }
 
 /// Text in which no character has a TeX meaning: verbatim fields, keys, and field names.
+///
+/// This is [`literalIn`] in running-text mode.
+///
+/// # Inputs
+/// - `text`: the text to escape.
+/// - `notes`: the repairs of the text.
+///
+/// # Output
+/// Returns the escaped text.
 pub(super) fn literal(text: &str, notes: &mut Notes) -> String {
 	literalIn(text, Mode::Text, notes)
 }
 
 /// [`literal`] for a `\bibitem` label, where letters stay UTF-8, as in Zettel.jl.
+///
+/// Greek letters are still written as math commands, since [`nonAscii`] checks for them in every mode.
+///
+/// # Inputs
+/// - `text`: the label to escape.
+/// - `notes`: the repairs of the label.
+///
+/// # Output
+/// Returns the escaped label.
 pub(super) fn label(text: &str, notes: &mut Notes) -> String {
 	literalIn(text, Mode::Label, notes)
 }

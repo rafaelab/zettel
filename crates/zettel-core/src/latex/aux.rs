@@ -10,24 +10,34 @@ use crate::{Diagnostic, Failure, Parsed, Severity};
 const maxInputs: usize = 1000;
 
 /// What a `.aux` file and the files that it includes say about the bibliography.
+///
+/// # Fields
+/// - `citations`: citation keys, each once, in the order first cited.
+/// - `bibdata`: the names in `\bibdata`, as written.
+/// - `bibstyle`: the first `\bibstyle`.
+/// - `citeAll`: where `\nocite{*}` occurred: the number of keys cited before it.
+/// - `missingInputs`: the files named by `\@input` that the resolver did not give.
+/// - `biblatex`: whether the file was written for `biblatex`, which this module does not process.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AuxData {
-	/// Citation keys, each once, in the order first cited.
 	pub citations: Vec<String>,
-	/// The names in `\bibdata`, as written.
 	pub bibdata: Vec<String>,
-	/// The first `\bibstyle`.
 	pub bibstyle: Option<String>,
-	/// Where `\nocite{*}` occurred: the number of keys cited before it.
 	pub citeAll: Option<usize>,
-	/// The files named by `\@input` that the resolver did not give.
 	pub missingInputs: Vec<String>,
-	/// Whether the file was written for `biblatex`, which this module does not process.
 	pub biblatex: bool,
 }
 
-/// The arguments of the commands on one line, in order, with the name of each. The line is read once: a command inside the argument of another is not looked for.
+/// Returns the commands on one line, in order, with the name and the argument of each.
+///
+/// Only `\citation`, `\bibdata`, `\bibstyle` and `\@input` are returned. The argument runs to the first `}` after its `{`. A command whose `}` is missing from the line is not returned, and neither is any command after it on that line. The line is read once: a command inside the argument of another is not looked for.
+///
+/// # Inputs
+/// - `line`: one line of a `.aux` file.
+///
+/// # Output
+/// Returns an iterator of `(name, argument)` pairs, where `name` is the command without its backslash and `argument` is the text between its braces, borrowed from `line`.
 fn commands(line: &str) -> impl Iterator<Item = (&str, &str)> {
 	// The first `}` at or after the last argument looked at.
 	let mut close = 0;
@@ -50,11 +60,32 @@ fn commands(line: &str) -> impl Iterator<Item = (&str, &str)> {
 	})
 }
 
+/// Splits the argument of `\citation` or `\bibdata` into its items.
+///
+/// Items are separated by commas. Surrounding white space is removed, and empty items are dropped.
+///
+/// # Inputs
+/// - `argument`: the text between the braces of the command.
+///
+/// # Output
+/// Returns an iterator of the non-empty, trimmed items, borrowed from `argument`.
 fn items(argument: &str) -> impl Iterator<Item = &str> {
 	argument.split(',').map(str::trim).filter(|s| !s.is_empty())
 }
 
 /// Reads the main `.aux` file, and at each `\@input` the text that `resolve` gives for the name written there. As for LaTeX, such a name is relative to the directory of the main file. A file that `resolve` does not give is reported and listed in [`AuxData::missingInputs`]; a file is read only once.
+///
+/// The text of an included file is read in place of the `\@input` line, before the rest of the file that named it. Each name is passed to `resolve` once, however often it is named.
+///
+/// # Inputs
+/// - `main`: the text of the main `.aux` file.
+/// - `resolve`: gives the text of the file for a name written in `\@input`, or `None` when there is no such file. The name is passed as written.
+///
+/// # Output
+/// Returns the [`AuxData`] read from the main file and the files it includes, with a warning for each missing file, and one more when the file is for `biblatex`.
+///
+/// # Errors
+/// Returns [Failure] when `\@input` names more than `maxInputs` distinct files.
 pub fn parseAux(main: &str, mut resolve: impl FnMut(&str) -> Option<String>) -> Result<Parsed<AuxData>, Failure> {
 	let mut data = AuxData::default();
 	let mut diagnostics = Vec::new();

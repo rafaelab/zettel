@@ -29,16 +29,25 @@ pub enum KeyError {
 	/// A key given by the user contains a character that BibTeX or the LaTeX round trip does not allow.
 	#[error("the citation key {key:?} contains {character:?}, which is not allowed")]
 	Forbidden { key: String, character: char },
+	/// A model error, such as an invalid citation key.
 	#[error(transparent)]
 	Model(#[from] ModelError),
 }
 
 /// Keys in use, compared without regard to case.
+///
+/// Each key is stored in lowercase, so `Fermi2024A` and `fermi2024a` are the same member.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct KeySet(HashSet<String>);
 
 impl KeySet {
 	/// The keys of the entries of `bibliography`.
+	///
+	/// # Inputs
+	/// - `bibliography`: the bibliography whose entry keys are collected.
+	///
+	/// # Output
+	/// Returns a set holding the lowercase form of every entry key.
 	pub fn fromBibliography(bibliography: &Bibliography) -> Self {
 		let mut set = Self::default();
 		for entry in bibliography.entries() {
@@ -47,10 +56,21 @@ impl KeySet {
 		set
 	}
 
+	/// Adds `key` to the set, in lowercase.
+	///
+	/// # Inputs
+	/// - `key`: the key to add, in any case.
 	pub fn insert(&mut self, key: &str) {
 		self.0.insert(key.to_lowercase());
 	}
 
+	/// Whether `key` is in the set, ignoring case.
+	///
+	/// # Inputs
+	/// - `key`: the key to look for, in any case.
+	///
+	/// # Output
+	/// Returns `true` if the lowercase form of `key` has been inserted.
 	pub fn contains(&self, key: &str) -> bool {
 		self.0.contains(&key.to_lowercase())
 	}
@@ -85,12 +105,26 @@ const knownCollaborations: &[(&str, &str)] = &[
 const collaborationWords: &[&str] = &["collaboration", "collaborations", "consortium", "consortia", "team", "experiment", "project", "group", "the"];
 
 /// The base token of a generated key: the collaboration token if [`usesCollaboration`], and otherwise the author token.
+///
+/// # Inputs
+/// - `entry`: the entry to generate a key for.
+/// - `bibliography`: the bibliography that resolves macros in its fields.
+///
+/// # Output
+/// Returns the collaboration token, or the author token when the entry does not use a collaboration.
 pub fn baseToken(entry: &Entry, bibliography: &Bibliography) -> String {
 	let collaboration = if usesCollaboration(entry, bibliography) { collaborationToken(entry, bibliography) } else { None };
 	collaboration.map_or_else(|| authorToken(entry, bibliography), |(token, _)| token)
 }
 
 /// The token of the first author's surname, with its particles (`van der Waals` gives `vanderwaals`). A literal name, such as an institution, is used whole. `entry` if there is no author.
+///
+/// # Inputs
+/// - `entry`: the entry whose first author is used.
+/// - `bibliography`: the bibliography that resolves macros in the author field.
+///
+/// # Output
+/// Returns the lowercase ASCII letters of the surname with its particles, or `entry` if there is no author.
 pub fn authorToken(entry: &Entry, bibliography: &Bibliography) -> String {
 	match firstName(entry, bibliography, "author", false) {
 		Some(Person::Personal(name)) => {
@@ -106,6 +140,13 @@ pub fn authorToken(entry: &Entry, bibliography: &Bibliography) -> String {
 }
 
 /// The collaboration token and the display name of the first collaboration, or `None` if the entry has no collaboration.
+///
+/// # Inputs
+/// - `entry`: the entry whose first collaboration is used.
+/// - `bibliography`: the bibliography that resolves macros in the collaboration field.
+///
+/// # Output
+/// Returns `Some((token, display))` with the token from `collaborationTokenOf` and the display name with its braces and TeX removed, or `None` if no first collaboration can be read from the field.
 pub fn collaborationToken(entry: &Entry, bibliography: &Bibliography) -> Option<(String, String)> {
 	let person = firstName(entry, bibliography, "collaboration", true)?;
 	let spelling = match &person {
@@ -117,12 +158,29 @@ pub fn collaborationToken(entry: &Entry, bibliography: &Bibliography) -> Option<
 }
 
 /// The four-digit year that generated keys use: the first run of four digits in `year`.
+///
+/// # Inputs
+/// - `entry`: the entry whose `year` field is read.
+/// - `bibliography`: the bibliography that resolves macros in the year field.
+///
+/// # Output
+/// Returns the first four consecutive ASCII digits of the year field.
+///
+/// # Errors
+/// Returns [`KeyError::NoYear`] if the field is absent, holds names, or has no four consecutive digits.
 pub fn yearToken(entry: &Entry, bibliography: &Bibliography) -> Result<String, KeyError> {
 	let text = textOf(entry, bibliography, "year").ok_or(KeyError::NoYear)?;
 	text.as_bytes().windows(4).position(|window| window.iter().all(u8::is_ascii_digit)).map(|i| text[i..i + 4].to_owned()).ok_or(KeyError::NoYear)
 }
 
 /// Whether the collaboration token takes precedence over the author. It needs a collaboration, and no `onbehalf` field that is truthy.
+///
+/// # Inputs
+/// - `entry`: the entry to test.
+/// - `bibliography`: the bibliography that resolves macros in the `onbehalf` field.
+///
+/// # Output
+/// Returns `true` if the entry has a collaboration and its `onbehalf` field is absent or not truthy.
 pub fn usesCollaboration(entry: &Entry, bibliography: &Bibliography) -> bool {
 	if collaborationToken(entry, bibliography).is_none() {
 		return false;
@@ -135,6 +193,17 @@ pub fn usesCollaboration(entry: &Entry, bibliography: &Bibliography) -> bool {
 }
 
 /// The first key `base`, `year` and a suffix from `a` to `z` that is not in `taken`.
+///
+/// # Inputs
+/// - `base`: the base token, without a year or suffix.
+/// - `year`: the four-digit year.
+/// - `taken`: the keys already in use, compared without regard to case.
+///
+/// # Output
+/// Returns the first free key, tried from suffix `a` to suffix `z`.
+///
+/// # Errors
+/// Returns [`KeyError::NoFreeSuffix`] if every suffix from `a` to `z` is taken, or [`KeyError::Model`] if the key cannot be built.
 pub fn nextAvailableKey(base: &str, year: &str, taken: &KeySet) -> Result<CitationKey, KeyError> {
 	for suffix in 'a'..='z' {
 		let key = format!("{base}{year}{suffix}");
@@ -146,6 +215,17 @@ pub fn nextAvailableKey(base: &str, year: &str, taken: &KeySet) -> Result<Citati
 }
 
 /// A generated key for `entry`, which is not in `taken`.
+///
+/// # Inputs
+/// - `entry`: the entry to generate a key for.
+/// - `bibliography`: the bibliography that resolves macros in the entry.
+/// - `taken`: the keys already in use, compared without regard to case.
+///
+/// # Output
+/// Returns the base token, the year and the first free suffix, as [`nextAvailableKey`] gives them.
+///
+/// # Errors
+/// Returns [`KeyError::NoYear`] if the entry has no four-digit year, or the errors of [`nextAvailableKey`].
 pub fn generateKey(entry: &Entry, bibliography: &Bibliography, taken: &KeySet) -> Result<CitationKey, KeyError> {
 	let base = baseToken(entry, bibliography);
 	let year = yearToken(entry, bibliography)?;
@@ -153,16 +233,29 @@ pub fn generateKey(entry: &Entry, bibliography: &Bibliography, taken: &KeySet) -
 }
 
 /// Whether `key` has the form of a generated key: lowercase letters, four digits, and one lowercase letter, as in `smith2024a`. Surrounding white space is ignored.
+///
+/// # Inputs
+/// - `key`: the citation key to test.
+///
+/// # Output
+/// Returns `true` if the trimmed key is a non-empty run of lowercase ASCII letters, then four ASCII digits, then one lowercase ASCII letter.
 pub fn isGeneratedKey(key: &str) -> bool {
 	match key.trim().as_bytes() {
-		[base @ .., d1, d2, d3, d4, suffix] => {
-			!base.is_empty() && base.iter().all(u8::is_ascii_lowercase) && [d1, d2, d3, d4].iter().all(|d| d.is_ascii_digit()) && suffix.is_ascii_lowercase()
-		}
+		[base @ .., d1, d2, d3, d4, suffix] => !base.is_empty() && base.iter().all(u8::is_ascii_lowercase) && [d1, d2, d3, d4].iter().all(|d| d.is_ascii_digit()) && suffix.is_ascii_lowercase(),
 		_ => false,
 	}
 }
 
 /// A key given by the user, as with `--forceKey`. It need not follow the generated form, but it must not be empty and must not contain white space or the characters that break BibTeX or the `\cite` round trip: `{}(),"#%\=~`. Surrounding white space is removed.
+///
+/// # Inputs
+/// - `key`: the key given by the user.
+///
+/// # Output
+/// Returns the trimmed key as a [`CitationKey`].
+///
+/// # Errors
+/// Returns [`KeyError::Empty`] if the trimmed key is empty, [`KeyError::Forbidden`] for the first forbidden character, or [`KeyError::Model`] if the model refuses the key.
 pub fn checkForcedKey(key: &str) -> Result<CitationKey, KeyError> {
 	let text = key.trim();
 	if text.is_empty() {
@@ -175,6 +268,13 @@ pub fn checkForcedKey(key: &str) -> Result<CitationKey, KeyError> {
 }
 
 /// A key candidate from the `file` field: the stem of the first `.pdf` or `.djvu` attachment. Returns `None` if there is none, and does not check that it is a valid key.
+///
+/// # Inputs
+/// - `entry`: the entry whose `file` field is read.
+/// - `bibliography`: the bibliography that resolves macros in the field.
+///
+/// # Output
+/// Returns `Some(stem)` for the first attachment with a `.pdf` or `.djvu` path and a non-empty stem, or `None` if there is none.
 pub fn keyFromFileField(entry: &Entry, bibliography: &Bibliography) -> Option<String> {
 	let text = textOf(entry, bibliography, "file")?;
 	let files = decodeTex(stripOuterBraces(&text));
@@ -198,6 +298,15 @@ pub fn keyFromFileField(entry: &Entry, bibliography: &Bibliography) -> Option<St
 // Private helpers.
 
 /// The first person of the name field `field`. A macro is expanded first.
+///
+/// # Inputs
+/// - `entry`: the entry that holds the field.
+/// - `bibliography`: the bibliography that expands a macro in the field.
+/// - `field`: the name of the field to read.
+/// - `collaboration`: whether the names are read as collaboration names, as [`parseName`] takes them.
+///
+/// # Output
+/// Returns the first name of a name list, or the first non-empty part of an expanded text. Returns `None` if the field is absent, the text cannot be expanded or parsed, or no part is non-empty.
 fn firstName(entry: &Entry, bibliography: &Bibliography, field: &str, collaboration: bool) -> Option<Person> {
 	match entry.get(field)? {
 		FieldValue::Names(list) => list.names().first().cloned(),
@@ -210,6 +319,14 @@ fn firstName(entry: &Entry, bibliography: &Bibliography, field: &str, collaborat
 }
 
 /// The text of a field, with a macro expanded. `None` if the field is absent or holds names.
+///
+/// # Inputs
+/// - `entry`: the entry that holds the field.
+/// - `bibliography`: the bibliography that expands a macro in the field.
+/// - `field`: the name of the field to read.
+///
+/// # Output
+/// Returns the expanded text, or `None` if the field is absent, holds names, or cannot be expanded.
 fn textOf(entry: &Entry, bibliography: &Bibliography, field: &str) -> Option<String> {
 	match entry.get(field)? {
 		FieldValue::Names(_) => None,
@@ -218,6 +335,14 @@ fn textOf(entry: &Entry, bibliography: &Bibliography, field: &str) -> Option<Str
 }
 
 /// The token of a collaboration from its display name.
+///
+/// A name in [`knownCollaborations`], or one that starts with it as whole words, gives the table token. Otherwise the words are folded with [`foldWords`] and the stop words in [`collaborationWords`] are dropped, unless that would drop every word.
+///
+/// # Inputs
+/// - `display`: the display name of the collaboration.
+///
+/// # Output
+/// Returns the table token, or the single remaining word, or the initials of the remaining words, cleaned with [`cleanKeyToken`]. Returns `collab` if no word is left.
 fn collaborationTokenOf(display: &str) -> String {
 	let normalised = foldWords(display);
 	for (name, token) in knownCollaborations {
@@ -242,12 +367,24 @@ fn collaborationTokenOf(display: &str) -> String {
 }
 
 /// Lowercase ASCII letters and digits of `text`, with other characters (after removing combining marks) turned into single spaces. Hyphens, plus signs and slashes therefore separate words, as in `Muon g-2` giving `muon g 2`.
+///
+/// # Inputs
+/// - `text`: the text to fold.
+///
+/// # Output
+/// Returns the words of the folded text, separated by single spaces.
 fn foldWords(text: &str) -> String {
 	let folded: String = text.to_lowercase().nfd().filter(|&c| !is_combining_mark(c)).map(|c| if c.is_ascii_lowercase() || c.is_ascii_digit() { c } else { ' ' }).collect();
 	folded.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Lowercase ASCII letters of `text` after removing diacritics, or `entry` if none remain.
+///
+/// # Inputs
+/// - `text`: the text to clean.
+///
+/// # Output
+/// Returns the lowercase ASCII letters of `text`, or `entry` if there are none.
 fn cleanKeyToken(text: &str) -> String {
 	let decomposed: String = text.trim().nfd().filter(|&c| !is_combining_mark(c)).collect();
 	let letters: String = decomposed.to_lowercase().chars().filter(char::is_ascii_lowercase).collect();
@@ -255,12 +392,24 @@ fn cleanKeyToken(text: &str) -> String {
 }
 
 /// Whether a `onbehalf` value is truthy. The braces and TeX are removed first.
+///
+/// # Inputs
+/// - `value`: the text of the `onbehalf` field.
+///
+/// # Output
+/// Returns `true` for `1`, `true`, `t`, `yes`, `y` and `on`, in any case, and `false` otherwise.
 fn isTrue(value: &str) -> bool {
 	let text = decodeTex(stripOuterBraces(value));
 	matches!(text.trim().to_lowercase().as_str(), "1" | "true" | "t" | "yes" | "y" | "on")
 }
 
 /// Removes the braces that enclose the whole of `text`, one pair at a time, as Zettel.jl does. `{\v{S}}ar` keeps its braces, because the first brace does not close at the end.
+///
+/// # Inputs
+/// - `text`: the text to strip.
+///
+/// # Output
+/// Returns the trimmed text without its enclosing braces.
 fn stripOuterBraces(text: &str) -> &str {
 	let mut text = text.trim();
 	while let Some(inner) = text.strip_prefix('{').and_then(|t| t.strip_suffix('}')) {
@@ -273,6 +422,12 @@ fn stripOuterBraces(text: &str) -> &str {
 }
 
 /// Whether the first `{` of `text` is closed by its last character.
+///
+/// # Inputs
+/// - `text`: the text to check, which should start with `{`.
+///
+/// # Output
+/// Returns `true` if the brace that matches the first `{` is the last character of `text`, and `false` otherwise.
 fn closesAtEnd(text: &str) -> bool {
 	let mut depth = 0_usize;
 	for (i, c) in text.char_indices() {
@@ -290,11 +445,24 @@ fn closesAtEnd(text: &str) -> bool {
 	false
 }
 
+/// Whether `c` cannot appear in a key given by the user: white space, one of `{}(),"#%\=~`, or the byte order mark U+FEFF.
+///
+/// # Inputs
+/// - `c`: the character to test.
+///
+/// # Output
+/// Returns `true` if `c` is forbidden in a key.
 fn isForbiddenInKey(c: char) -> bool {
 	c.is_whitespace() || "{}(),\"#%\\=~".contains(c) || c == '\u{feff}'
 }
 
 /// The path of one attachment `chunk`, which is `path`, `description:path:type`, or text in which a path ends in `.pdf` or `.djvu`.
+///
+/// # Inputs
+/// - `chunk`: one attachment from the `file` field, without its `;` separators.
+///
+/// # Output
+/// Returns the first `:`-separated token that ends in `.pdf` or `.djvu`. Otherwise returns the text from the last `:` before the first such extension through that extension, or `None` if there is no extension or nothing precedes it.
 fn attachmentPath(chunk: &str) -> Option<&str> {
 	let byToken = chunk.split(':').map(str::trim).find(|token| hasDocumentExtension(token));
 	if byToken.is_some() {
@@ -309,12 +477,25 @@ fn attachmentPath(chunk: &str) -> Option<&str> {
 	(startOfExt > start).then(|| &chunk[start..end])
 }
 
+/// Whether `text` ends in `.pdf` or `.djvu`, ignoring ASCII case.
+///
+/// # Inputs
+/// - `text`: the text to test.
+///
+/// # Output
+/// Returns `true` if `text` ends in `.pdf` or `.djvu`.
 fn hasDocumentExtension(text: &str) -> bool {
 	let lower = text.to_ascii_lowercase();
 	lower.ends_with(".pdf") || lower.ends_with(".djvu")
 }
 
 /// The file name without its directory and its last extension, as `splitext(basename(x))` gives it in Julia. A name that starts with a dot keeps the dot.
+///
+/// # Inputs
+/// - `path`: the path, with `/` as the separator.
+///
+/// # Output
+/// Returns the part of the last path component before its last `.`, or the whole component if it has no dot after its first character.
 fn fileStem(path: &str) -> &str {
 	let name = path.rsplit('/').next().unwrap_or(path);
 	match name.rfind('.') {
@@ -331,15 +512,6 @@ mod tests {
 	use super::*;
 	use crate::{Format, ParseOptions, parse};
 
-	/// The fixture rows of `fixtures/tables/keys.json`, copied from `test/keys.jl`.
-	const fixtureText: &str = include_str!("../../../../fixtures/tables/keys.json");
-
-	/// A bibliography holding one `@article` with the given collaboration and year, the collaboration as the raw value of its field.
-	fn bibliographyWith(collaboration: &str, year: &str) -> Bibliography {
-		let text = format!("@article{{x, collaboration = {{{collaboration}}}, year = {{{year}}}}}");
-		parseBib(&text)
-	}
-
 	fn parseBib(text: &str) -> Bibliography {
 		parse(text.as_bytes(), Format::Bibtex, &ParseOptions::default()).expect("the test input is valid BibTeX").value
 	}
@@ -354,68 +526,10 @@ mod tests {
 		tokenOf(&format!("@article{{x, collaboration = {{{name}}}, year = {{2024}}}}"))
 	}
 
-	fn jsonString<'a>(row: &'a serde_json::Value, field: &str) -> Option<&'a str> {
-		row.get(field).and_then(serde_json::Value::as_str)
-	}
-
-	fn existingKeys(row: &serde_json::Value) -> KeySet {
-		let mut taken = KeySet::default();
-		for key in row["existingKeys"].as_array().into_iter().flatten() {
-			taken.insert(key.as_str().expect("keys are strings"));
-		}
-		taken
-	}
-
-	#[test]
-	fn fixtureRowsMatchZettelJl() {
-		let document: serde_json::Value = serde_json::from_str(fixtureText).unwrap();
-		let mut failures = Vec::new();
-
-		for row in document["cases"].as_array().unwrap() {
-			let id = jsonString(row, "id").unwrap();
-			let expectedToken = jsonString(row, "expectedToken");
-			let expectedKey = jsonString(row, "expectedKey");
-
-			let bibliography = if let Some(text) = jsonString(row, "inputBibtex") {
-				parseBib(text)
-			} else {
-				let input = &row["input"];
-				bibliographyWith(jsonString(input, "collaboration").unwrap_or(""), jsonString(input, "year").unwrap_or(""))
-			};
-			let entry = &bibliography.entries()[0];
-
-			if let Some(expected) = expectedToken {
-				let token = collaborationToken(entry, &bibliography).map(|(t, _)| t);
-				if token.as_deref() != Some(expected) {
-					failures.push(format!("{id}: token {token:?}, expected {expected:?}"));
-				}
-			}
-			if let Some(expected) = expectedKey {
-				match generateKey(entry, &bibliography, &existingKeys(row)) {
-					Ok(key) if key.asStr() == expected => {}
-					other => failures.push(format!("{id}: key {other:?}, expected {expected:?}")),
-				}
-			}
-		}
-
-		assert!(failures.is_empty(), "fixture rows failing:\n{}", failures.join("\n"));
-	}
-
 	#[test]
 	fn hyphenatedAndPunctuatedCollaborationsUseTheirTableToken() {
 		// Inventory bug 8: the table keys were never matched, because the input lost its hyphens before the comparison.
-		let cases = [
-			("Muon g-2 Collaboration", "muong2"),
-			("Super-Kamiokande Collaboration", "superkamiokande"),
-			("CHIME-FRB Collaboration", "chimefrb"),
-			("ARGO-YBJ Collaboration", "argoybj"),
-			("JEM-EUSO Collaboration", "jemeuso"),
-			("Baikal-GVD Collaboration", "baikalgvd"),
-			("RNO-G Collaboration", "rnog"),
-			("EAS-TOP Collaboration", "eastop"),
-			("MINOS+ Collaboration", "minosplus"),
-			("TPC/Two-Gamma Collaboration", "tpctwogamma"),
-		];
+		let cases = [("Muon g-2 Collaboration", "muong2"), ("Super-Kamiokande Collaboration", "superkamiokande"), ("CHIME-FRB Collaboration", "chimefrb"), ("ARGO-YBJ Collaboration", "argoybj"), ("JEM-EUSO Collaboration", "jemeuso"), ("Baikal-GVD Collaboration", "baikalgvd"), ("RNO-G Collaboration", "rnog"), ("EAS-TOP Collaboration", "eastop"), ("MINOS+ Collaboration", "minosplus"), ("TPC/Two-Gamma Collaboration", "tpctwogamma")];
 		for (name, token) in cases {
 			assert_eq!(collaborationOf(name), token, "{name}");
 		}

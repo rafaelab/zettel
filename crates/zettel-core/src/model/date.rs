@@ -3,6 +3,11 @@
 use super::Entry;
 
 /// A year with an optional month and day, in the proleptic Gregorian calendar.
+///
+/// # Fields
+/// - `year`: the year.
+/// - `month`: the month, from 1 to 12, if present.
+/// - `day`: the day of the month, present only with a month.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PartialDate {
 	year: i32,
@@ -11,21 +16,37 @@ pub struct PartialDate {
 }
 
 impl PartialDate {
+	/// The year.
+	///
+	/// # Output
+	/// Returns the year.
 	pub fn year(&self) -> i32 {
 		self.year
 	}
 
-	/// From 1 to 12.
+	/// The month, from 1 to 12, if present.
+	///
+	/// # Output
+	/// Returns the month, or `None` when it is absent.
 	pub fn month(&self) -> Option<u8> {
 		self.month
 	}
 
-	/// Present only with a month.
+	/// The day of the month, present only with a month.
+	///
+	/// # Output
+	/// Returns the day, or `None` when it is absent.
 	pub fn day(&self) -> Option<u8> {
 		self.day
 	}
 
-	/// Reads `YYYY`, `YYYY-MM`, or `YYYY-MM-DD`.
+	/// Reads a date in the form `YYYY`, `YYYY-MM`, or `YYYY-MM-DD`.
+	///
+	/// # Inputs
+	/// - `text`: the date text.
+	///
+	/// # Output
+	/// Returns `Some` with the date, or `None` when the text is not in one of these forms or a number is out of range.
 	fn fromIso(text: &str) -> Option<Self> {
 		let mut parts = text.split('-');
 		let year = number(parts.next()?, 4)?;
@@ -41,18 +62,39 @@ impl PartialDate {
 	}
 }
 
-/// A number written with exactly `width` ASCII digits.
+/// Reads `text` as a number of exactly `width` ASCII digits.
+///
+/// # Inputs
+/// - `text`: the text to read.
+/// - `width`: the number of digits required.
+///
+/// # Output
+/// Returns `Some` with the number, or `None` when `text` does not have exactly `width` ASCII digits.
 fn number(text: &str, width: usize) -> Option<i32> {
 	let digits = text.len() == width && text.bytes().all(|b| b.is_ascii_digit());
 	digits.then(|| text.parse().ok()).flatten()
 }
 
+/// Whether `month` is from 1 to 12.
+///
+/// # Inputs
+/// - `month`: the number to check.
+///
+/// # Output
+/// Returns `true` for a month.
 fn isMonth(month: &u8) -> bool {
 	(1..=12).contains(month)
 }
 
 /// A month as a number, or an English name or its first three letters.
+///
+/// # Inputs
+/// - `text`: the text to read, with any case.
+///
+/// # Output
+/// Returns `Some` with the month from 1 to 12, or `None` when `text` is not one.
 fn monthOf(text: &str) -> Option<u8> {
+	/// English month names, in order.
 	const nameList: [&str; 12] = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 	if let Some(n) = number(text, 1).or_else(|| number(text, 2)) {
 		return u8::try_from(n).ok().filter(isMonth);
@@ -60,6 +102,15 @@ fn monthOf(text: &str) -> Option<u8> {
 	(1..).zip(nameList).find_map(|(n, name)| (text.eq_ignore_ascii_case(name) || text.eq_ignore_ascii_case(&name[..3])).then_some(n))
 }
 
+/// Checks that `day` is a day of `month` in `year`, following the Gregorian leap-year rule for February.
+///
+/// # Inputs
+/// - `year`: the year, which decides the length of February.
+/// - `month`: the month, from 1 to 12.
+/// - `day`: the day of the month to check.
+///
+/// # Output
+/// Returns `Some` with the day when it is within the month, or `None` otherwise.
 fn dayOf(year: i32, month: u8, day: i32) -> Option<u8> {
 	let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
 	let length = match month {
@@ -71,11 +122,14 @@ fn dayOf(year: i32, month: u8, day: i32) -> Option<u8> {
 }
 
 impl Entry {
-	/// The date in `date` if that field is present, and otherwise in `year`, `month`, and `day`.
-	/// Only plain text is read, not expressions.
+	/// Reads the date of this entry.
 	///
-	/// An unreadable `date` or `year` gives `None`; an unreadable month or day is left out.
-	/// A conflict between `date` and `year` is not resolved here.
+	/// The date in `date` if that field is present, and otherwise in `year`, `month`, and `day`. Only plain text is read, not expressions.
+	///
+	/// An unreadable `date` or `year` gives `None`; an unreadable month or day is left out. A conflict between `date` and `year` is not resolved here.
+	///
+	/// # Output
+	/// Returns the [`PartialDate`], or `None` when the date cannot be read.
 	pub fn date(&self) -> Option<PartialDate> {
 		let text = |name| self.get(name).and_then(|v| v.asText()).map(str::trim);
 		if self.get("date").is_some() {
@@ -96,6 +150,13 @@ mod tests {
 	use super::super::{CitationKey, EntryType};
 	use super::*;
 
+	/// Builds an entry from `fields` and returns its date as year, month, and day.
+	///
+	/// # Inputs
+	/// - `fields`: the name and value pairs of the entry.
+	///
+	/// # Output
+	/// Returns the year, month, and day of the date, or `None` when the entry has none.
 	fn date(fields: &[(&str, &str)]) -> Option<(i32, Option<u8>, Option<u8>)> {
 		let mut entry = Entry::new(CitationKey::new("k").unwrap(), EntryType::new("misc").unwrap());
 		for &(name, value) in fields {

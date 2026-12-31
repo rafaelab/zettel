@@ -11,7 +11,7 @@ use super::shared::{Collapsed, Keep, KeyChange, Prefer, collapse, failure, info,
 use crate::model::Expansion;
 use crate::{Bibliography, CitationKey, Diagnostic, Entry, Failure, FieldValue, Piece, StringDefinition};
 
-/// What to do with entries whose keys are equal ignoring case, which BibTeX does not tell apart. Entries with the same key and content become one under every policy.
+/// What to do with entries whose keys are equal ignoring case, which BibTeX does not tell apart. Entries with the same key and content, whose `crossref` and `xdata` targets are also identical, become one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ConflictPolicy {
@@ -28,15 +28,27 @@ pub enum ConflictPolicy {
 }
 
 /// The result of [`merge`]. Positions count the entries of all inputs in order.
+///
+/// # Fields
+/// - `bibliography`: the joined entries, with the renamed keys and rewritten references.
+/// - `removed`: the entries dropped, or changed by combining, as they were; exact repetitions are not listed.
+/// - `renamed`: the keys that were changed, with the positions of their entries.
+/// - `diagnostics`: the warnings and notes raised while merging.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Merged {
 	pub bibliography: Bibliography,
-	/// The entries that were dropped or absorbed, as they were.
 	pub removed: Vec<Entry>,
 	pub renamed: Vec<KeyChange>,
 	pub diagnostics: Vec<Diagnostic>,
 }
 
+/// The names of the macros that `value` refers to, in the order they appear.
+///
+/// # Inputs
+/// - `value`: the field value to scan.
+///
+/// # Output
+/// Returns the macro names as written. A value that is not an expression has none.
 fn macroNames(value: &FieldValue) -> impl Iterator<Item = &str> {
 	let pieces = match value {
 		FieldValue::Expression(e) => e.pieces(),
@@ -52,6 +64,14 @@ fn macroNames(value: &FieldValue) -> impl Iterator<Item = &str> {
 const monthNames: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
 /// The macros that `bibliography` refers to and does not itself define there.
+///
+/// A `@string` value counts only the macros that are not defined before it. Fields and preambles count the macros that are not defined anywhere in the bibliography. A `month` field whose text is a lower-case abbreviation such as `jan` counts as the macro of that name.
+///
+/// # Inputs
+/// - `bibliography`: the bibliography to scan.
+///
+/// # Output
+/// Returns the free macro names, in lowercase.
 fn freeMacros(bibliography: &Bibliography) -> HashSet<String> {
 	let mut defined = HashSet::new();
 	let mut free = HashSet::new();
@@ -78,6 +98,16 @@ fn freeMacros(bibliography: &Bibliography) -> HashSet<String> {
 }
 
 /// `value` with the macros renamed as `names` says, by lower-case name.
+///
+/// # Inputs
+/// - `value`: the field value or preamble to rewrite.
+/// - `names`: the new names, keyed by the lowercase old name.
+///
+/// # Output
+/// Returns `value` unchanged if it is not an expression. Otherwise returns the expression with each macro whose lowercase name is in `names` renamed, and the others kept.
+///
+/// # Errors
+/// Returns [`Failure`] if the rewritten pieces do not form a valid expression.
 fn renamedMacros(value: &FieldValue, names: &HashMap<String, String>) -> Result<FieldValue, Failure> {
 	let FieldValue::Expression(expression) = value else {
 		return Ok(value.clone());
@@ -94,6 +124,19 @@ fn renamedMacros(value: &FieldValue, names: &HashMap<String, String>) -> Result<
 }
 
 /// The inputs as one bibliography, in which every reference to a macro means what it meant in its input, and the input of every entry.
+///
+/// A `@string` that another input defines differently, or uses without defining, is written under a new name `{name}_{n}`, and a warning is added to `diagnostics`. A `@string` that repeats an earlier one is not written again. Repeated preambles and comments are left out, with a note. Extensions that differ between inputs are overwritten under [`Prefer::Last`], kept under [`Prefer::First`], and are an error when `prefer` is `None`.
+///
+/// # Inputs
+/// - `inputs`: the bibliographies to join, in order.
+/// - `prefer`: which extension value to keep when inputs differ, or `None` to refuse such a difference.
+/// - `diagnostics`: the list that receives the warnings and notes.
+///
+/// # Output
+/// Returns the joined bibliography and, for each of its entries, the index of the input it came from.
+///
+/// # Errors
+/// Returns [`Failure`] if a macro expression cannot be rebuilt, a definition or preamble is invalid, or an extension differs between inputs and `prefer` is `None`.
 fn concatenate(inputs: &[Bibliography], prefer: Option<Prefer>, diagnostics: &mut Vec<Diagnostic>) -> Result<(Bibliography, Vec<usize>), Failure> {
 	let free: Vec<HashSet<String>> = inputs.iter().map(freeMacros).collect();
 	let mut taken: HashSet<String> = free.iter().flatten().cloned().collect();
@@ -135,7 +178,7 @@ fn concatenate(inputs: &[Bibliography], prefer: Option<Prefer>, diagnostics: &mu
 			written.entry(folded).or_default().push(definition);
 		}
 
-		// Only what this input has written before counts as a repetition.
+		// Only the preambles of earlier inputs count as repetitions.
 		let preambles = out.preambles().len();
 		for value in input.preambles() {
 			let value = renamedMacros(value, &names)?;
@@ -174,12 +217,7 @@ fn concatenate(inputs: &[Bibliography], prefer: Option<Prefer>, diagnostics: &mu
 		}
 		for entry in input.entries() {
 			let mut entry = entry.clone();
-			let changed: Vec<(String, FieldValue)> = entry
-				.fields()
-				.iter()
-				.filter(|(_, v)| matches!(v, FieldValue::Expression(_)))
-				.map(|(n, v)| Ok((n.to_owned(), renamedMacros(v, &names)?)))
-				.collect::<Result<_, Failure>>()?;
+			let changed: Vec<(String, FieldValue)> = entry.fields().iter().filter(|(_, v)| matches!(v, FieldValue::Expression(_))).map(|(n, v)| Ok((n.to_owned(), renamedMacros(v, &names)?))).collect::<Result<_, Failure>>()?;
 			for (name, value) in changed {
 				setField(&mut entry, &name, value)?;
 			}
@@ -194,6 +232,15 @@ fn concatenate(inputs: &[Bibliography], prefer: Option<Prefer>, diagnostics: &mu
 const maxReferenceDepth: usize = 32;
 
 /// A number for each entry, the same for two entries exactly when they have the same key, type, fields in any order, and extensions, and their `crossref` and `xdata` targets are the same in that sense too. A key names the entries of the input of the referring entry, and those of every input where that input has none.
+///
+/// The numbers are refined in rounds, until a round splits no class, or until [`maxReferenceDepth`] rounds have passed. After that, an entry with references is given a number of its own.
+///
+/// # Inputs
+/// - `all`: the joined bibliography.
+/// - `origin`: the input index of each entry of `all`.
+///
+/// # Output
+/// Returns one class number for each entry of `all`, in the same order.
 fn classes(all: &Bibliography, origin: &[usize]) -> Vec<usize> {
 	let entries = all.entries();
 	let mut ids = HashMap::new();
@@ -272,7 +319,18 @@ fn classes(all: &Bibliography, origin: &[usize]) -> Vec<usize> {
 	class
 }
 
-/// A free key for a later entry: the next suffix of a generated key, and otherwise a number, from `next` on, which is moved past the number taken.
+/// A free key for a later entry: the first free suffix from `a` for a generated key, and otherwise a number, from `next` on, which is moved past the number taken.
+///
+/// # Inputs
+/// - `old`: the key of the entry being renamed.
+/// - `taken`: the keys already in use.
+/// - `next`: the first number to try for a key that is not generated. It is updated to the number after the one taken.
+///
+/// # Output
+/// Returns the next free generated key with the same base and year, or else `old` followed by `_` and a free number.
+///
+/// # Errors
+/// Returns [`Failure`] if the new key is not a valid citation key.
 fn newKey(old: &str, taken: &KeySet, next: &mut usize) -> Result<CitationKey, Failure> {
 	if isGeneratedKey(old) {
 		let (base, rest) = old.split_at(old.len() - 5);
@@ -286,6 +344,19 @@ fn newKey(old: &str, taken: &KeySet, next: &mut usize) -> Result<CitationKey, Fa
 }
 
 /// Joins the inputs in order. `prefer` settles differences under [`ConflictPolicy::Combine`] and between document extensions.
+///
+/// Entries with the same key and content, whose `crossref` and `xdata` targets are also identical, become one. Entries whose keys are equal ignoring case are then handled by `policy`.
+///
+/// # Inputs
+/// - `inputs`: the bibliographies to join, in order.
+/// - `policy`: what to do with different entries that share a key.
+/// - `prefer`: which value to keep when inputs differ, under [`ConflictPolicy::Combine`] and for extensions, or `None` to refuse a difference.
+///
+/// # Output
+/// Returns the joined bibliography with the removed entries, the renamed keys and the diagnostics.
+///
+/// # Errors
+/// Returns [`Failure`] if `policy` is [`ConflictPolicy::Error`] and different entries share a key, if `policy` is [`ConflictPolicy::Combine`] and values differ with no `prefer`, or if the inputs cannot be joined.
 pub fn merge(inputs: &[Bibliography], policy: ConflictPolicy, prefer: Option<Prefer>) -> Result<Merged, Failure> {
 	let mut diagnostics = Vec::new();
 	let (mut all, origin) = concatenate(inputs, prefer, &mut diagnostics)?;
@@ -386,6 +457,7 @@ pub fn merge(inputs: &[Bibliography], policy: ConflictPolicy, prefer: Option<Pre
 	};
 
 	// Drop the repetitions, and map the groups to the positions that remain.
+	// A dropped entry maps to the position of the next kept entry.
 	let mut position = Vec::with_capacity(origin.len());
 	let mut original = Vec::new();
 	for i in 0..origin.len() {

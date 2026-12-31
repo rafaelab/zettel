@@ -10,12 +10,12 @@ use crate::model::Expansion;
 use crate::{Bibliography, Diagnostic, Entry, FieldValue};
 
 /// What to sort by.
+///
+/// `by` lists the criteria, the most significant first: `key`, `type`, `year`, `author`, or the name of any other field. `year` uses the date of the entry, month and day included. `key` is the citation key, not the field of that name. `descending` reverses the order, and entries that lack a criterion stay last.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct SortOptions {
-	/// Criteria, the most significant first: `key`, `type`, `year`, `author`, or the name of any other field. `year` uses the date of the entry, month and day included. `key` is the citation key, not the field of that name.
 	pub by: Vec<String>,
-	/// Reverses the order. Entries that lack a criterion stay last.
 	pub descending: bool,
 }
 
@@ -33,6 +33,7 @@ enum SortKey {
 	Text(Vec<Run>, String),
 }
 
+/// One run of digits or of other characters in a sorted text.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Run {
 	/// Number of digits without leading zeros, then the digits.
@@ -41,6 +42,14 @@ enum Run {
 }
 
 /// Text ordered ignoring case and diacritics, with numbers by value.
+///
+/// The original text is kept after the runs, so that texts that fold alike still have a fixed order.
+///
+/// # Inputs
+/// - `text`: the text to sort by.
+///
+/// # Output
+/// Returns a [`SortKey::Text`] of the runs of folded text, and the original text.
 fn natural(text: &str) -> SortKey {
 	let folded = fold(text);
 	let mut runs = Vec::new();
@@ -60,6 +69,18 @@ fn natural(text: &str) -> SortKey {
 	SortKey::Text(runs, text.to_owned())
 }
 
+/// The sort key of `entry` for one criterion.
+///
+/// `key` and `type` sort by their text, and `year` by the date. A name field sorts by the surname and given name of each name in turn. Any other field sorts by its text, and a blank value counts as missing.
+///
+/// # Inputs
+/// - `bibliography`: bibliography that holds the macros of the fields.
+/// - `entry`: the entry to read.
+/// - `criterion`: the name of the criterion, as in [`SortOptions::by`].
+/// - `total`: expansion state passed on to [`fieldText`].
+///
+/// # Output
+/// Returns `Some` with the key, or `None` when the entry lacks the criterion or its value is empty.
 fn sortKey(bibliography: &Bibliography, entry: &Entry, criterion: &str, total: &mut Expansion) -> Option<SortKey> {
 	match criterion.to_ascii_lowercase().as_str() {
 		"key" => Some(natural(entry.key().asStr())),
@@ -87,17 +108,20 @@ fn sortKey(bibliography: &Bibliography, entry: &Entry, criterion: &str, total: &
 }
 
 /// Sorts the entries. Equal entries keep their order, and a `crossref` parent stays after its children, as classic BibTeX requires.
+///
+/// The entries are sorted by the criteria in turn, and then any parent named by `crossref` is moved after its children.
+///
+/// # Inputs
+/// - `bibliography`: bibliography to sort in place.
+/// - `options`: the criteria and the direction.
+///
+/// # Output
+/// Returns a warning for each criterion that no entry has, and an information message when a parent was moved.
 pub fn sort(bibliography: &mut Bibliography, options: &SortOptions) -> Vec<Diagnostic> {
 	let mut total = Expansion::default();
 	let keys: Vec<Vec<Option<SortKey>>> = bibliography.entries().iter().map(|entry| options.by.iter().map(|c| sortKey(bibliography, entry, c, &mut total)).collect()).collect();
 	// Most likely a misspelt name.
-	let mut diagnostics: Vec<Diagnostic> = options
-		.by
-		.iter()
-		.enumerate()
-		.filter(|&(n, _)| !keys.is_empty() && keys.iter().all(|k| k[n].is_none()))
-		.map(|(_, c)| warning("sort.unusedCriterion", format!("no entry has {c:?}")))
-		.collect();
+	let mut diagnostics: Vec<Diagnostic> = options.by.iter().enumerate().filter(|&(n, _)| !keys.is_empty() && keys.iter().all(|k| k[n].is_none())).map(|(_, c)| warning("sort.unusedCriterion", format!("no entry has {c:?}"))).collect();
 	let mut order: Vec<usize> = (0..keys.len()).collect();
 	order.sort_by(|&a, &b| {
 		keys[a]
@@ -122,7 +146,13 @@ pub fn sort(bibliography: &mut Bibliography, options: &SortOptions) -> Vec<Diagn
 	diagnostics
 }
 
-/// Puts the entry at position `order[i]` at position `i`; `order` is a permutation.
+/// Puts the entry at position `order[i]` at position `i`.
+///
+/// `order` must be a permutation of the positions. An entry that `order` does not name is dropped; one named twice appears once.
+///
+/// # Inputs
+/// - `bibliography`: bibliography to reorder in place.
+/// - `order`: the old position of the entry for each new position.
 fn reorder(bibliography: &mut Bibliography, order: &[usize]) {
 	let entries = std::mem::take(bibliography.entriesMut());
 	let mut slots: Vec<Option<Entry>> = entries.into_iter().map(Some).collect();

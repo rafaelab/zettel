@@ -16,6 +16,7 @@ pub enum Order {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Labels {
+	/// Numbers, which LaTeX gives, since the `\bibitem` has no label.
 	Numeric,
 	/// The first three letters of the first author and the last two of the year.
 	Alpha,
@@ -32,6 +33,11 @@ pub enum Variant {
 }
 
 /// How a `.bbl` is laid out. A style of one's own is a value of this type.
+///
+/// # Fields
+/// - `order`: the order of the entries, see [`Order`].
+/// - `labels`: the label of each `\bibitem`, see [`Labels`].
+/// - `variant`: the text of each entry, see [`Variant`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Style {
@@ -44,7 +50,13 @@ impl Style {
 	/// The names that [`Style::named`] knows.
 	pub const nameList: [&str; 9] = ["abntex2-alpha", "abntex2-num", "alpha", "full", "ieeestr", "jhep", "plain", "revtex", "unsrt"];
 
-	/// A style of Zettel.jl, ignoring case.
+	/// A style of Zettel.jl, ignoring ASCII case.
+	///
+	/// # Inputs
+	/// - `name`: the name of the style, such as `alpha` or `full`.
+	///
+	/// # Output
+	/// Returns `Some` with the style of that name, or `None` when `name` is not one of [`Style::nameList`].
 	pub fn named(name: &str) -> Option<Self> {
 		use {Labels as L, Order as O};
 		let (order, labels, variant) = match name.to_ascii_lowercase().as_str() {

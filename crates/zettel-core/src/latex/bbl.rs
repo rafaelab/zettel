@@ -14,28 +14,44 @@ use crate::{Bibliography, Diagnostic, Entry, Failure, FieldValue, NameFields, Pa
 const preferredFields: [&str; 13] = ["author", "title", "journal", "booktitle", "publisher", "year", "volume", "number", "pages", "doi", "url", "isbn", "note"];
 
 /// A `.bbl` file and the keys that went into it.
+///
+/// # Fields
+/// - `text`: the text of the `.bbl` file, its lines joined by line feeds and ending with one.
+/// - `used`: the cited keys that a library has, in citation order.
+/// - `absent`: the cited keys that no library has, in citation order.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Bbl {
 	pub text: String,
-	/// The cited keys that a library has, in citation order.
 	pub used: Vec<String>,
-	/// The cited keys that no library has, in citation order.
 	pub absent: Vec<String>,
 }
 
 /// An entry with the library that defines its macros.
+///
+/// `library` is the library that the entry came from, which defines the macros of its values, and `entry` is the entry itself.
 #[derive(Clone, Copy)]
 struct Found<'a> {
 	library: &'a Bibliography,
 	entry: &'a Entry,
 }
 
+/// The state of one [`renderBbl`] call: the warnings so far and the macro expansion.
+///
+/// `diagnostics` collects the warnings, and `expansion` is the state that [`Bibliography::resolveWithin`] uses for macro expansion.
 struct Writer {
 	diagnostics: Vec<Diagnostic>,
 	expansion: Expansion,
 }
 
 impl Writer {
+	/// Records a diagnostic for an entry, and for one of its fields when a field is given.
+	///
+	/// # Inputs
+	/// - `code`: the code of the diagnostic, such as `bbl.absent`.
+	/// - `severity`: whether the diagnostic is a warning or an error.
+	/// - `message`: the text of the diagnostic.
+	/// - `key`: the key of the entry that the diagnostic concerns.
+	/// - `field`: the field that the diagnostic concerns, if any.
 	fn report(&mut self, code: &'static str, severity: Severity, message: impl Into<String>, key: &str, field: Option<&str>) {
 		let mut diagnostic = Diagnostic::new(code, severity, message).inEntry(key);
 		if let Some(field) = field {
@@ -44,6 +60,14 @@ impl Writer {
 		self.diagnostics.push(diagnostic);
 	}
 
+	/// Records a warning for each repair in `notes`, for the entry and field given.
+	///
+	/// Each kind of repair gives one warning. Non-ASCII characters that LaTeX may not know give one warning that lists them all.
+	///
+	/// # Inputs
+	/// - `notes`: the repairs made to a value.
+	/// - `key`: the key of the entry that the value belongs to.
+	/// - `field`: the field that the value belongs to, if any.
 	fn notes(&mut self, notes: Notes, key: &str, field: Option<&str>) {
 		let mut warn = |found: bool, code, message: String| {
 			if found {
@@ -65,6 +89,18 @@ impl Writer {
 	}
 
 	/// The plain text of a field: names joined by `and`, macros expanded.
+	///
+	/// A name list gives each name as [`spellName`] writes it, with `others` added when the list is truncated. Any other value has its macros expanded by the library that the entry came from.
+	///
+	/// # Inputs
+	/// - `found`: the entry and its library.
+	/// - `name`: the field to read.
+	///
+	/// # Output
+	/// Returns the text of the field, or an empty string when the entry has no such field.
+	///
+	/// # Errors
+	/// Returns [Failure] when a macro cannot be expanded.
 	fn text(&mut self, found: Found, name: &str) -> Result<String, Failure> {
 		Ok(match found.entry.get(name) {
 			None => String::new(),
@@ -80,6 +116,18 @@ impl Writer {
 	}
 
 	/// The TeX of a field, empty if the entry has none or it is blank.
+	///
+	/// The text is escaped with [`escape::tex`] for name lists, for fields that hold TeX, for `year`, and for the fields that `NameFields` lists. Other fields are escaped with [`escape::literal`]. Repairs are reported against the field.
+	///
+	/// # Inputs
+	/// - `found`: the entry and its library.
+	/// - `name`: the field to write.
+	///
+	/// # Output
+	/// Returns the escaped text, or an empty string when the field is missing or blank.
+	///
+	/// # Errors
+	/// Returns [Failure] when the plain text of the field cannot be read, see [`Writer::text`].
 	fn field(&mut self, found: Found, name: &str) -> Result<String, Failure> {
 		let text = self.text(found, name)?;
 		if text.trim().is_empty() {
@@ -87,15 +135,23 @@ impl Writer {
 		}
 		let mut notes = Notes::default();
 		let names = matches!(found.entry.get(name), Some(FieldValue::Names(_)));
-		let out = if names || isTexField(name) || name.eq_ignore_ascii_case("year") || NameFields::default().contains(name) {
-			escape::tex(&text, &mut notes)
-		} else {
-			escape::literal(&text, &mut notes)
-		};
+		let out = if names || isTexField(name) || name.eq_ignore_ascii_case("year") || NameFields::default().contains(name) { escape::tex(&text, &mut notes) } else { escape::literal(&text, &mut notes) };
 		self.notes(notes, found.entry.key().asStr(), Some(name));
 		Ok(out)
 	}
 
+	/// The TeX of an entry with every field as `name: value`, the fields of `preferredFields` first.
+	///
+	/// Empty fields are left out. The fields of `preferredFields` come first, in that order, and the others follow in the order of the entry. Each name is written in lower case. The parts are joined by `; ` and end with a full stop. An entry with no non-blank field reads `Unformatted entry.`.
+	///
+	/// # Inputs
+	/// - `found`: the entry and its library.
+	///
+	/// # Output
+	/// Returns the TeX of the entry.
+	///
+	/// # Errors
+	/// Returns [Failure] when a field cannot be read, see [`Writer::field`].
 	fn full(&mut self, found: Found) -> Result<String, Failure> {
 		let others = found.entry.fields().iter().map(|(name, _)| name);
 		let others = others.filter(|n| !preferredFields.iter().any(|p| p.eq_ignore_ascii_case(n)));
@@ -112,6 +168,20 @@ impl Writer {
 		Ok(if parts.is_empty() { "Unformatted entry.".to_owned() } else { format!("{}.", parts.join("; ")) })
 	}
 
+	/// The TeX of an entry in the plain form: authors, title, and publication data, by entry type.
+	///
+	/// The entry type is compared in lower case. An `article` gives its title, then its journal in italics with the volume, followed by the number in parentheses if both are present, the pages after a colon, and the year. Without a journal it gives the year alone. A `book` gives its title in italics, then the publisher and the year. `inproceedings` and `incollection` give their title, then `In` the booktitle in italics with the pages and the year. Without a booktitle they give the year alone. Any other type gives its title, year, and note.
+	///
+	/// Each sentence ends with a full stop, and the sentences are joined by spaces. Only the other types with no text read `Unformatted entry.`.
+	///
+	/// # Inputs
+	/// - `found`: the entry and its library.
+	///
+	/// # Output
+	/// Returns the TeX of the entry.
+	///
+	/// # Errors
+	/// Returns [Failure] when a field cannot be read, see [`Writer::field`].
 	fn plain(&mut self, found: Found) -> Result<String, Failure> {
 		let author = self.field(found, "author")?;
 		let title = self.field(found, "title")?;
@@ -187,7 +257,19 @@ impl Writer {
 		Ok(parts.join(" "))
 	}
 
-	/// The label of the `alpha` styles, or the key where there is no author.
+	/// The label of the `alpha` styles.
+	///
+	/// The label is the first three characters of the first author's name, with any prefix in front of the family name, followed by the last two characters of the year. Before they are taken, both are stripped of TeX markup by `bare`: a control word loses its name, and braces and `$` are dropped. The label is escaped with [`escape::label`], and wrapped in braces when it contains `]`. The key is the label where there is no author name list, including an author written with a macro, or where the name strips to nothing.
+	///
+	/// # Inputs
+	/// - `found`: the entry and its library, or `None` for a key that no library has.
+	/// - `key`: the key, which is the label when there is no author.
+	///
+	/// # Output
+	/// Returns the label for the optional argument of `\bibitem`.
+	///
+	/// # Errors
+	/// Returns [Failure] when the year cannot be read, see [`Writer::text`].
 	fn alphaLabel(&mut self, found: Option<Found>, key: &str) -> Result<String, Failure> {
 		// Without TeX markup, so that no group or command is cut in two.
 		let bare = |text: &str| {
@@ -228,6 +310,18 @@ impl Writer {
 		Ok(if label.contains(']') { format!("{{{label}}}") } else { label })
 	}
 
+	/// The preambles of the libraries, expanded, each once.
+	///
+	/// A preamble whose braces do not balance is left out, with a warning. A backslash escapes the character after it when the braces are counted. The preambles keep the order of the libraries, and a preamble that is already listed is not repeated.
+	///
+	/// # Inputs
+	/// - `libraries`: the libraries, in order.
+	///
+	/// # Output
+	/// Returns the expanded preambles that are kept.
+	///
+	/// # Errors
+	/// Returns [Failure] when a macro in a preamble cannot be expanded.
 	fn preambles(&mut self, libraries: &[&Bibliography]) -> Result<Vec<String>, Failure> {
 		let mut out: Vec<String> = Vec::new();
 		for library in libraries {
@@ -259,6 +353,13 @@ impl Writer {
 }
 
 /// The entries of the libraries by key, and the keys in their order. A later entry replaces an earlier one with the same key, which is reported.
+///
+/// # Inputs
+/// - `libraries`: the libraries, in the order given.
+/// - `writer`: receives a warning for each repeated key.
+///
+/// # Output
+/// Returns the keys, each once, in the order they first occur, and a map from each key to its entry.
 fn index<'a>(libraries: &[&'a Bibliography], writer: &mut Writer) -> (Vec<&'a str>, HashMap<&'a str, Found<'a>>) {
 	let mut keys = Vec::new();
 	let mut entries = HashMap::new();
@@ -277,6 +378,15 @@ fn index<'a>(libraries: &[&'a Bibliography], writer: &mut Writer) -> (Vec<&'a st
 }
 
 /// The keys to list: the citations, with every key of the libraries where `*` was cited.
+///
+/// The keys of `libraryKeys` are placed at the point where `\nocite{*}` occurred, in their order. Without `\nocite{*}`, only the citations are listed.
+///
+/// # Inputs
+/// - `aux`: the data of the `.aux` file.
+/// - `libraryKeys`: the keys of the libraries, in order.
+///
+/// # Output
+/// Returns the keys to list, each once, in the order of their first place.
 fn cited<'a>(aux: &'a AuxData, libraryKeys: &[&'a str]) -> Vec<&'a str> {
 	let citations = aux.citations.iter().map(String::as_str);
 	let Some(at) = aux.citeAll else {
@@ -289,7 +399,18 @@ fn cited<'a>(aux: &'a AuxData, libraryKeys: &[&'a str]) -> Vec<&'a str> {
 
 /// Writes the `.bbl` for what `aux` cites, taking the entries from `libraries` and their preambles with them.
 ///
-/// Keys are compared exactly. A key that no library has gives a placeholder item and is listed in [`Bbl::absent`]. It fails for a `biblatex` file, for a key that LaTeX cannot take, and for a macro that cannot be expanded.
+/// Keys are compared exactly. A key that no library has gives a placeholder item and is listed in [`Bbl::absent`].
+///
+/// # Inputs
+/// - `aux`: the data of the `.aux` file.
+/// - `libraries`: the libraries that give the entries and their preambles, in order.
+/// - `style`: the order, labels, and text of the items.
+///
+/// # Output
+/// Returns the [`Bbl`] with the keys that were used and absent, and the warnings given while writing it, such as for an absent key, a repeated key, an unbalanced preamble, or an empty bibliography.
+///
+/// # Errors
+/// Returns [Failure] for a `biblatex` file, for a key that LaTeX cannot take, and for a macro that cannot be expanded.
 pub fn renderBbl(aux: &AuxData, libraries: &[&Bibliography], style: Style) -> Result<Parsed<Bbl>, Failure> {
 	let mut writer = Writer { diagnostics: Vec::new(), expansion: Expansion::default() };
 	if aux.biblatex {
@@ -366,6 +487,14 @@ pub fn renderBbl(aux: &AuxData, libraries: &[&Bibliography], style: Style) -> Re
 }
 
 /// Skips white space and comments.
+///
+/// A comment runs from `%` to the end of its line, including the line break.
+///
+/// # Inputs
+/// - `text`: the text to skip from.
+///
+/// # Output
+/// Returns the rest of `text` from its first character that is neither white space nor part of a comment.
 fn skipBlank(mut text: &str) -> &str {
 	loop {
 		text = text.trim_start();
@@ -377,6 +506,14 @@ fn skipBlank(mut text: &str) -> &str {
 }
 
 /// The text after the `]` that closes an optional argument, outside every brace group.
+///
+/// Comments and escaped characters are skipped while looking for the `]`. An optional argument holds no item, so a `\bibitem` before the `]` ends the search.
+///
+/// # Inputs
+/// - `text`: the text after the `[` of an optional argument.
+///
+/// # Output
+/// Returns `Some` with the text after the `]`, or `None` when there is no such `]` or a `\bibitem` comes first.
 fn afterOptional(text: &str) -> Option<&str> {
 	let mut depth = 0_usize;
 	let mut chars = text.char_indices();
@@ -398,6 +535,14 @@ fn afterOptional(text: &str) -> Option<&str> {
 }
 
 /// The key of a `\bibitem` whose name ends where `rest` begins.
+///
+/// An optional label in `[...]` is skipped first. The key is the text of the brace group that follows, with white space around it removed. It ends at the first `}`, and the search does not run past a `\bibitem`.
+///
+/// # Inputs
+/// - `rest`: the text after `\bibitem`.
+///
+/// # Output
+/// Returns `Some` with the key when it is not empty, or `None` when `rest` continues the command name or has no such brace group.
 fn bibitemKey(rest: &str) -> Option<&str> {
 	if rest.starts_with(|c: char| c.is_ascii_alphabetic()) {
 		return None;
@@ -414,6 +559,15 @@ fn bibitemKey(rest: &str) -> Option<&str> {
 }
 
 /// The keys of the `\bibitem` commands of a `.bbl` file, each once, in order. Comments are skipped. A `.bbl` written by `biblatex` is an error.
+///
+/// # Inputs
+/// - `text`: the text of the `.bbl` file.
+///
+/// # Output
+/// Returns the keys, each once, in the order they first occur.
+///
+/// # Errors
+/// Returns [Failure] when the file has a `\datalist{` command, which `biblatex` writes.
 pub fn parseBblKeys(text: &str) -> Result<Vec<String>, Failure> {
 	let mut keys = Vec::new();
 	let mut seen = HashSet::new();

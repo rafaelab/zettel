@@ -15,6 +15,18 @@ pub enum Piece {
 pub struct Expression(Vec<Piece>);
 
 impl Expression {
+	/// Creates an expression, which needs at least one macro piece.
+	///
+	/// Each macro name is checked with `checkMacroName`.
+	///
+	/// # Inputs
+	/// - `pieces`: the pieces, in order.
+	///
+	/// # Output
+	/// Returns the expression.
+	///
+	/// # Errors
+	/// Returns [`ModelError::NoMacro`] when no piece is a macro, and the error of `checkMacroName` for an invalid macro name.
 	pub fn new(pieces: Vec<Piece>) -> Result<Self, ModelError> {
 		let mut hasMacro = false;
 		for piece in &pieces {
@@ -26,12 +38,22 @@ impl Expression {
 		if hasMacro { Ok(Self(pieces)) } else { Err(ModelError::NoMacro) }
 	}
 
+	/// The pieces, in order.
+	///
+	/// # Output
+	/// Returns the pieces as a slice.
 	pub fn pieces(&self) -> &[Piece] {
 		&self.0
 	}
 }
 
 /// Checks that `name` can name a macro.
+///
+/// # Inputs
+/// - `name`: the macro name.
+///
+/// # Errors
+/// Returns [`ModelError::EmptyMacroName`] when `name` is empty, and [`ModelError::InvalidMacroName`] when BibTeX cannot read it as one identifier (see [`isBibtexName`]).
 pub(super) fn checkMacroName(name: &str) -> Result<(), ModelError> {
 	if name.is_empty() {
 		Err(ModelError::EmptyMacroName)
@@ -51,7 +73,18 @@ pub enum FieldValue {
 }
 
 impl FieldValue {
-	/// An expression if `pieces` refer to a macro, and otherwise their joined text.
+	/// Builds a field value from concatenated pieces.
+	///
+	/// Pieces with a macro give an [`FieldValue::Expression`]; otherwise the pieces are joined into a [`FieldValue::Text`].
+	///
+	/// # Inputs
+	/// - `pieces`: the pieces, in order.
+	///
+	/// # Output
+	/// Returns the field value.
+	///
+	/// # Errors
+	/// Returns the errors of [`Expression::new`] when a macro name is invalid.
 	pub fn fromPieces(pieces: Vec<Piece>) -> Result<Self, ModelError> {
 		if pieces.iter().any(|p| matches!(p, Piece::Macro(_))) {
 			return Expression::new(pieces).map(Self::Expression);
@@ -65,7 +98,10 @@ impl FieldValue {
 		Ok(Self::Text(text))
 	}
 
-	/// The text of a `Text` value; `None` for names and expressions.
+	/// Returns the text of a `Text` value.
+	///
+	/// # Output
+	/// Returns `Some` with the text of a `Text` value, and `None` for names and expressions.
 	pub fn asText(&self) -> Option<&str> {
 		match self {
 			Self::Text(s) => Some(s),

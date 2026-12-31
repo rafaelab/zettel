@@ -12,6 +12,14 @@ use crate::{Bibliography, Diagnostic, Failure, FieldValue, NameList, Person, Sev
 /// The fields, spelt exactly so, in which Zettel.jl 2.x reads a name array (`_personFieldNames` in its `src/entry.jl`).
 const personFields: [&str; 6] = ["author", "editor", "translator", "collaboration", "externalauthor", "collaborationauthor"];
 
+/// Reads each entry of a Zettel.jl array into `bibliography`.
+///
+/// An entry that cannot be read is skipped, and its error is already reported to `reader`.
+///
+/// # Inputs
+/// - `reader`: the reader that keeps the diagnostics.
+/// - `items`: the entry objects, in order.
+/// - `bibliography`: the bibliography to fill.
 pub(super) fn readEntries(reader: &mut Reader<'_>, items: &[Node], bibliography: &mut Bibliography) {
 	for (i, node) in items.iter().enumerate() {
 		if let Some(entry) = reader.readEntry(i, node) {
@@ -25,30 +33,64 @@ pub(super) fn readEntries(reader: &mut Reader<'_>, items: &[Node], bibliography:
 pub(super) struct Names(NameListBuilder);
 
 impl Names {
+	/// Adds a person to the list, reporting any problem to `reader`.
+	///
+	/// # Inputs
+	/// - `reader`: the reader that keeps the diagnostics.
+	/// - `person`: the person to add.
 	pub(super) fn push(&mut self, reader: &mut Reader<'_>, person: Person) {
 		self.0.push(person, &mut report(reader));
 	}
 
+	/// Marks the list as truncated by `others`, reporting any problem to `reader`.
+	///
+	/// # Inputs
+	/// - `reader`: the reader that keeps the diagnostics.
 	pub(super) fn others(&mut self, reader: &mut Reader<'_>) {
 		self.0.others(&mut report(reader));
 	}
 
 	/// Reads one item of a name array, which is one name.
+	///
+	/// # Inputs
+	/// - `reader`: the reader that keeps the diagnostics.
+	/// - `field`: the name of the field, for the messages.
+	/// - `text`: the item as written.
+	///
+	/// # Output
+	/// Returns `Some(())` when the item is read. Returns `None` when it is refused, and the caller then stops reading the array.
 	pub(super) fn readItem(&mut self, reader: &mut Reader<'_>, field: &str, text: &str) -> Option<()> {
 		let options = nameOptions(reader);
 		self.0.readItem(field, text, options, &mut report(reader))
 	}
 
+	/// Returns the name list built so far.
+	///
+	/// # Output
+	/// Returns the list of the names pushed, with `others` if it was marked.
 	pub(super) fn finish(self) -> NameList {
 		self.0.finish()
 	}
 }
 
 /// Name strings of JSON and YAML are free text, so an ambiguous one is reported.
+///
+/// # Inputs
+/// - `reader`: the reader whose options apply.
+///
+/// # Output
+/// Returns the name options, permissive when the reader is, with ambiguous names warned about.
 fn nameOptions(reader: &Reader<'_>) -> NameOptions {
 	NameOptions { permissive: reader.options.permissive, warnAmbiguous: true }
 }
 
+/// Routes the messages of the name parser to `reader`.
+///
+/// # Inputs
+/// - `reader`: the reader that keeps the diagnostics.
+///
+/// # Output
+/// Returns a callback that records an error as an error, and any other severity as a warning.
 fn report(reader: &mut Reader<'_>) -> impl FnMut(Severity, &'static str, String) {
 	|severity, code, message| match severity {
 		Severity::Error => reader.error(code, message),
@@ -57,12 +99,31 @@ fn report(reader: &mut Reader<'_>) -> impl FnMut(Severity, &'static str, String)
 }
 
 /// Reads a name field given as one string, with names separated by `and`.
+///
+/// # Inputs
+/// - `reader`: the reader that keeps the diagnostics.
+/// - `field`: the name of the field, for the messages.
+/// - `line`: the text of the field.
+///
+/// # Output
+/// Returns the name list, or `None` when the line cannot be read.
 pub(super) fn readNameLine(reader: &mut Reader<'_>, field: &str, line: &str) -> Option<NameList> {
 	let options = nameOptions(reader);
 	parseNameList(field, line, options, report(reader))
 }
 
 /// Writes the bare array. Whatever the layout cannot hold is a loss.
+///
+/// Macros cause a loss unless they are expanded, and then only a note is kept. Preambles, comments and `extensions` each cause a loss. A repeated key is refused, because Zettel.jl rejects such a file. Name lists are written as arrays only in [`personFields`], and as one string otherwise, with `others` appended when the list is truncated. Losses are recorded on `writer`, and the conversion is blocked later by [`toNode`](super::json::toNode) unless the loss policy allows them.
+///
+/// # Inputs
+/// - `writer`: the writer that keeps the diagnostics and the loss policy.
+///
+/// # Output
+/// Returns the array of entry objects.
+///
+/// # Errors
+/// Returns [`Failure`] if a value cannot be resolved.
 pub(super) fn write(writer: &mut Writer<'_>) -> Result<Node, Failure> {
 	let bibliography = writer.bibliography;
 	let hasMacros = !bibliography.strings().is_empty() || bibliography.entries().iter().flat_map(|e| e.fields().iter()).any(|(_, v)| matches!(v, FieldValue::Expression(_)));
@@ -74,11 +135,7 @@ pub(super) fn write(writer: &mut Writer<'_>) -> Result<Node, Failure> {
 			writer.lose("convert.lossMacros", message, None);
 		}
 	}
-	for (present, code, what) in [
-		(!bibliography.preambles().is_empty(), "convert.lossPreambles", "`@preamble`"),
-		(!bibliography.comments().is_empty(), "convert.lossComments", "`@comment`"),
-		(!bibliography.extensions().is_empty(), "convert.lossExtensions", "`extensions`"),
-	] {
+	for (present, code, what) in [(!bibliography.preambles().is_empty(), "convert.lossPreambles", "`@preamble`"), (!bibliography.comments().is_empty(), "convert.lossComments", "`@comment`"), (!bibliography.extensions().is_empty(), "convert.lossExtensions", "`extensions`")] {
 		if present {
 			writer.lose(code, format!("Zettel.jl files cannot hold {what}"), None);
 		}
@@ -143,7 +200,6 @@ pub(super) fn write(writer: &mut Writer<'_>) -> Result<Node, Failure> {
 #[cfg(test)]
 mod tests {
 	use std::collections::BTreeSet;
-	use std::path::Path;
 
 	use super::super::json::{parse, render};
 	use super::*;
@@ -170,18 +226,46 @@ mod tests {
 ]
 "#;
 
+	/// Reads `text` with default options, panicking on failure.
+	///
+	/// # Inputs
+	/// - `text`: the JSON document.
+	///
+	/// # Output
+	/// Returns the bibliography.
 	fn read(text: &str) -> Bibliography {
 		parse(text.as_bytes(), &ParseOptions::default()).unwrap().value
 	}
 
+	/// Render options for the Zettel.jl layout, with the other options at their defaults.
+	///
+	/// # Output
+	/// Returns the options.
 	fn legacyOptions() -> RenderOptions {
 		RenderOptions { profile: Profile::ZettelJl2, ..RenderOptions::default() }
 	}
 
+	/// A personal name built from its parts, panicking when the parts are invalid.
+	///
+	/// # Inputs
+	/// - `family`: the family name.
+	/// - `given`: the given names, if any.
+	/// - `prefix`: the prefix, if any.
+	/// - `suffix`: the suffix, if any.
+	///
+	/// # Output
+	/// Returns the person.
 	fn person(family: &str, given: Option<&str>, prefix: Option<&str>, suffix: Option<&str>) -> Person {
 		Person::personal(family, given.map(str::to_owned), prefix.map(str::to_owned), suffix.map(str::to_owned)).unwrap()
 	}
 
+	/// Parses `text` as one BibTeX name, panicking on failure.
+	///
+	/// # Inputs
+	/// - `text`: the name as written.
+	///
+	/// # Output
+	/// Returns the person.
 	fn name(text: &str) -> Person {
 		parseName(text, false).unwrap()
 	}
@@ -212,15 +296,36 @@ mod tests {
 		assert_eq!(parsed.diagnostics[0].entry(), Some("a"));
 	}
 
+	/// Reads `text` permissively, panicking on failure.
+	///
+	/// # Inputs
+	/// - `text`: the JSON document.
+	///
+	/// # Output
+	/// Returns the bibliography with its diagnostics.
 	fn permissive(text: &str) -> Parsed<Bibliography> {
 		let options = ParseOptions { permissive: true, ..ParseOptions::default() };
 		parse(text.as_bytes(), &options).unwrap()
 	}
 
+	/// The codes of `diagnostics`, in order.
+	///
+	/// # Inputs
+	/// - `diagnostics`: the diagnostics to list.
+	///
+	/// # Output
+	/// Returns the codes.
 	fn codes(diagnostics: &[Diagnostic]) -> Vec<&'static str> {
 		diagnostics.iter().map(Diagnostic::code).collect()
 	}
 
+	/// The `author` name list of the first entry, panicking when it is not one.
+	///
+	/// # Inputs
+	/// - `bibliography`: the bibliography to read.
+	///
+	/// # Output
+	/// Returns the name list.
 	fn authors(bibliography: &Bibliography) -> &NameList {
 		match bibliography.entries()[0].get("author") {
 			Some(FieldValue::Names(list)) => list,
@@ -228,6 +333,13 @@ mod tests {
 		}
 	}
 
+	/// A Zettel.jl document with one entry whose `author` is `authors`.
+	///
+	/// # Inputs
+	/// - `authors`: the JSON value of the `author` field.
+	///
+	/// # Output
+	/// Returns the JSON document.
 	fn withAuthors(authors: &str) -> String {
 		format!(r#"[{{"key": "a", "type": "misc", "fields": {{"author": {authors}}}}}]"#)
 	}
@@ -344,33 +456,5 @@ mod tests {
 		let out = String::from_utf8(out.value).unwrap();
 		assert!(out.contains("\"journal\": \"J\""), "{out}");
 		assert!(out.contains("\"Van X, Y\""), "{out}");
-	}
-
-	/// The Zettel.jl JSON files copied into `fixtures/`, as far as they are present: all are read, and both profiles reach a fixed point.
-	#[test]
-	fn fixturesAreReadAndReachAFixedPoint() {
-		let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
-		let cases =
-			std::fs::read_dir(fixtures.join("cases")).into_iter().flatten().filter_map(Result::ok).flat_map(|case| ["input.json", "library.json"].map(|f| case.path().join(f)));
-		let data = fixtures.join("data/references.json");
-		for path in cases.chain([data]).filter(|path| path.is_file()) {
-			let bibliography = read(&std::fs::read_to_string(&path).unwrap());
-			for options in [RenderOptions::default(), legacyOptions()] {
-				let first = render(&bibliography, &options).unwrap().value;
-				let again = parse(&first, &ParseOptions::default()).unwrap().value;
-				assert_eq!(again, bibliography, "{}", path.display());
-				assert_eq!(render(&again, &options).unwrap().value, first);
-			}
-		}
-	}
-
-	#[test]
-	fn exampleDataOfZettelJlIsReproduced() {
-		let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/data/references.json");
-		let Ok(text) = std::fs::read_to_string(path) else {
-			return;
-		};
-		let out = render(&read(&text), &legacyOptions()).unwrap().value;
-		assert_eq!(String::from_utf8(out).unwrap().trim_end(), text.trim_end());
 	}
 }

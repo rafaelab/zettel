@@ -58,38 +58,7 @@ const journalTable: [(&str, &str); 48] = [
 ];
 
 /// The field order of Zettel.jl (`src/entry.jl`). Other fields follow in their order.
-const canonicalFieldOrder: [&str; 30] = [
-	"collaboration",
-	"collaborationauthor",
-	"author",
-	"externalauthor",
-	"onbehalf",
-	"editor",
-	"title",
-	"booktitle",
-	"journal",
-	"publisher",
-	"year",
-	"month",
-	"volume",
-	"edition",
-	"number",
-	"pages",
-	"eid",
-	"doi",
-	"adsurl",
-	"url",
-	"isbn",
-	"archiveprefix",
-	"primaryclass",
-	"eprint",
-	"keywords",
-	"type",
-	"file",
-	"groups",
-	"note",
-	"abstract",
-];
+const canonicalFieldOrder: [&str; 30] = ["collaboration", "collaborationauthor", "author", "externalauthor", "onbehalf", "editor", "title", "booktitle", "journal", "publisher", "year", "month", "volume", "edition", "number", "pages", "eid", "doi", "adsurl", "url", "isbn", "archiveprefix", "primaryclass", "eprint", "keywords", "type", "file", "groups", "note", "abstract"];
 
 const monthNames: [&str; 12] = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 
@@ -104,42 +73,80 @@ pub enum MonthStyle {
 }
 
 /// What to normalise. The default is nothing.
+///
+/// # Fields
+/// - `journals`: replace a journal macro such as `\apj` by the name of the journal.
+/// - `months`: respell a `month` that is a number, an English month name, or its first three letters. Other values are kept.
+/// - `fieldOrder`: order the fields as Zettel.jl does.
+/// - `dropEmpty`: remove fields whose value is empty text or an empty name list.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct NormaliseOptions {
-	/// Replace a journal macro such as `\apj` by the name of the journal.
 	pub journals: bool,
-	/// Respell a `month` that is a number, an English month name, or its first three letters. Other values are kept.
 	pub months: Option<MonthStyle>,
-	/// Order the fields as Zettel.jl does.
 	pub fieldOrder: bool,
-	/// Remove fields whose value is empty text or an empty name list.
 	pub dropEmpty: bool,
 }
 
+/// Respells a month in `style`.
+///
+/// A month is a number from 1 to 12 of at most two digits, or an English month name or its first three letters, in any case. Surrounding spaces are ignored.
+///
+/// # Inputs
+/// - `text`: the value of the `month` field.
+/// - `style`: the spelling to write.
+///
+/// # Output
+/// Returns `Some` with the month in `style`, or `None` when `text` is not a month.
 fn month(text: &str, style: MonthStyle) -> Option<String> {
 	let text = text.trim();
-	let number = if !text.is_empty() && text.len() <= 2 && text.bytes().all(|b| b.is_ascii_digit()) {
-		text.parse().ok().filter(|n| (1..=12).contains(n))?
-	} else {
-		1 + monthNames.iter().position(|m| text.eq_ignore_ascii_case(m) || text.eq_ignore_ascii_case(&m[..3]))?
-	};
+	let number = if !text.is_empty() && text.len() <= 2 && text.bytes().all(|b| b.is_ascii_digit()) { text.parse().ok().filter(|n| (1..=12).contains(n))? } else { 1 + monthNames.iter().position(|m| text.eq_ignore_ascii_case(m) || text.eq_ignore_ascii_case(&m[..3]))? };
 	Some(match style {
 		MonthStyle::Abbreviation => monthNames[number - 1][..3].to_owned(),
 		MonthStyle::Number => format!("{number:02}"),
 	})
 }
 
+/// Finds the journal named by a journal macro.
+///
+/// The text may be enclosed in braces, and surrounding spaces are ignored.
+///
+/// # Inputs
+/// - `text`: the value of the `journal` field.
+///
+/// # Output
+/// Returns `Some` with the full journal name when `text` is one of the macros in `journalTable`, or `None` otherwise.
 fn journal(text: &str) -> Option<&'static str> {
 	let text = text.trim();
 	let text = text.strip_prefix('{').and_then(|t| t.strip_suffix('}')).unwrap_or(text);
 	journalTable.iter().find(|(name, _)| *name == text).map(|&(_, full)| full)
 }
 
+/// The position of a field name in `canonicalFieldOrder`.
+///
+/// # Inputs
+/// - `name`: the field name, compared without case.
+///
+/// # Output
+/// Returns the index in `canonicalFieldOrder`, or its length for a field that is not listed, so that such fields come last.
 fn rank(name: &str) -> usize {
 	canonicalFieldOrder.iter().position(|f| f.eq_ignore_ascii_case(name)).unwrap_or(canonicalFieldOrder.len())
 }
 
+/// Normalises one entry as `options` say.
+///
+/// The journal, month, empty-field, and field-order steps run in that order. Each change is reported in `diagnostics`.
+///
+/// # Inputs
+/// - `entry`: the entry to change.
+/// - `options`: what to normalise.
+/// - `diagnostics`: receives a message for each change.
+///
+/// # Output
+/// Returns nothing on success; `entry` holds the normalised fields.
+///
+/// # Errors
+/// Returns [`Failure`] when a changed field cannot be set again.
 fn normaliseEntry(entry: &mut Entry, options: &NormaliseOptions, diagnostics: &mut Vec<Diagnostic>) -> Result<(), Failure> {
 	let key = entry.key().asStr().to_owned();
 	let mut report = |code, field: &str, message: String| {
@@ -196,6 +203,16 @@ fn normaliseEntry(entry: &mut Entry, options: &NormaliseOptions, diagnostics: &m
 }
 
 /// Normalises every entry as `options` say.
+///
+/// # Inputs
+/// - `bibliography`: bibliography to change in place.
+/// - `options`: what to normalise.
+///
+/// # Output
+/// Returns the diagnostics, one for each change made, in entry order.
+///
+/// # Errors
+/// Returns [`Failure`] when a changed field cannot be set again. Entries before the failing one keep their changes.
 pub fn normalise(bibliography: &mut Bibliography, options: &NormaliseOptions) -> Result<Vec<Diagnostic>, Failure> {
 	let mut diagnostics = Vec::new();
 	for entry in bibliography.entriesMut() {

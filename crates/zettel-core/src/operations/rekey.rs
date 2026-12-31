@@ -15,23 +15,39 @@ pub enum Scope {
 	/// Those whose key does not have the generated form, as in `smith2024a`.
 	#[default]
 	NonConforming,
+	/// Every entry, including those whose key already has the generated form.
 	All,
 }
 
 /// Options of [`generateKeys`].
+///
+/// # Fields
+/// - `scope`: which entries are considered when `positions` is `None`. It does not apply to `positions`, and a `forcedKey` considers every entry.
+/// - `positions`: the entries to consider, by position.
+/// - `forcedKey`: this key instead of a generated one. Needs `positions` with one position, or a bibliography of one entry.
+/// - `reserved`: keys in use elsewhere, such as those of the library the entries will join.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct KeyOptions {
 	pub scope: Scope,
-	/// The entries to consider, by position; `scope` does not apply to them.
 	pub positions: Option<Vec<usize>>,
-	/// This key instead of a generated one. Needs `positions` with one position, or a bibliography of one entry.
 	pub forcedKey: Option<String>,
-	/// Keys in use elsewhere, such as those of the library the entries will join.
 	pub reserved: Vec<String>,
 }
 
 /// Changes keys in place and rewrites the `crossref` and `xdata` fields that name them. An entry without a four-digit year keeps its key, with a warning. A key in use, ignoring case, is never assigned.
+///
+/// The entries that keep their key reserve it, and the old keys of the others are free to be reused. A key that was shared by several entries is changed, but references to it are left as they are, with a warning.
+///
+/// # Inputs
+/// - `bibliography`: the bibliography whose keys are changed in place.
+/// - `options`: the entries to consider, the forced key if any, and the keys reserved elsewhere.
+///
+/// # Output
+/// Returns the list of key changes, with the position and old and new key of each, and the warnings raised.
+///
+/// # Errors
+/// Returns [`Failure`] if a position is out of range, a forced key is given for other than one entry, the forced key is invalid or in use, a key cannot be generated, or the references cannot be rewritten. On error, the bibliography may be left with some keys changed and references not rewritten.
 pub fn generateKeys(bibliography: &mut Bibliography, options: &KeyOptions) -> Result<(Vec<KeyChange>, Vec<Diagnostic>), Failure> {
 	let count = bibliography.entries().len();
 	let selected: Vec<usize> = match &options.positions {
@@ -63,6 +79,7 @@ pub fn generateKeys(bibliography: &mut Bibliography, options: &KeyOptions) -> Re
 		}
 	}
 	let regenerated: HashSet<usize> = eligible.iter().copied().collect();
+	// Keys that stay are reserved. The old keys of the eligible entries are free.
 	let mut taken = KeySet::default();
 	for key in &options.reserved {
 		taken.insert(key);

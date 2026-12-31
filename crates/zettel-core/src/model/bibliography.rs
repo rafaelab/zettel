@@ -8,14 +8,20 @@ use super::value::checkMacroName;
 use super::{Entry, Extensions, FieldValue, Piece};
 use crate::{Diagnostic, ModelError, Severity};
 
+/// The most bytes that one value may expand to.
+///
 /// Bounds on macro expansion, so that nested definitions cannot exhaust memory or time.
 const maxExpansionBytes: usize = 1 << 24;
+/// The most steps that one value's expansion may take, counting each piece.
 const maxExpansionSteps: usize = 1 << 20;
-/// Bounds on all the expansions of one conversion together.
+/// Bounds on all the expansions of one conversion together: the most bytes they may produce.
 const maxTotalBytes: usize = 1 << 26;
+/// The most steps that all the expansions of one conversion may take together.
 const maxTotalSteps: usize = 1 << 24;
 
 /// What the expansions of one conversion have used so far.
+///
+/// `bytes` counts the output produced so far, and `steps` counts the pieces processed so far.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Expansion {
 	bytes: usize,
@@ -23,22 +29,11 @@ pub(crate) struct Expansion {
 }
 
 /// The month macros predefined by the standard styles, with their expansions there.
-const monthNames: [(&str, &str); 12] = [
-	("jan", "January"),
-	("feb", "February"),
-	("mar", "March"),
-	("apr", "April"),
-	("may", "May"),
-	("jun", "June"),
-	("jul", "July"),
-	("aug", "August"),
-	("sep", "September"),
-	("oct", "October"),
-	("nov", "November"),
-	("dec", "December"),
-];
+const monthNames: [(&str, &str); 12] = [("jan", "January"), ("feb", "February"), ("mar", "March"), ("apr", "April"), ("may", "May"), ("jun", "June"), ("jul", "July"), ("aug", "August"), ("sep", "September"), ("oct", "October"), ("nov", "November"), ("dec", "December")];
 
 /// An `@string` definition.
+///
+/// `name` is the macro name, as written, and `value` is its text or expression.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StringDefinition {
 	name: String,
@@ -46,7 +41,19 @@ pub struct StringDefinition {
 }
 
 impl StringDefinition {
+	/// Creates an `@string` definition, checking its name and value.
+	///
 	/// The name must be one that BibTeX can write, and the value must be text or an expression.
+	///
+	/// # Inputs
+	/// - `name`: the macro name.
+	/// - `value`: the text or expression of the definition.
+	///
+	/// # Output
+	/// Returns the definition.
+	///
+	/// # Errors
+	/// Returns the error of `checkMacroName` when `name` is not a valid macro name, and [`ModelError::NotText`] when `value` is names.
 	pub fn new(name: impl Into<String>, value: impl Into<FieldValue>) -> Result<Self, ModelError> {
 		let (name, value) = (name.into(), value.into());
 		checkMacroName(&name)?;
@@ -56,10 +63,18 @@ impl StringDefinition {
 		Ok(Self { name, value })
 	}
 
+	/// The macro name, as written.
+	///
+	/// # Output
+	/// Returns the name.
 	pub fn name(&self) -> &str {
 		&self.name
 	}
 
+	/// The value of the definition.
+	///
+	/// # Output
+	/// Returns the value.
 	pub fn value(&self) -> &FieldValue {
 		&self.value
 	}
@@ -75,6 +90,13 @@ pub enum LookupError {
 }
 
 /// An ordered sequence of entries, in which keys may repeat.
+///
+/// # Fields
+/// - `entries`: the entries, in order. Keys may repeat.
+/// - `strings`: the `@string` definitions, in order.
+/// - `preambles`: the `@preamble` values, in order.
+/// - `comments`: the bodies of the `@comment` blocks.
+/// - `extensions`: namespaced data for the whole document, which BibTeX cannot express.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Bibliography {
 	entries: Vec<Entry>,
@@ -85,29 +107,61 @@ pub struct Bibliography {
 }
 
 impl Bibliography {
+	/// An empty bibliography.
+	///
+	/// # Output
+	/// Returns the bibliography.
 	pub fn new() -> Self {
 		Self::default()
 	}
 
+	/// The entries, in order.
+	///
+	/// # Output
+	/// Returns the entries as a slice.
 	pub fn entries(&self) -> &[Entry] {
 		&self.entries
 	}
 
+	/// Returns the entries for changing.
+	///
 	/// Entries may be added, removed, and reordered freely.
+	///
+	/// # Output
+	/// Returns the entries, for changing.
 	pub fn entriesMut(&mut self) -> &mut Vec<Entry> {
 		&mut self.entries
 	}
 
+	/// Appends an entry. Its key is kept even when it repeats another key.
+	///
+	/// # Inputs
+	/// - `entry`: the entry to append.
 	pub fn push(&mut self, entry: Entry) {
 		self.entries.push(entry);
 	}
 
 	/// Positions of the entries whose key is exactly `key`.
+	///
+	/// # Inputs
+	/// - `key`: the key to find.
+	///
+	/// # Output
+	/// Returns the positions, in order, which is empty when no entry has the key.
 	pub fn positions(&self, key: &str) -> Vec<usize> {
 		self.entries.iter().enumerate().filter(|(_, e)| e.key().asStr() == key).map(|(i, _)| i).collect()
 	}
 
-	/// The only entry with this key. An ambiguous key is an error.
+	/// Returns the only entry with this key. An ambiguous key is an error.
+	///
+	/// # Inputs
+	/// - `key`: the key to find.
+	///
+	/// # Output
+	/// Returns the entry with the key.
+	///
+	/// # Errors
+	/// Returns [`LookupError::NotFound`] when no entry has `key`, and [`LookupError::Ambiguous`] when several do.
 	pub fn get(&self, key: &str) -> Result<&Entry, LookupError> {
 		match self.positions(key)[..] {
 			[] => Err(LookupError::NotFound(key.to_owned())),
@@ -116,13 +170,22 @@ impl Bibliography {
 		}
 	}
 
+	/// The `@string` definitions, in order.
+	///
+	/// # Output
+	/// Returns the definitions as a slice.
 	pub fn strings(&self) -> &[StringDefinition] {
 		&self.strings
 	}
 
 	/// Appends an `@string` definition.
-	/// A second definition of a name, ignoring ASCII case, is an error: a definition holds
-	/// for the whole document, so it would change what the earlier references mean.
+	/// A second definition of a name, ignoring ASCII case, is an error: a definition holds for the whole document, so it would change what the earlier references mean.
+	///
+	/// # Inputs
+	/// - `definition`: the definition to append.
+	///
+	/// # Errors
+	/// Returns [`ModelError::RedefinedMacro`] when a definition of the same name already exists.
 	pub fn pushString(&mut self, definition: StringDefinition) -> Result<(), ModelError> {
 		let repeated = |d: &StringDefinition| d.name.eq_ignore_ascii_case(&definition.name);
 		if self.strings.iter().any(repeated) {
@@ -132,11 +195,21 @@ impl Bibliography {
 		Ok(())
 	}
 
+	/// The `@preamble` values, in order.
+	///
+	/// # Output
+	/// Returns the values as a slice.
 	pub fn preambles(&self) -> &[FieldValue] {
 		&self.preambles
 	}
 
 	/// Appends an `@preamble`, which must be text or an expression.
+	///
+	/// # Inputs
+	/// - `value`: the text or expression of the preamble.
+	///
+	/// # Errors
+	/// Returns [`ModelError::NotText`] when `value` is names.
 	pub fn pushPreamble(&mut self, value: impl Into<FieldValue>) -> Result<(), ModelError> {
 		let value = value.into();
 		if matches!(value, FieldValue::Names(_)) {
@@ -147,18 +220,33 @@ impl Bibliography {
 	}
 
 	/// Bodies of the `@comment` blocks.
+	///
+	/// # Output
+	/// Returns the bodies as a slice.
 	pub fn comments(&self) -> &[String] {
 		&self.comments
 	}
 
+	/// Bodies of the `@comment` blocks, for changing.
+	///
+	/// # Output
+	/// Returns the bodies, for changing.
 	pub fn commentsMut(&mut self) -> &mut Vec<String> {
 		&mut self.comments
 	}
 
+	/// The namespaced data of the whole document.
+	///
+	/// # Output
+	/// Returns the extensions.
 	pub fn extensions(&self) -> &Extensions {
 		&self.extensions
 	}
 
+	/// The namespaced data of the whole document, for changing.
+	///
+	/// # Output
+	/// Returns the extensions, for changing.
 	pub fn extensionsMut(&mut self) -> &mut Extensions {
 		&mut self.extensions
 	}
@@ -167,13 +255,33 @@ impl Bibliography {
 	///
 	/// Macro names are matched ignoring ASCII case.
 	/// A definition sees only those before it, so that expansion always terminates.
-	/// The month macros are predefined.
+	/// The month macros are predefined, and a defined macro takes precedence over them.
+	///
+	/// # Inputs
+	/// - `value`: the value to expand.
+	///
+	/// # Output
+	/// Returns the expanded text.
+	///
+	/// # Errors
+	/// Returns [`ModelError::NotText`] for names, [`ModelError::UndefinedMacro`] for a macro that is not defined, and [`ModelError::ExpansionLimit`] when a bound is exceeded.
 	pub fn resolve(&self, value: &FieldValue) -> Result<String, ModelError> {
 		self.resolveWithin(value, &mut Expansion::default())
 	}
 
-	/// [`Bibliography::resolve`], counted against the bounds that `total` shares between
-	/// the values of one conversion.
+	/// Expands a value like [`Bibliography::resolve`], counting against the bounds that `total` shares between the values of one conversion.
+	///
+	/// `total` is updated only when the expansion succeeds.
+	///
+	/// # Inputs
+	/// - `value`: the value to expand.
+	/// - `total`: what the expansions of the conversion have used so far.
+	///
+	/// # Output
+	/// Returns the expanded text.
+	///
+	/// # Errors
+	/// Returns the errors of [`Bibliography::resolve`].
 	pub(crate) fn resolveWithin(&self, value: &FieldValue, total: &mut Expansion) -> Result<String, ModelError> {
 		let mut out = String::new();
 		// Work list of (value, number of definitions visible to it), last item first.
@@ -203,11 +311,7 @@ impl Bibliography {
 				}
 			};
 
-			if steps + work.len() > maxExpansionSteps
-				|| out.len() + text.len() > maxExpansionBytes
-				|| total.steps + steps + work.len() > maxTotalSteps
-				|| total.bytes + out.len() + text.len() > maxTotalBytes
-			{
+			if steps + work.len() > maxExpansionSteps || out.len() + text.len() > maxExpansionBytes || total.steps + steps + work.len() > maxTotalSteps || total.bytes + out.len() + text.len() > maxTotalBytes {
 				return Err(ModelError::ExpansionLimit);
 			}
 			out.push_str(text);
@@ -219,14 +323,18 @@ impl Bibliography {
 	}
 
 	/// Reports repeated keys and keys that differ only in case.
+	///
+	/// A key that repeats an earlier key is reported as `model.duplicateKey`. A key that differs only in case from the key first seen with the same lower-case form is reported as `model.keyCaseCollision`.
+	///
+	/// # Output
+	/// Returns one warning for each entry so reported, in entry order.
 	pub fn collisions(&self) -> Vec<Diagnostic> {
 		let mut found = Vec::new();
 		let mut keys = HashSet::new();
 		let mut folded = HashMap::new();
 		for entry in &self.entries {
 			let key = entry.key().asStr();
-			// Unicode lowercasing also flags pairs that classic BibTeX, being 8-bit,
-			// might tell apart.
+			// Unicode lowercasing also flags pairs that classic BibTeX, being 8-bit, might tell apart.
 			let first = *folded.entry(key.to_lowercase()).or_insert(key);
 			let report = if !keys.insert(key) {
 				Some(("model.duplicateKey", format!("the key {key:?} is repeated")))
@@ -248,6 +356,13 @@ mod tests {
 	use super::super::{CitationKey, EntryType, NameList};
 	use super::*;
 
+	/// A bibliography of `misc` entries with the given keys.
+	///
+	/// # Inputs
+	/// - `keys`: the keys of the entries, in order.
+	///
+	/// # Output
+	/// Returns the bibliography.
 	fn withKeys(keys: &[&str]) -> Bibliography {
 		let mut bibliography = Bibliography::new();
 		for key in keys {
@@ -256,6 +371,13 @@ mod tests {
 		bibliography
 	}
 
+	/// A value that concatenates the named macros.
+	///
+	/// # Inputs
+	/// - `names`: the macro names, in order.
+	///
+	/// # Output
+	/// Returns the field value, which is an expression.
 	fn macros(names: &[&str]) -> FieldValue {
 		let pieces = names.iter().map(|&n| Piece::Macro(n.into())).collect();
 		FieldValue::fromPieces(pieces).unwrap()
@@ -272,6 +394,12 @@ mod tests {
 		assert_eq!(codes, ["model.duplicateKey", "model.keyCaseCollision"]);
 	}
 
+	/// Defines a macro, panicking if the definition is rejected.
+	///
+	/// # Inputs
+	/// - `bibliography`: the bibliography to add the definition to.
+	/// - `name`: the macro name.
+	/// - `value`: the text or expression of the definition.
 	fn define(bibliography: &mut Bibliography, name: &str, value: impl Into<FieldValue>) {
 		let definition = StringDefinition::new(name, value).unwrap();
 		bibliography.pushString(definition).unwrap();

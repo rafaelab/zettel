@@ -13,10 +13,7 @@ use serde_json::{Map, Number, Value, ser::PrettyFormatter};
 
 use super::legacy;
 use crate::model::{Expansion, isBibtexName, isReservedType, repairBibtexName};
-use crate::{
-	Bibliography, CitationKey, Diagnostic, Entry, EntryType, Expression, Extensions, Failure, FieldValue, Location, LossPolicy, MacroMode, ModelError, NameFields, NameList,
-	ParseOptions, Parsed, Person, Piece, Profile, RenderOptions, Severity, StringDefinition,
-};
+use crate::{Bibliography, CitationKey, Diagnostic, Entry, EntryType, Expression, Extensions, Failure, FieldValue, Location, LossPolicy, MacroMode, ModelError, NameFields, NameList, ParseOptions, Parsed, Person, Piece, Profile, RenderOptions, Severity, StringDefinition};
 
 const currentSchemaVersion: u64 = 1;
 /// Member of `extensions` that receives unknown members in permissive mode.
@@ -40,10 +37,24 @@ pub(super) enum Node {
 }
 
 impl Node {
+	/// Builds a [`Node::String`] from text.
+	///
+	/// # Inputs
+	/// - `text`: the text of the string.
+	///
+	/// # Output
+	/// Returns the string node holding `text`.
 	pub(super) fn string(text: impl Into<String>) -> Self {
 		Self::String(text.into())
 	}
 
+	/// Builds a [`Node::Object`] from members, kept in the order given.
+	///
+	/// # Inputs
+	/// - `members`: pairs of member name and value.
+	///
+	/// # Output
+	/// Returns the object node holding `members`.
 	pub(super) fn object<'a>(members: impl IntoIterator<Item = (&'a str, Node)>) -> Self {
 		Self::Object(members.into_iter().map(|(name, value)| (name.to_owned(), value)).collect())
 	}
@@ -88,6 +99,7 @@ impl<'de> Deserialize<'de> for Node {
 	}
 }
 
+/// Visitor that builds a [`Node`] from any JSON value, keeping member order and repeated members.
 struct NodeVisitor;
 
 impl<'de> Visitor<'de> for NodeVisitor {
@@ -142,6 +154,19 @@ impl<'de> Visitor<'de> for NodeVisitor {
 	}
 }
 
+/// Parses JSON text in either layout into a [`Bibliography`].
+///
+/// A byte order mark is dropped. The input must be UTF-8 and well-formed JSON, and an integer that `i64` and `u64` cannot hold is refused, because serde_json would round it.
+///
+/// # Inputs
+/// - `input`: the bytes of the document.
+/// - `options`: how strictly the document is read.
+///
+/// # Output
+/// Returns the bibliography with the diagnostics of the reading.
+///
+/// # Errors
+/// Returns [`Failure`] if the input is not UTF-8, is not well-formed JSON, holds an integer out of range, or does not read under `options`.
 pub(crate) fn parse(input: &[u8], options: &ParseOptions) -> Result<Parsed<Bibliography>, Failure> {
 	// A byte order mark is accepted and dropped.
 	let input = input.strip_prefix(b"\xef\xbb\xbf").unwrap_or(input);
@@ -155,14 +180,20 @@ pub(crate) fn parse(input: &[u8], options: &ParseOptions) -> Result<Parsed<Bibli
 	})?;
 	// serde_json turns such an integer into the nearest floating-point number.
 	if let Some(offset) = oversizedInteger(input) {
-		return Err(Diagnostic::new("json.integerOutOfRange", Severity::Error, "the integer does not fit in 64 bits and would be rounded: write it as a string")
-			.at(Location::fromOffset(input, offset))
-			.into());
+		return Err(Diagnostic::new("json.integerOutOfRange", Severity::Error, "the integer does not fit in 64 bits and would be rounded: write it as a string").at(Location::fromOffset(input, offset)).into());
 	}
 	fromNode(&node, options)
 }
 
-/// The position of the first integer outside the ranges of `i64` and `u64` in `input`, which must be well-formed JSON.
+/// Finds the first integer outside the ranges of `i64` and `u64`.
+///
+/// `input` must be well-formed JSON. Strings are skipped, so digits inside them are not checked.
+///
+/// # Inputs
+/// - `input`: the bytes of a well-formed JSON document.
+///
+/// # Output
+/// Returns the position of that integer in `input`, or `None` when every integer fits.
 fn oversizedInteger(input: &[u8]) -> Option<usize> {
 	let mut i = 0;
 	while i < input.len() {
@@ -190,6 +221,19 @@ fn oversizedInteger(input: &[u8]) -> Option<usize> {
 	None
 }
 
+/// Renders a bibliography as JSON in the layout of `options.profile`.
+///
+/// The output is pretty-printed with tab indentation and ends with a newline.
+///
+/// # Inputs
+/// - `bibliography`: the bibliography to write.
+/// - `options`: the layout, macro handling, and loss policy of the output.
+///
+/// # Output
+/// Returns the UTF-8 bytes of the document, with the diagnostics of the conversion.
+///
+/// # Errors
+/// Returns [`Failure`] if the conversion is blocked, or if serialisation fails.
 pub(crate) fn render(bibliography: &Bibliography, options: &RenderOptions) -> Result<Parsed<Vec<u8>>, Failure> {
 	let Parsed { value, diagnostics } = toNode(bibliography, options)?;
 	let mut out = Vec::new();
@@ -201,6 +245,14 @@ pub(crate) fn render(bibliography: &Bibliography, options: &RenderOptions) -> Re
 }
 
 /// The layout that `fromNode` reads `node` in.
+///
+/// An object with `schemaVersion` is version 1. Anything else is read as the Zettel.jl layout.
+///
+/// # Inputs
+/// - `node`: the root of a document.
+///
+/// # Output
+/// Returns [`Profile::Version1`] or [`Profile::ZettelJl2`].
 pub(super) fn layout(node: &Node) -> Profile {
 	match node {
 		Node::Object(members) if find(members, "schemaVersion").is_some() => Profile::Version1,
@@ -208,12 +260,33 @@ pub(super) fn layout(node: &Node) -> Profile {
 	}
 }
 
+/// Detects the layout of a JSON document.
+///
+/// The document is parsed into a [`Node`] and then passed to [`layout`]. A byte order mark is dropped, as in [`parse`].
+///
+/// # Inputs
+/// - `input`: the bytes of the document.
+///
+/// # Output
+/// Returns the layout, or `None` when the input is not well-formed JSON.
 pub(crate) fn profileOf(input: &[u8]) -> Option<Profile> {
 	let input = input.strip_prefix(b"\xef\xbb\xbf").unwrap_or(input);
 	serde_json::from_slice(input).ok().map(|node| layout(&node))
 }
 
 /// Reads a document in the version 1 layout or in the Zettel.jl layout.
+///
+/// A root array, or an object with `key`, `type` and `fields` but no `schemaVersion`, is read as entries of the Zettel.jl layout. An object with `schemaVersion` is read as version 1. Any other shape is an error. Collisions between entries are added to the diagnostics after reading.
+///
+/// # Inputs
+/// - `node`: the root value of the document.
+/// - `options`: how strictly the document is read.
+///
+/// # Output
+/// Returns the bibliography with the diagnostics of the reading.
+///
+/// # Errors
+/// Returns [`Failure`] with all diagnostics if any of them is an error.
 pub(super) fn fromNode(node: &Node, options: &ParseOptions) -> Result<Parsed<Bibliography>, Failure> {
 	let mut reader = Reader::new(options);
 	let mut bibliography = Bibliography::new();
@@ -240,9 +313,20 @@ pub(super) fn fromNode(node: &Node, options: &ParseOptions) -> Result<Parsed<Bib
 }
 
 /// The document tree in the layout of `options.profile`.
+///
+/// Collisions between entries are added to the diagnostics of the conversion.
+///
+/// # Inputs
+/// - `bibliography`: the bibliography to convert.
+/// - `options`: the layout, macro handling, and loss policy of the output.
+///
+/// # Output
+/// Returns the root [`Node`] with the diagnostics of the conversion.
+///
+/// # Errors
+/// Returns [`Failure`] with all diagnostics if a loss or refusal blocks the conversion.
 pub(super) fn toNode(bibliography: &Bibliography, options: &RenderOptions) -> Result<Parsed<Node>, Failure> {
-	let mut writer =
-		Writer { bibliography, policy: &options.allowLoss, expand: options.macros == MacroMode::Expand, expansion: Cell::default(), diagnostics: Vec::new(), blocked: false };
+	let mut writer = Writer { bibliography, policy: &options.allowLoss, expand: options.macros == MacroMode::Expand, expansion: Cell::default(), diagnostics: Vec::new(), blocked: false };
 	let node = match options.profile {
 		Profile::Version1 => writer.document(),
 		Profile::ZettelJl2 => legacy::write(&mut writer),
@@ -255,30 +339,61 @@ pub(super) fn toNode(bibliography: &Bibliography, options: &RenderOptions) -> Re
 	Ok(Parsed { value: node, diagnostics })
 }
 
+/// The value of the first member called `name`.
+///
+/// # Inputs
+/// - `members`: the members of an object, in order.
+/// - `name`: the member name to look for.
+///
+/// # Output
+/// Returns the value of the first member with that name, or `None` when there is none.
 fn find<'a>(members: &'a [(String, Node)], name: &str) -> Option<&'a Node> {
 	members.iter().find(|(n, _)| n == name).map(|(_, v)| v)
 }
 
 /// State of one reading: the diagnostics, and where in the document they arise.
+///
+/// # Fields
+/// - `options`: how strictly the document is read.
+/// - `diagnostics`: every diagnostic reported so far.
+/// - `entry`: key of the entry being read, for the diagnostics.
+/// - `field`: name of the field being read, for the diagnostics.
+/// - `unknown`: unknown members of the current entry or document, by path.
+/// - `versioned`: whether the document is of version 1, which is read as its schema says.
+/// - `nameFields`: the fields whose values are name lists.
 pub(super) struct Reader<'a> {
 	pub(super) options: &'a ParseOptions,
 	diagnostics: Vec<Diagnostic>,
 	entry: Option<String>,
 	pub(super) field: Option<String>,
-	/// Unknown members of the current entry or document, by path.
 	unknown: Vec<(String, Value)>,
-	/// Whether the document is of version 1, which is read as its schema says.
 	versioned: bool,
 	nameFields: NameFields,
 }
 
 impl<'a> Reader<'a> {
+	/// Starts a reading with no diagnostics, and the name fields of `options`.
+	///
+	/// # Inputs
+	/// - `options`: how strictly the document is read.
+	///
+	/// # Output
+	/// Returns a reader at the start of a document, not yet known to be of version 1.
 	fn new(options: &'a ParseOptions) -> Self {
 		Self { options, diagnostics: Vec::new(), entry: None, field: None, unknown: Vec::new(), versioned: false, nameFields: options.nameFields.clone() }
 	}
 
 	/// Accepts, in permissive mode only, what the schema of version 1 forbids and the legacy layouts allow.
-	/// Returns whether to read it.
+	///
+	/// Outside version 1 every value is read. In version 1 a value of the wrong type is an error, or a warning in permissive mode.
+	///
+	/// # Inputs
+	/// - `what`: the value being read, for the message.
+	/// - `expected`: the type that the schema requires.
+	/// - `found`: the node that was read.
+	///
+	/// # Output
+	/// Returns whether to read the value. `false` means an error was reported.
 	fn leniency(&mut self, what: &str, expected: &str, found: &Node) -> bool {
 		if !self.versioned {
 			return true;
@@ -291,6 +406,12 @@ impl<'a> Reader<'a> {
 		true
 	}
 
+	/// Records a diagnostic, located at the current entry and field.
+	///
+	/// # Inputs
+	/// - `code`: the stable code of the diagnostic.
+	/// - `severity`: how serious the diagnostic is.
+	/// - `message`: the text shown to the user.
 	pub(super) fn report(&mut self, code: &'static str, severity: Severity, message: String) {
 		let mut diagnostic = Diagnostic::new(code, severity, message);
 		if let Some(entry) = &self.entry {
@@ -302,19 +423,36 @@ impl<'a> Reader<'a> {
 		self.diagnostics.push(diagnostic);
 	}
 
+	/// Records an error, located at the current entry and field.
+	///
+	/// # Inputs
+	/// - `code`: the stable code of the error.
+	/// - `message`: the text shown to the user.
 	pub(super) fn error(&mut self, code: &'static str, message: impl Into<String>) {
 		self.report(code, Severity::Error, message.into());
 	}
 
+	/// Records a warning, located at the current entry and field.
+	///
+	/// # Inputs
+	/// - `code`: the stable code of the warning.
+	/// - `message`: the text shown to the user.
 	pub(super) fn warn(&mut self, code: &'static str, message: impl Into<String>) {
 		self.report(code, Severity::Warning, message.into());
 	}
 
 	/// The value of a model constructor, or `None` with its error reported.
+	///
+	/// # Inputs
+	/// - `result`: the result of a model constructor.
+	///
+	/// # Output
+	/// Returns the value, or `None` when `result` is an error, which is then reported.
 	pub(super) fn model<T>(&mut self, result: Result<T, ModelError>) -> Option<T> {
 		result.map_err(|e| self.error(e.code(), e.to_string())).ok()
 	}
 
+	/// Reports that the root of the document has none of the accepted shapes.
 	fn unknownShape(&mut self) {
 		self.error(
 			"schema.unknownShape",
@@ -323,6 +461,12 @@ impl<'a> Reader<'a> {
 		);
 	}
 
+	/// Reports a value of the wrong type, naming the type that was found.
+	///
+	/// # Inputs
+	/// - `what`: the value that has the wrong type, for the message.
+	/// - `expected`: the type that the value must have.
+	/// - `found`: the node that was read.
 	fn wrongType(&mut self, what: &str, expected: &str, found: &Node) {
 		let found = match found {
 			Node::Null => "null (write \"\" for an empty value)",
@@ -336,6 +480,14 @@ impl<'a> Reader<'a> {
 		self.error("schema.invalidType", format!("{what} must be {expected}, not {found}"));
 	}
 
+	/// The items of an array, or an error when `node` is not one.
+	///
+	/// # Inputs
+	/// - `what`: the value that should be an array, for the message.
+	/// - `node`: the node to read.
+	///
+	/// # Output
+	/// Returns the items, or `None` after reporting the wrong type.
 	fn array<'n>(&mut self, what: &str, node: &'n Node) -> Option<&'n [Node]> {
 		match node {
 			Node::Array(items) => Some(items),
@@ -347,6 +499,13 @@ impl<'a> Reader<'a> {
 	}
 
 	/// The members of an object, with repeated names reported.
+	///
+	/// # Inputs
+	/// - `what`: the value that should be an object, for the message.
+	/// - `node`: the node to read.
+	///
+	/// # Output
+	/// Returns the members in order, or `None` after reporting the wrong type.
 	fn object<'n>(&mut self, what: &str, node: &'n Node) -> Option<&'n [(String, Node)]> {
 		let Node::Object(members) = node else {
 			self.wrongType(what, "an object", node);
@@ -356,6 +515,11 @@ impl<'a> Reader<'a> {
 		Some(members)
 	}
 
+	/// Reports every member name that repeats an earlier one.
+	///
+	/// # Inputs
+	/// - `what`: the object that holds the members, for the message.
+	/// - `members`: the members in order.
 	fn unique(&mut self, what: &str, members: &[(String, Node)]) {
 		let mut seen = HashSet::new();
 		for (name, _) in members {
@@ -365,6 +529,15 @@ impl<'a> Reader<'a> {
 		}
 	}
 
+	/// The value of the member `name`, or an error when it is missing.
+	///
+	/// # Inputs
+	/// - `what`: the object that should hold the member, for the message.
+	/// - `members`: the members of that object.
+	/// - `name`: the member name that is required.
+	///
+	/// # Output
+	/// Returns the value, or `None` after reporting the missing member.
 	fn required<'n>(&mut self, what: &str, members: &'n [(String, Node)], name: &str) -> Option<&'n Node> {
 		let found = find(members, name);
 		if found.is_none() {
@@ -374,6 +547,13 @@ impl<'a> Reader<'a> {
 	}
 
 	/// Deals with every member not named in `known`: an error when strict.
+	///
+	/// In permissive mode each such member is converted with [`Reader::json`] and kept in `unknown`, with a warning, so that it is moved to `extensions` later. A member whose value cannot be converted is skipped, as its error is already reported.
+	///
+	/// # Inputs
+	/// - `path`: the path of `members`, prefixed to the names kept in `unknown`.
+	/// - `members`: the members of an object.
+	/// - `known`: the member names that are read elsewhere.
 	fn others(&mut self, path: &str, members: &[(String, Node)], known: &[&str]) {
 		for (name, value) in members {
 			if known.contains(&name.as_str()) {
@@ -390,6 +570,12 @@ impl<'a> Reader<'a> {
 	}
 
 	/// Any tree as a JSON value, as `extensions` hold it.
+	///
+	/// # Inputs
+	/// - `node`: the tree to convert.
+	///
+	/// # Output
+	/// Returns the JSON value, or `None` when an object in the tree repeats a member name, which is then reported.
 	fn json(&mut self, node: &Node) -> Option<Value> {
 		Some(match node {
 			Node::Null => Value::Null,
@@ -409,6 +595,11 @@ impl<'a> Reader<'a> {
 		})
 	}
 
+	/// Reads the `extensions` member, if present, into `target`.
+	///
+	/// # Inputs
+	/// - `members`: the members of the entry or document.
+	/// - `target`: the extensions to fill.
 	fn extensions(&mut self, members: &[(String, Node)], target: &mut Extensions) {
 		let Some(node) = find(members, "extensions") else {
 			return;
@@ -423,6 +614,12 @@ impl<'a> Reader<'a> {
 		}
 	}
 
+	/// Moves the collected unknown members into `zettel.unknown` of `target`.
+	///
+	/// A path that is already there, or a `zettel.unknown` that is not an object, is an error and the member is lost.
+	///
+	/// # Inputs
+	/// - `target`: the extensions of the entry or document.
 	fn keepUnknown(&mut self, target: &mut Extensions) {
 		if self.unknown.is_empty() {
 			return;
@@ -443,6 +640,13 @@ impl<'a> Reader<'a> {
 	}
 
 	/// A string; no other type is converted.
+	///
+	/// # Inputs
+	/// - `what`: the value that should be a string, for the message.
+	/// - `node`: the node to read.
+	///
+	/// # Output
+	/// Returns the text, or `None` after reporting the wrong type. A plain scalar counts with its source text, unless it resolves to null.
 	fn string(&mut self, what: &str, node: &Node) -> Option<String> {
 		match node {
 			Node::String(s) => Some(s.clone()),
@@ -455,6 +659,13 @@ impl<'a> Reader<'a> {
 	}
 
 	/// A string. Outside strict version 1 an integer is converted to decimal, with a diagnostic.
+	///
+	/// # Inputs
+	/// - `what`: the value that should be a string, for the message.
+	/// - `node`: the node to read.
+	///
+	/// # Output
+	/// Returns the text, or `None` after reporting the wrong type.
 	fn scalar(&mut self, what: &str, node: &Node) -> Option<String> {
 		match node {
 			Node::Number(n) if (n.is_i64() || n.is_u64()) && (!self.versioned || self.options.permissive) => {
@@ -467,6 +678,16 @@ impl<'a> Reader<'a> {
 	}
 
 	/// Text or a concatenation.
+	///
+	/// A node that is not an object is read as text. An object must hold a `concat` array, whose items are text or objects with a `macro` name.
+	///
+	/// # Inputs
+	/// - `what`: the value being read, for the message.
+	/// - `path`: the path of the value, for the names kept in `unknown`.
+	/// - `node`: the node to read.
+	///
+	/// # Output
+	/// Returns the text or the expression, or `None` after reporting the error.
 	fn text(&mut self, what: &str, path: &str, node: &Node) -> Option<FieldValue> {
 		if !matches!(node, Node::Object(_)) {
 			return self.scalar(what, node).map(FieldValue::Text);
@@ -496,6 +717,16 @@ impl<'a> Reader<'a> {
 		self.model(expression).map(FieldValue::Expression)
 	}
 
+	/// The value of the field `name`, read as a name list or as text.
+	///
+	/// An array is a name list in a name field and an error elsewhere. Text in a name field is read as a name line when it is not empty, which needs leniency.
+	///
+	/// # Inputs
+	/// - `name`: the name of the field.
+	/// - `node`: the node holding the value.
+	///
+	/// # Output
+	/// Returns the field value, or `None` after reporting the error.
 	fn value(&mut self, name: &str, node: &Node) -> Option<FieldValue> {
 		let isName = self.nameFields.contains(name);
 		let path = format!("fields.{name}.");
@@ -518,6 +749,15 @@ impl<'a> Reader<'a> {
 	}
 
 	/// A name array of person objects and, as Zettel.jl writes them, strings.
+	///
+	/// An object with `others` and neither `family` nor `literal` marks the list as truncated; with either, it is read as a person and `others` is an unknown member. A `literal` object is a literal name. Other objects are personal names. Strings are read as names when leniency allows.
+	///
+	/// # Inputs
+	/// - `field`: the name of the field, for the messages.
+	/// - `items`: the items of the array.
+	///
+	/// # Output
+	/// Returns the name list, or `None` when an item is refused.
 	fn names(&mut self, field: &str, items: &[Node]) -> Option<NameList> {
 		let mut list = legacy::Names::default();
 		for (i, item) in items.iter().enumerate() {
@@ -554,6 +794,14 @@ impl<'a> Reader<'a> {
 	}
 
 	/// Deals with a person object that the model rejects: an error when strict, and otherwise a literal name made of its parts, or nothing if these are all blank.
+	///
+	/// # Inputs
+	/// - `list`: the name list under construction.
+	/// - `error`: why the model rejected the person.
+	/// - `text`: the literal name to keep, when permissive.
+	///
+	/// # Output
+	/// Returns `None` when strict, after reporting the error. Otherwise returns `Some(())`.
 	fn keepLiteral(&mut self, list: &mut legacy::Names, error: ModelError, text: &str) -> Option<()> {
 		if !self.options.permissive {
 			return self.model(Err(error));
@@ -571,6 +819,17 @@ impl<'a> Reader<'a> {
 		Some(())
 	}
 
+	/// Reads a personal name object, with `family` and optional `prefix`, `suffix` and `given`.
+	///
+	/// A person the model accepts is pushed onto `list`. One it rejects is kept as a literal name made of its parts, through [`Reader::keepLiteral`].
+	///
+	/// # Inputs
+	/// - `list`: the name list under construction.
+	/// - `path`: the path of the person, for the names kept in `unknown`.
+	/// - `members`: the members of the person object.
+	///
+	/// # Output
+	/// Returns `None` when a member is missing or has the wrong type, or when the error is refused. Otherwise returns `Some(())`.
 	fn person(&mut self, list: &mut legacy::Names, path: &str, members: &[(String, Node)]) -> Option<()> {
 		self.others(path, members, &["prefix", "family", "suffix", "given"]);
 		let family = self.required("a person", members, "family")?;
@@ -598,6 +857,15 @@ impl<'a> Reader<'a> {
 	}
 
 	/// One entry object, of either layout. `extensions` exists only in version 1.
+	///
+	/// Clears the entry and field names, sets aside the unknown members of the enclosing document while the entry is read, and restores them afterwards.
+	///
+	/// # Inputs
+	/// - `position`: index of the entry in its array, used for a generated key.
+	/// - `node`: the entry object.
+	///
+	/// # Output
+	/// Returns the entry, or `None` when it cannot be read, after reporting the error.
 	pub(super) fn readEntry(&mut self, position: usize, node: &Node) -> Option<Entry> {
 		let what = format!("entry {position}");
 		self.entry = None;
@@ -611,6 +879,15 @@ impl<'a> Reader<'a> {
 	}
 
 	/// A citation key. Permissive reading replaces what a key cannot hold by `_`.
+	///
+	/// The key is trimmed and forbidden characters become `_`; an empty result becomes `entry` followed by the position. Each repair is reported as a warning.
+	///
+	/// # Inputs
+	/// - `position`: index of the entry in its array, used for a generated key.
+	/// - `text`: the key as written.
+	///
+	/// # Output
+	/// Returns the key, or `None` when it is invalid and not read permissively, after reporting the error.
 	fn key(&mut self, position: usize, text: String) -> Option<CitationKey> {
 		let error = match CitationKey::new(text.clone()) {
 			Ok(key) => return Some(key),
@@ -631,10 +908,22 @@ impl<'a> Reader<'a> {
 	}
 
 	/// Whether names that BibTeX cannot write are repaired: permissive legacy reading.
+	///
+	/// # Output
+	/// Returns `true` when the reading is permissive and the document is not version 1.
 	fn repairsNames(&self) -> bool {
 		self.options.permissive && !self.versioned
 	}
 
+	/// Reads an entry type, repairing it when the reading is permissive legacy reading.
+	///
+	/// A repaired type is the result of `repairBibtexName` with `misc` as the fallback, with a trailing `_` added when it is reserved. The repair is reported as a warning.
+	///
+	/// # Inputs
+	/// - `name`: the entry type as written.
+	///
+	/// # Output
+	/// Returns the entry type, or `None` when it is invalid, after reporting the error.
 	fn entryType(&mut self, mut name: String) -> Option<EntryType> {
 		let mut result = EntryType::new(name.clone());
 		if self.repairsNames()
@@ -653,6 +942,16 @@ impl<'a> Reader<'a> {
 	}
 
 	/// The name under which a field is kept. A repaired name is made unlike those of the other `members`.
+	///
+	/// If the repaired name is taken, a numeric suffix `_2`, `_3`, and so on is added until the name is free in `entry` and among `members`. The repair is reported as a warning.
+	///
+	/// # Inputs
+	/// - `name`: the field name as written.
+	/// - `entry`: the entry read so far, which must not gain a clashing name.
+	/// - `members`: the members of the `fields` object.
+	///
+	/// # Output
+	/// Returns the name under which the field is kept.
 	fn fieldName(&mut self, name: &str, entry: &Entry, members: &[(String, Node)]) -> String {
 		if !self.repairsNames() || isBibtexName(name) {
 			return name.to_owned();
@@ -670,6 +969,15 @@ impl<'a> Reader<'a> {
 		repaired
 	}
 
+	/// Reads one entry object: its `key`, `type` and `fields`, then its `extensions` and unknown members.
+	///
+	/// # Inputs
+	/// - `position`: index of the entry in its array, used for a generated key.
+	/// - `what`: the entry, for the messages.
+	/// - `node`: the entry object.
+	///
+	/// # Output
+	/// Returns the entry, or `None` when `key`, `type` or `fields` cannot be read.
 	fn entryObject(&mut self, position: usize, what: &str, node: &Node) -> Option<Entry> {
 		let members = self.object(what, node)?;
 		let key = self.required(what, members, "key")?;
@@ -708,6 +1016,14 @@ impl<'a> Reader<'a> {
 		Some(entry)
 	}
 
+	/// Reads a version 1 document from its root members, after checking `schemaVersion`.
+	///
+	/// Reads `nameFields`, `strings`, `preambles`, `comments` and `entries` into `bibliography`, then `extensions` and the unknown members. A version other than 1 is reported and nothing else is read.
+	///
+	/// # Inputs
+	/// - `version`: the value of `schemaVersion`.
+	/// - `members`: the members of the root object.
+	/// - `bibliography`: the bibliography to fill.
 	fn document(&mut self, version: &Node, members: &[(String, Node)], bibliography: &mut Bibliography) {
 		// JSON Schema does not tell `1.0` from `1`.
 		let number = match version {
@@ -784,11 +1100,18 @@ impl<'a> Reader<'a> {
 }
 
 /// State of one writing: the loss policy and what it has stopped.
+///
+/// # Fields
+/// - `bibliography`: the bibliography being written.
+/// - `policy`: which losses the caller allows.
+/// - `expand`: whether macros are expanded rather than written as `strings` and concatenations.
+/// - `expansion`: what macro expansion has used, over the whole document.
+/// - `diagnostics`: every diagnostic reported so far.
+/// - `blocked`: whether a loss or refusal has stopped the conversion.
 pub(super) struct Writer<'a> {
 	pub(super) bibliography: &'a Bibliography,
 	policy: &'a LossPolicy,
 	pub(super) expand: bool,
-	/// What macro expansion has used, over the whole document.
 	expansion: Cell<Expansion>,
 	diagnostics: Vec<Diagnostic>,
 	blocked: bool,
@@ -796,6 +1119,13 @@ pub(super) struct Writer<'a> {
 
 impl Writer<'_> {
 	/// Records a data loss, which blocks the conversion unless the policy allows it.
+	///
+	/// An allowed loss is a warning. A loss that is not allowed is an error, and it blocks the conversion.
+	///
+	/// # Inputs
+	/// - `code`: the stable code of the loss.
+	/// - `message`: the text shown to the user.
+	/// - `entry`: key of the entry that loses data, if the loss is in an entry.
 	pub(super) fn lose(&mut self, code: &'static str, message: String, entry: Option<&str>) {
 		let allowed = self.policy.allows(code);
 		self.blocked |= !allowed;
@@ -808,16 +1138,37 @@ impl Writer<'_> {
 	}
 
 	/// Stops the conversion whatever the loss policy: the output would be unusable.
+	///
+	/// # Inputs
+	/// - `code`: the stable code of the refusal.
+	/// - `message`: the text shown to the user.
+	/// - `entry`: key of the entry that cannot be written.
 	pub(super) fn refuse(&mut self, code: &'static str, message: String, entry: &str) {
 		self.blocked = true;
 		let diagnostic = Diagnostic::new(code, Severity::Error, message);
 		self.diagnostics.push(diagnostic.inEntry(entry));
 	}
 
+	/// Records a diagnostic that does not stop the conversion.
+	///
+	/// # Inputs
+	/// - `diagnostic`: the diagnostic to keep.
 	pub(super) fn note(&mut self, diagnostic: Diagnostic) {
 		self.diagnostics.push(diagnostic);
 	}
 
+	/// The text of a field value, with its macros expanded within the bibliography.
+	///
+	/// The expansion count is kept in `expansion`, over the whole document.
+	///
+	/// # Inputs
+	/// - `value`: the field value to resolve.
+	///
+	/// # Output
+	/// Returns the resolved text.
+	///
+	/// # Errors
+	/// Returns [`Failure`] with the diagnostic of the failed resolution.
 	pub(super) fn resolve(&self, value: &FieldValue) -> Result<String, Failure> {
 		let mut total = self.expansion.get();
 		let line = self.bibliography.resolveWithin(value, &mut total);
@@ -826,6 +1177,17 @@ impl Writer<'_> {
 	}
 
 	/// A text value of version 1: a string or a concatenation.
+	///
+	/// An unexpanded expression is written as a `concat` object. Any other text is written as a resolved string.
+	///
+	/// # Inputs
+	/// - `value`: the text value to write.
+	///
+	/// # Output
+	/// Returns the string or `concat` node.
+	///
+	/// # Errors
+	/// Returns [`Failure`] if the value cannot be resolved.
 	fn text(&self, value: &FieldValue) -> Result<Node, Failure> {
 		match value {
 			FieldValue::Expression(expression) if !self.expand => {
@@ -840,6 +1202,20 @@ impl Writer<'_> {
 	}
 
 	/// The value of a field, which is a name field or not as the document declares.
+	///
+	/// A name list is written as an array of people. Text in a name field is refused, and an expanded macro in a name field is resolved and split into names, with its diagnostics kept.
+	///
+	/// # Inputs
+	/// - `name`: the name of the field.
+	/// - `value`: the field value.
+	/// - `nameFields`: the fields that the document declares as name fields.
+	/// - `key`: key of the entry, for the diagnostics.
+	///
+	/// # Output
+	/// Returns the node for the field value.
+	///
+	/// # Errors
+	/// Returns [`Failure`] if the value cannot be resolved.
 	fn value(&mut self, name: &str, value: &FieldValue, nameFields: &NameFields, key: &str) -> Result<Node, Failure> {
 		let isName = nameFields.contains(name);
 		match value {
@@ -866,17 +1242,23 @@ impl Writer<'_> {
 	}
 
 	/// The name fields beyond the standard ones that hold names.
+	///
+	/// # Output
+	/// Returns the lowercased names of the fields that hold a name list and are not standard name fields, in sorted order.
 	fn extraNameFields(&self) -> BTreeSet<String> {
 		let standard = NameFields::default();
-		self.bibliography
-			.entries()
-			.iter()
-			.flat_map(|e| e.fields().iter())
-			.filter(|(name, v)| matches!(v, FieldValue::Names(_)) && !standard.contains(name))
-			.map(|(name, _)| name.to_ascii_lowercase())
-			.collect()
+		self.bibliography.entries().iter().flat_map(|e| e.fields().iter()).filter(|(name, v)| matches!(v, FieldValue::Names(_)) && !standard.contains(name)).map(|(name, _)| name.to_ascii_lowercase()).collect()
 	}
 
+	/// Writes a version 1 document from the bibliography.
+	///
+	/// Writes `schemaVersion`, then `nameFields` for any extra name fields, `strings` unless macros are expanded, `preambles`, `comments`, `entries`, and `extensions`.
+	///
+	/// # Output
+	/// Returns the root object node.
+	///
+	/// # Errors
+	/// Returns [`Failure`] if a value cannot be resolved.
 	fn document(&mut self) -> Result<Node, Failure> {
 		let bibliography = self.bibliography;
 		let mut members = vec![("schemaVersion", Node::Number(currentSchemaVersion.into()))];
@@ -891,18 +1273,13 @@ impl Writer<'_> {
 			members.push(("nameFields", Node::Array(extra)));
 		}
 
-		let hasMacros = !bibliography.strings().is_empty()
-			|| bibliography.preambles().iter().chain(bibliography.entries().iter().flat_map(|e| e.fields().iter().map(|(_, v)| v))).any(|v| matches!(v, FieldValue::Expression(_)));
+		let hasMacros = !bibliography.strings().is_empty() || bibliography.preambles().iter().chain(bibliography.entries().iter().flat_map(|e| e.fields().iter().map(|(_, v)| v))).any(|v| matches!(v, FieldValue::Expression(_)));
 		if self.expand && hasMacros {
 			// Requested explicitly, hence reported and never blocked.
 			self.note(Diagnostic::new("convert.lossMacros", Severity::Info, "macros are expanded and `strings` is omitted"));
 		}
 		if !self.expand && !bibliography.strings().is_empty() {
-			let strings = bibliography
-				.strings()
-				.iter()
-				.map(|definition| Ok(Node::object([("name", Node::string(definition.name())), ("value", self.text(definition.value())?)])))
-				.collect::<Result<_, Failure>>()?;
+			let strings = bibliography.strings().iter().map(|definition| Ok(Node::object([("name", Node::string(definition.name())), ("value", self.text(definition.value())?)]))).collect::<Result<_, Failure>>()?;
 			members.push(("strings", Node::Array(strings)));
 		}
 		if !bibliography.preambles().is_empty() {
@@ -943,15 +1320,36 @@ impl Writer<'_> {
 }
 
 /// The `key` and `type` members, common to both layouts.
+///
+/// # Inputs
+/// - `entry`: the entry to describe.
+///
+/// # Output
+/// Returns the `key` and `type` members, in that order.
 pub(super) fn entryHead<'a>(entry: &Entry) -> Vec<(&'a str, Node)> {
 	vec![("key", Node::string(entry.key().asStr())), ("type", Node::string(entry.entryType().asStr()))]
 }
 
+/// Writes extensions as an object with the same members.
+///
+/// # Inputs
+/// - `extensions`: the extensions to write.
+///
+/// # Output
+/// Returns the object node, in the order of `extensions`.
 fn extensions(extensions: &Extensions) -> Node {
 	Node::Object(extensions.iter().map(|(name, value)| (name.clone(), Node::from(value))).collect())
 }
 
 /// A name array of version 1.
+///
+/// A truncated list ends with an `others` object.
+///
+/// # Inputs
+/// - `list`: the name list to write.
+///
+/// # Output
+/// Returns an array node with one object per person.
 fn people(list: &NameList) -> Node {
 	let mut people: Vec<Node> = list.names().iter().map(person).collect();
 	if list.isTruncated() {
@@ -960,6 +1358,15 @@ fn people(list: &NameList) -> Node {
 	Node::Array(people)
 }
 
+/// Writes one person as a version 1 name object.
+///
+/// A literal name is written as `literal`. A personal name is written with its present parts, from `prefix`, `family`, `suffix` and `given`.
+///
+/// # Inputs
+/// - `person`: the person to write.
+///
+/// # Output
+/// Returns the object node.
 fn person(person: &Person) -> Node {
 	match person {
 		Person::Literal(name) => Node::object([("literal", Node::string(name.asStr()))]),
@@ -998,28 +1405,71 @@ mod tests {
 	]
 }"#;
 
+	/// Reads `text` with default options, panicking on failure.
+	///
+	/// # Inputs
+	/// - `text`: the JSON document.
+	///
+	/// # Output
+	/// Returns the bibliography.
 	fn read(text: &str) -> Bibliography {
 		parse(text.as_bytes(), &ParseOptions::default()).unwrap().value
 	}
 
+	/// Renders `bibliography` as text, panicking on failure.
+	///
+	/// # Inputs
+	/// - `bibliography`: the bibliography to render.
+	/// - `options`: the rendering options.
+	///
+	/// # Output
+	/// Returns the rendered document.
 	fn write(bibliography: &Bibliography, options: &RenderOptions) -> String {
 		String::from_utf8(render(bibliography, options).unwrap().value).unwrap()
 	}
 
+	/// The codes of `diagnostics`, in order.
+	///
+	/// # Inputs
+	/// - `diagnostics`: the diagnostics to list.
+	///
+	/// # Output
+	/// Returns the codes.
 	fn codes(diagnostics: &[Diagnostic]) -> Vec<&'static str> {
 		diagnostics.iter().map(Diagnostic::code).collect()
 	}
 
+	/// The codes of the diagnostics of a failed read with default options.
+	///
+	/// # Inputs
+	/// - `text`: the JSON document, which must fail to read.
+	///
+	/// # Output
+	/// Returns the codes of the failure's diagnostics.
 	fn failure(text: &str) -> Vec<&'static str> {
 		codes(&parse(text.as_bytes(), &ParseOptions::default()).unwrap_err().diagnostics)
 	}
 
+	/// Whether `text` is valid against the version 1 JSON Schema.
+	///
+	/// # Inputs
+	/// - `text`: the JSON document.
+	///
+	/// # Output
+	/// Returns `true` when the schema accepts the document.
 	fn valid(text: &str) -> bool {
 		let schema = serde_json::from_str(schemaText).unwrap();
 		let validator = jsonschema::validator_for(&schema).unwrap();
 		validator.is_valid(&serde_json::from_str(text).unwrap())
 	}
 
+	/// A version 1 document with one entry, of type `misc`, whose fields are `fields`.
+	///
+	/// # Inputs
+	/// - `fields`: the JSON object of the fields.
+	///
+	/// # Output
+	/// Returns the JSON document.
 	fn entryWith(fields: &str) -> String {
 		format!(r#"{{"schemaVersion": 1, "entries": [{{"key": "a", "type": "misc", "fields": {fields}}}]}}"#)
 	}
@@ -1058,6 +1508,13 @@ mod tests {
 		assert_eq!(read(&out), read(text));
 	}
 
+	/// Reads `text` permissively, panicking on failure.
+	///
+	/// # Inputs
+	/// - `text`: the JSON document.
+	///
+	/// # Output
+	/// Returns the bibliography with its diagnostics.
 	fn permissive(text: &str) -> Parsed<Bibliography> {
 		let options = ParseOptions { permissive: true, ..ParseOptions::default() };
 		parse(text.as_bytes(), &options).unwrap()
@@ -1095,14 +1552,7 @@ mod tests {
 
 	#[test]
 	fn invariantsAreChecked() {
-		for (fields, code) in [
-			(r#"{"a": "1", "a": "2"}"#, "schema.duplicateMember"),
-			(r#"{"a": "1", "A": "2"}"#, "model.duplicateField"),
-			(r#"{"title": []}"#, "model.unexpectedNames"),
-			(r#"{"author": [{"others": true}, {"literal": "x"}]}"#, "name.othersNotLast"),
-			(r#"{"note": {"concat": ["x"]}}"#, "model.noMacro"),
-			(r#"{"author": [{"family": ""}]}"#, "model.emptyName"),
-		] {
+		for (fields, code) in [(r#"{"a": "1", "a": "2"}"#, "schema.duplicateMember"), (r#"{"a": "1", "A": "2"}"#, "model.duplicateField"), (r#"{"title": []}"#, "model.unexpectedNames"), (r#"{"author": [{"others": true}, {"literal": "x"}]}"#, "name.othersNotLast"), (r#"{"note": {"concat": ["x"]}}"#, "model.noMacro"), (r#"{"author": [{"family": ""}]}"#, "model.emptyName")] {
 			assert_eq!(failure(&entryWith(fields)), [code], "{fields}");
 		}
 		assert_eq!(failure(r#"{"schemaVersion": 2, "entries": []}"#), ["schema.unsupportedVersion"]);
@@ -1195,13 +1645,7 @@ mod tests {
 			let text = format!(r#"{{"schemaVersion": 1, "entries": [{{"key": "a", "type": "{kind}", "fields": {{}}}}]}}"#);
 			agree(&text, accepted);
 		}
-		for (members, accepted) in [
-			(r#""strings": [{"name": "a b", "value": ""}]"#, false),
-			(r#""strings": [{"name": "a", "value": 1}]"#, false),
-			(r#""nameFields": ["advisor"]"#, true),
-			(r#""nameFields": ["a b"]"#, false),
-			(r#""nameFields": "advisor""#, false),
-		] {
+		for (members, accepted) in [(r#""strings": [{"name": "a b", "value": ""}]"#, false), (r#""strings": [{"name": "a", "value": 1}]"#, false), (r#""nameFields": ["advisor"]"#, true), (r#""nameFields": ["a b"]"#, false), (r#""nameFields": "advisor""#, false)] {
 			let text = format!(r#"{{"schemaVersion": 1, {members}, "entries": []}}"#);
 			agree(&text, accepted);
 		}
