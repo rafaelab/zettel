@@ -1,5 +1,5 @@
 //! YAML reader and writer (docs/design/model.md section 4.4).
-//! YAML holds the tree of the JSON layouts: the reader builds a [`Node`] and hands it to [`fromNode`], and the writer emits the result of [`toNode`].
+//! YAML holds the tree of the JSON layouts: the reader builds a [`Node`] and hands it to [`parseNode`], and the writer emits the result of [`encodeNode`].
 //!
 //! Reading uses the parser of serde-saphyr (`serde_saphyr::granit_parser`) rather than its typed deserializer.
 //! The typed deserializer resolves plain scalars with YAML 1.1 rules: `no` becomes `false`, `01` becomes `1.0`, and `1.10` becomes `1.1`.
@@ -14,18 +14,28 @@ use serde_json::{Number, Value};
 use serde_saphyr::DoubleQuoted;
 use serde_saphyr::granit_parser::{Event, Parser, ScalarStyle, Span, StrInput, Tag};
 
-use super::json::{Node, fromNode, layout, toNode};
+use super::json::{Node, parseNode, getLayout, encodeNode};
 use crate::{Bibliography, Diagnostic, Failure, Location, ParseOptions, Parsed, Profile, RenderOptions, Severity};
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Deepest nesting of collections, as serde_json allows.
 const maxDepth: usize = 128;
 
 /// The namespace of the YAML core tags, and the tag of a string.
 const coreTag: &str = "tag:yaml.org,2002:";
 
+
+// --------------------------------------------------------------------------------------------- //
+//                                      reading and writing                                      //
+// --------------------------------------------------------------------------------------------- //
+
+
 /// Parses YAML text in either layout into a [`Bibliography`].
 ///
-/// A byte order mark is dropped. The text is parsed into a [`Node`] by [`Tree`], then read by [`fromNode`].
+/// A byte order mark is dropped.
+/// The text is parsed into a [`Node`] by [`Tree`], then read by [`parseNode`].
 ///
 /// # Inputs
 /// - `input`: the bytes of the document.
@@ -39,30 +49,38 @@ const coreTag: &str = "tag:yaml.org,2002:";
 pub(crate) fn parse(input: &[u8], options: &ParseOptions) -> Result<Parsed<Bibliography>, Failure> {
 	// A byte order mark is accepted and dropped, as in JSON.
 	let input = input.strip_prefix(b"\xef\xbb\xbf").unwrap_or(input);
-	let text = std::str::from_utf8(input).map_err(|error| Diagnostic::new("encoding.notUtf8", Severity::Error, "the input is not valid UTF-8").at(Location::fromOffset(input, error.valid_up_to())))?;
-	let node = Tree { text, events: Parser::new_from_str(text) }.document()?;
-	fromNode(&node, options)
+	let text = std::str::from_utf8(input).map_err(|error| Diagnostic::new("encoding.notUtf8", Severity::Error, "the input is not valid UTF-8").attachLocation(Location::buildFromOffset(input, error.valid_up_to())))?;
+	let node = Tree { text, events: Parser::new_from_str(text) }.readDocument()?;
+	return parseNode(&node, options);
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Detects the layout of a YAML document.
 ///
-/// The document is parsed into a [`Node`] and then passed to [`layout`]. A byte order mark is dropped, as in [`parse`].
+/// The document is parsed into a [`Node`] and then passed to [`layout`].
+/// A byte order mark is dropped, as in [`parse`].
 ///
 /// # Inputs
 /// - `input`: the bytes of the document.
 ///
 /// # Output
 /// Returns the layout, or `None` when the input is not UTF-8 or the document cannot be parsed into a [`Node`].
-pub(crate) fn profileOf(input: &[u8]) -> Option<Profile> {
+pub(crate) fn detectProfile(input: &[u8]) -> Option<Profile> {
 	let input = input.strip_prefix(b"\xef\xbb\xbf").unwrap_or(input);
 	let text = std::str::from_utf8(input).ok()?;
 	let mut tree = Tree { text, events: Parser::new_from_str(text) };
-	tree.document().ok().map(|node| layout(&node))
+	return tree.readDocument().ok().map(|node| getLayout(&node));
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Renders a bibliography as YAML in the layout of `options.profile`.
 ///
-/// The tree from [`toNode`] is serialised with every string double-quoted. A final newline is added when missing.
+/// The tree from [`encodeNode`] is serialised with every string double-quoted.
+/// A final newline is added when missing.
 ///
 /// # Inputs
 /// - `bibliography`: the bibliography to write.
@@ -74,17 +92,24 @@ pub(crate) fn profileOf(input: &[u8]) -> Option<Profile> {
 /// # Errors
 /// Returns [`Failure`] if the conversion is blocked, or if serialisation fails.
 pub(crate) fn render(bibliography: &Bibliography, options: &RenderOptions) -> Result<Parsed<Vec<u8>>, Failure> {
-	let Parsed { value, diagnostics } = toNode(bibliography, options)?;
+	let Parsed { value, diagnostics } = encodeNode(bibliography, options)?;
 	let mut text = serde_saphyr::to_string(&Quoted(&value)).map_err(|error| Diagnostic::new("yaml.write", Severity::Error, error.to_string()))?;
-	if !text.ends_with('\n') {
+	if ! text.ends_with('\n') {
 		text.push('\n');
 	}
-	Ok(Parsed { value: text.into_bytes(), diagnostics })
+	return Ok(Parsed { value: text.into_bytes(), diagnostics });
 }
 
-/// Turns the events of one YAML document into a [`Node`], refusing what the model cannot hold: anchors, aliases, tags other than `!!str`, merge keys, complex keys, several documents, numbers that JSON cannot express, and deeper nesting than `maxDepth`.
+
+// --------------------------------------------------------------------------------------------- //
+//                                            parser                                             //
+// --------------------------------------------------------------------------------------------- //
+
+
+/// A reader that turns the events of one YAML document into a [`Node`], refusing what the model cannot hold: anchors, aliases, tags other than `!!str`, merge keys, complex keys, several documents, numbers that JSON cannot express, and deeper nesting than `maxDepth`.
 ///
-/// `text` is the source, which locates errors. `events` is the event stream of the parser.
+/// `text` is the source, which locates errors.
+/// `events` is the event stream of the parser.
 struct Tree<'a> {
 	text: &'a str,
 	events: Parser<'a, StrInput<'a>>,
@@ -94,49 +119,26 @@ impl<'a> Tree<'a> {
 	/// Reads the single YAML document of the input.
 	///
 	/// # Output
-	/// Returns the root node. An empty stream gives [`Node::Null`].
+	/// Returns the root node.
+	/// An empty stream gives [`Node::Null`].
 	///
 	/// # Errors
 	/// Returns [`Failure`] if the stream holds more than one document, or the document is malformed or refused.
-	fn document(&mut self) -> Result<Node, Failure> {
+	fn readDocument(&mut self) -> Result<Node, Failure> {
 		let mut root = None;
 		loop {
-			let (event, span) = self.next()?;
+			let (event, span) = self.getNextEvent()?;
 			match event {
 				Event::StreamStart { .. } | Event::DocumentEnd { .. } => {}
 				Event::StreamEnd { .. } => return Ok(root.unwrap_or(Node::Null)),
 				Event::DocumentStart { .. } => {
 					if root.is_some() {
-						return Err(self.fail("yaml.multipleDocuments", "the input holds more than one YAML document", offset(&span)));
+						return Err(self.buildFailure("yaml.multipleDocuments", "the input holds more than one YAML document", getOffset(&span)));
 					}
-					let (event, span) = self.next()?;
-					root = Some(self.node(event, span, 0)?);
+					let (event, span) = self.getNextEvent()?;
+					root = Some(self._readNode(event, span, 0)?);
 				}
-				_ => return Err(self.unexpected(&span)),
-			}
-		}
-	}
-
-	/// The next event that is not a comment.
-	///
-	/// # Output
-	/// Returns the event and its span.
-	///
-	/// # Errors
-	/// Returns [`Failure`] if the parser fails, or if the stream ends early.
-	fn next(&mut self) -> Result<(Event<'a>, Span), Failure> {
-		loop {
-			match self.events.next() {
-				Some(Ok((Event::Comment { .. }, _))) => {}
-				Some(Ok(item)) => return Ok(item),
-				Some(Err(error)) => {
-					let offset = error.marker().byte_offset().unwrap_or(0);
-					return Err(self.fail("yaml.syntax", error.info(), offset));
-				}
-				None => {
-					let end = self.text.len();
-					return Err(self.fail("yaml.syntax", "the document ends early", end));
-				}
+				_ => return Err(self.buildUnexpectedError(&span)),
 			}
 		}
 	}
@@ -153,50 +155,51 @@ impl<'a> Tree<'a> {
 	///
 	/// # Errors
 	/// Returns [`Failure`] for an alias, a refused anchor, tag or nesting, an unexpected event, or a refused scalar.
-	fn node(&mut self, event: Event<'a>, span: Span, depth: usize) -> Result<Node, Failure> {
-		match event {
+	fn _readNode(&mut self, event: Event<'a>, span: Span, depth: usize) -> Result<Node, Failure> {
+		return match event {
 			Event::Scalar { value, style, anchor_id, tag, .. } => {
-				let at = offset(&span);
-				self.anchor(anchor_id, at)?;
-				let stringTag = self.tag(tag.as_deref(), at)?;
-				self.scalar(value, style, stringTag, at)
+				let at = getOffset(&span);
+				self.checkAnchor(anchor_id, at)?;
+				let stringTag = self.checkTag(tag.as_deref(), at)?;
+				self._readScalar(value, style, stringTag, at)
 			}
 			Event::SequenceStart { anchor_id, tag, .. } => {
-				let at = offset(&span);
-				self.anchor(anchor_id, at)?;
-				self.tag(tag.as_deref(), at)?;
-				self.nest(depth, at)?;
+				let at = getOffset(&span);
+				self.checkAnchor(anchor_id, at)?;
+				self.checkTag(tag.as_deref(), at)?;
+				self._checkDepth(depth, at)?;
 				let mut items = Vec::new();
 				loop {
-					let (event, span) = self.next()?;
+					let (event, span) = self.getNextEvent()?;
 					if let Event::SequenceEnd { .. } = event {
 						return Ok(Node::Array(items));
 					}
-					items.push(self.node(event, span, depth + 1)?);
+					items.push(self._readNode(event, span, depth + 1)?);
 				}
 			}
-			Event::Alias { .. } | Event::UnresolvedAlias { .. } => Err(self.alias(&span)),
+			Event::Alias { .. } | Event::UnresolvedAlias { .. } => Err(self.buildAliasError(&span)),
 			Event::MappingStart { anchor_id, tag, .. } => {
-				let at = offset(&span);
-				self.anchor(anchor_id, at)?;
-				self.tag(tag.as_deref(), at)?;
-				self.nest(depth, at)?;
+				let at = getOffset(&span);
+				self.checkAnchor(anchor_id, at)?;
+				self.checkTag(tag.as_deref(), at)?;
+				self._checkDepth(depth, at)?;
 				let mut members = Vec::new();
 				loop {
-					let (event, span) = self.next()?;
+					let (event, span) = self.getNextEvent()?;
 					if let Event::MappingEnd { .. } = event {
 						return Ok(Node::Object(members));
 					}
-					let name = self.key(event, &span)?;
-					let (event, span) = self.next()?;
-					members.push((name, self.node(event, span, depth + 1)?));
+					let name = self._readKey(event, &span)?;
+					let (event, span) = self.getNextEvent()?;
+					members.push((name, self._readNode(event, span, depth + 1)?));
 				}
 			}
-			_ => Err(self.unexpected(&span)),
-		}
+			_ => Err(self.buildUnexpectedError(&span)),
+		};
 	}
 
-	/// A mapping key: a scalar whose text is its name. Merge keys are refused.
+	/// Reads a mapping key, a scalar whose text is its name.
+	/// Merge keys are refused.
 	///
 	/// # Inputs
 	/// - `event`: the event of the key.
@@ -207,25 +210,26 @@ impl<'a> Tree<'a> {
 	///
 	/// # Errors
 	/// Returns [`Failure`] for an alias, a refused anchor or tag, a merge key, or a key that is not a scalar.
-	fn key(&mut self, event: Event<'a>, span: &Span) -> Result<String, Failure> {
+	fn _readKey(&mut self, event: Event<'a>, span: &Span) -> Result<String, Failure> {
 		if let Event::Alias { .. } | Event::UnresolvedAlias { .. } = event {
-			return Err(self.alias(span));
+			return Err(self.buildAliasError(span));
 		}
 		let Event::Scalar { value, style, anchor_id, tag, .. } = event else {
-			return Err(self.fail("yaml.complexKey", "a mapping key must be a scalar", offset(span)));
+			return Err(self.buildFailure("yaml.complexKey", "a mapping key must be a scalar", getOffset(span)));
 		};
-		let at = offset(span);
-		self.anchor(anchor_id, at)?;
-		let stringTag = self.tag(tag.as_deref(), at)?;
-		if matches!(style, ScalarStyle::Plain { .. }) && !stringTag && value == "<<" {
-			return Err(self.fail("yaml.mergeKey", "merge keys (`<<`) are not accepted", at));
+		let at = getOffset(span);
+		self.checkAnchor(anchor_id, at)?;
+		let stringTag = self.checkTag(tag.as_deref(), at)?;
+		if matches!(style, ScalarStyle::Plain { .. }) && ! stringTag && value == "<<" {
+			return Err(self.buildFailure("yaml.mergeKey", "merge keys (`<<`) are not accepted", at));
 		}
-		Ok(value.into_owned())
+		return Ok(value.into_owned());
 	}
 
 	/// Builds the node of a scalar.
 	///
-	/// A quoted or block scalar, or one tagged `!!str`, is a string. A plain scalar keeps its text and its resolved value, as a [`Node::Plain`], unless its number cannot be held.
+	/// A quoted or block scalar, or one tagged `!!str`, is a string.
+	/// A plain scalar keeps its text and its resolved value, as a [`Node::Plain`], unless its number cannot be held.
 	///
 	/// # Inputs
 	/// - `value`: the text of the scalar.
@@ -238,13 +242,13 @@ impl<'a> Tree<'a> {
 	///
 	/// # Errors
 	/// Returns [`Failure`] if a plain integer does not fit in 64 bits, or a plain float is not finite.
-	fn scalar(&self, value: Cow<'a, str>, style: ScalarStyle, stringTag: bool, at: usize) -> Result<Node, Failure> {
-		if !matches!(style, ScalarStyle::Plain { .. }) || stringTag {
+	fn _readScalar(&self, value: Cow<'a, str>, style: ScalarStyle, stringTag: bool, at: usize) -> Result<Node, Failure> {
+		if ! matches!(style, ScalarStyle::Plain { .. }) || stringTag {
 			return Ok(Node::String(value.into_owned()));
 		}
-		match resolve(&value) {
+		return match resolveScalar(&value) {
 			Ok(resolved) => Ok(Node::Plain { text: value.into_owned(), resolved }),
-			Err(Refusal::IntegerOutOfRange) => Err(self.fail(
+			Err(ErrorScalarNumber::IntegerOutOfRange) => Err(self.buildFailure(
 				"yaml.integerOutOfRange",
 				format!(
 					"the integer {value} does not fit in 64 bits and would be rounded: \
@@ -252,7 +256,7 @@ impl<'a> Tree<'a> {
 				),
 				at,
 			)),
-			Err(Refusal::NonFinite) => Err(self.fail(
+			Err(ErrorScalarNumber::NonFinite) => Err(self.buildFailure(
 				"yaml.nonFiniteFloat",
 				format!(
 					"{value} is not a finite number, which JSON cannot express: \
@@ -260,52 +264,7 @@ impl<'a> Tree<'a> {
 				),
 				at,
 			)),
-		}
-	}
-
-	/// Refuses an alias.
-	///
-	/// # Inputs
-	/// - `span`: the span of the alias.
-	///
-	/// # Output
-	/// Returns the failure to report.
-	fn alias(&self, span: &Span) -> Failure {
-		self.fail("yaml.alias", "aliases are not accepted", offset(span))
-	}
-
-	/// Refuses an anchor. An anchor id of zero means that the node has no anchor.
-	///
-	/// # Inputs
-	/// - `anchorId`: the anchor id reported by the parser.
-	/// - `at`: byte offset of the node, for errors.
-	///
-	/// # Output
-	/// Returns `Ok(())` when there is no anchor, and otherwise the failure to report.
-	fn anchor(&self, anchorId: usize, at: usize) -> Result<(), Failure> {
-		if anchorId == 0 {
-			return Ok(());
-		}
-		Err(self.fail("yaml.anchor", "anchors are not accepted", at))
-	}
-
-	/// Whether the node has the `!!str` tag. Any other tag is refused.
-	///
-	/// # Inputs
-	/// - `tag`: the tag of the node, if it has one.
-	/// - `at`: byte offset of the node, for errors.
-	///
-	/// # Output
-	/// Returns `true` for `!!str`, and `false` when there is no tag.
-	///
-	/// # Errors
-	/// Returns [`Failure`] for any other tag.
-	fn tag(&self, tag: Option<&Tag>, at: usize) -> Result<bool, Failure> {
-		match tag {
-			None => Ok(false),
-			Some(tag) if tag.handle() == coreTag && tag.suffix() == "str" => Ok(true),
-			Some(_) => Err(self.fail("yaml.tag", "only the `!!str` tag is accepted; other tags are not", at)),
-		}
+		};
 	}
 
 	/// Refuses a collection that is nested too deeply.
@@ -316,11 +275,82 @@ impl<'a> Tree<'a> {
 	///
 	/// # Output
 	/// Returns `Ok(())` when `depth` is below `maxDepth`, and otherwise the failure to report.
-	fn nest(&self, depth: usize, at: usize) -> Result<(), Failure> {
+	fn _checkDepth(&self, depth: usize, at: usize) -> Result<(), Failure> {
 		if depth >= maxDepth {
-			return Err(self.fail("yaml.nestingTooDeep", format!("collections are nested more than {maxDepth} levels deep"), at));
+			return Err(self.buildFailure("yaml.nestingTooDeep", format!("collections are nested more than {maxDepth} levels deep"), at));
 		}
-		Ok(())
+		return Ok(());
+	}
+
+	/// Returns the next event that is not a comment.
+	///
+	/// # Output
+	/// Returns the event and its span.
+	///
+	/// # Errors
+	/// Returns [`Failure`] if the parser fails, or if the stream ends early.
+	fn getNextEvent(&mut self) -> Result<(Event<'a>, Span), Failure> {
+		loop {
+			match self.events.next() {
+				Some(Ok((Event::Comment { .. }, _))) => {}
+				Some(Ok(item)) => return Ok(item),
+				Some(Err(error)) => {
+					let offset = error.marker().byte_offset().unwrap_or(0);
+					return Err(self.buildFailure("yaml.syntax", error.info(), offset));
+				}
+				None => {
+					let end = self.text.len();
+					return Err(self.buildFailure("yaml.syntax", "the document ends early", end));
+				}
+			}
+		}
+	}
+
+	/// Refuses an alias.
+	///
+	/// # Inputs
+	/// - `span`: the span of the alias.
+	///
+	/// # Output
+	/// Returns the failure to report.
+	fn buildAliasError(&self, span: &Span) -> Failure {
+		return self.buildFailure("yaml.alias", "aliases are not accepted", getOffset(span));
+	}
+
+	/// Refuses an anchor.
+	/// An anchor id of zero means that the node has no anchor.
+	///
+	/// # Inputs
+	/// - `anchorId`: the anchor id reported by the parser.
+	/// - `at`: byte offset of the node, for errors.
+	///
+	/// # Output
+	/// Returns `Ok(())` when there is no anchor, and otherwise the failure to report.
+	fn checkAnchor(&self, anchorId: usize, at: usize) -> Result<(), Failure> {
+		if anchorId == 0 {
+			return Ok(());
+		}
+		return Err(self.buildFailure("yaml.anchor", "anchors are not accepted", at));
+	}
+
+	/// Checks whether the node has the `!!str` tag.
+	/// Any other tag is refused.
+	///
+	/// # Inputs
+	/// - `tag`: the tag of the node, if it has one.
+	/// - `at`: byte offset of the node, for errors.
+	///
+	/// # Output
+	/// Returns `true` for `!!str`, and `false` when there is no tag.
+	///
+	/// # Errors
+	/// Returns [`Failure`] for any other tag.
+	fn checkTag(&self, tag: Option<&Tag>, at: usize) -> Result<bool, Failure> {
+		return match tag {
+			None => Ok(false),
+			Some(tag) if tag.handle() == coreTag && tag.suffix() == "str" => Ok(true),
+			Some(_) => Err(self.buildFailure("yaml.tag", "only the `!!str` tag is accepted; other tags are not", at)),
+		};
 	}
 
 	/// Refuses an event that does not fit the structure of a document.
@@ -330,8 +360,8 @@ impl<'a> Tree<'a> {
 	///
 	/// # Output
 	/// Returns the failure to report.
-	fn unexpected(&self, span: &Span) -> Failure {
-		self.fail("yaml.syntax", "the document has an unexpected structure", offset(span))
+	fn buildUnexpectedError(&self, span: &Span) -> Failure {
+		return self.buildFailure("yaml.syntax", "the document has an unexpected structure", getOffset(span));
 	}
 
 	/// Builds an error diagnostic, located in the source.
@@ -343,29 +373,41 @@ impl<'a> Tree<'a> {
 	///
 	/// # Output
 	/// Returns the failure holding the diagnostic.
-	fn fail(&self, code: &'static str, message: impl Into<String>, at: usize) -> Failure {
-		Diagnostic::new(code, Severity::Error, message).at(Location::fromOffset(self.text.as_bytes(), at)).into()
+	fn buildFailure(&self, code: &'static str, message: impl Into<String>, at: usize) -> Failure {
+		return Diagnostic::new(code, Severity::Error, message).attachLocation(Location::buildFromOffset(self.text.as_bytes(), at)).into();
 	}
 }
 
-/// The byte offset where `span` starts.
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Returns the byte offset where `span` starts.
 ///
 /// # Inputs
 /// - `span`: the span to locate.
 ///
 /// # Output
 /// Returns the start offset, or zero when the parser gives none.
-fn offset(span: &Span) -> usize {
-	span.start.byte_offset().unwrap_or(0)
+fn getOffset(span: &Span) -> usize {
+	return span.start.byte_offset().unwrap_or(0);
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//                                         plain scalars                                         //
+// --------------------------------------------------------------------------------------------- //
+
+
 /// Why a plain scalar cannot be read as a number.
-enum Refusal {
+enum ErrorScalarNumber {
 	IntegerOutOfRange,
 	NonFinite,
 }
 
-/// The value of a plain scalar under the YAML 1.2 core schema.
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Resolves the value of a plain scalar under the YAML 1.2 core schema.
 /// Its text is used in string positions, so this serves only `schemaVersion`, `others`, the null test, and extension values.
 /// Numbers that JSON cannot hold are refused, as the JSON reader refuses them.
 ///
@@ -373,51 +415,42 @@ enum Refusal {
 /// - `text`: the text of the plain scalar.
 ///
 /// # Output
-/// Returns the resolved value. Plain text that is no other type resolves to a string.
+/// Returns the resolved value.
+/// Plain text that is no other type resolves to a string.
 ///
 /// # Errors
-/// Returns [`Refusal::IntegerOutOfRange`] for an integer that does not fit in 64 bits, and [`Refusal::NonFinite`] for an infinite or NaN float, or a float that overflows.
-fn resolve(text: &str) -> Result<Value, Refusal> {
+/// Returns [`ErrorScalarNumber::IntegerOutOfRange`] for an integer that does not fit in 64 bits, and [`ErrorScalarNumber::NonFinite`] for an infinite or NaN float, or a float that overflows.
+fn resolveScalar(text: &str) -> Result<Value, ErrorScalarNumber> {
 	match text {
 		"" | "~" | "null" | "Null" | "NULL" => return Ok(Value::Null),
 		"true" | "True" | "TRUE" => return Ok(Value::Bool(true)),
 		"false" | "False" | "FALSE" => return Ok(Value::Bool(false)),
-		".inf" | ".Inf" | ".INF" | "+.inf" | "+.Inf" | "+.INF" | "-.inf" | "-.Inf" | "-.INF" | ".nan" | ".NaN" | ".NAN" => return Err(Refusal::NonFinite),
+		".inf" | ".Inf" | ".INF" | "+.inf" | "+.Inf" | "+.INF" | "-.inf" | "-.Inf" | "-.INF" | ".nan" | ".NaN" | ".NAN" => return Err(ErrorScalarNumber::NonFinite),
 		_ => {}
 	}
-	let inRadix = |digits: &str, base: u32| (!digits.is_empty() && digits.chars().all(|c| c.is_digit(base))).then(|| u64::from_str_radix(digits, base).map_err(|_| Refusal::IntegerOutOfRange));
-	if let Some(value) = text.strip_prefix("0o").and_then(|d| inRadix(d, 8)) {
+	let parseInRadix = |digits: &str, base: u32| (! digits.is_empty() && digits.chars().all(|c| c.is_digit(base))).then(|| u64::from_str_radix(digits, base).map_err(|_| ErrorScalarNumber::IntegerOutOfRange));
+	if let Some(value) = text.strip_prefix("0o").and_then(|d| parseInRadix(d, 8)) {
 		return value.map(Value::from);
 	}
-	if let Some(value) = text.strip_prefix("0x").and_then(|d| inRadix(d, 16)) {
+	if let Some(value) = text.strip_prefix("0x").and_then(|d| parseInRadix(d, 16)) {
 		return value.map(Value::from);
 	}
 	let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
 	if isDigits(unsigned) {
 		return match text.parse::<i64>() {
 			Ok(value) => Ok(Value::from(value)),
-			Err(_) => text.parse::<u64>().map(Value::from).map_err(|_| Refusal::IntegerOutOfRange),
+			Err(_) => text.parse::<u64>().map(Value::from).map_err(|_| ErrorScalarNumber::IntegerOutOfRange),
 		};
 	}
-	if isFloat(unsigned) {
-		let value: f64 = text.parse().map_err(|_| Refusal::NonFinite)?;
-		return Number::from_f64(value).map(Value::Number).ok_or(Refusal::NonFinite);
+	if _isFloat(unsigned) {
+		let value: f64 = text.parse().map_err(|_| ErrorScalarNumber::NonFinite)?;
+		return Number::from_f64(value).map(Value::Number).ok_or(ErrorScalarNumber::NonFinite);
 	}
-	Ok(Value::String(text.to_owned()))
+	return Ok(Value::String(text.to_owned()));
 }
 
-/// Whether `text` is one or more ASCII digits.
-///
-/// # Inputs
-/// - `text`: the text to test.
-///
-/// # Output
-/// Returns `false` for the empty text.
-fn isDigits(text: &str) -> bool {
-	!text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
-}
 
-/// Whether `text` is an unsigned float in the YAML core schema form.
+/// Checks whether `text` is an unsigned float in the YAML core schema form.
 ///
 /// The form is `\.[0-9]+|[0-9]+(\.[0-9]*)?` followed by an optional `[eE][-+]?[0-9]+`, unsigned.
 ///
@@ -426,9 +459,9 @@ fn isDigits(text: &str) -> bool {
 ///
 /// # Output
 /// Returns `true` when `text` has that form.
-fn isFloat(text: &str) -> bool {
+fn _isFloat(text: &str) -> bool {
 	let (mantissa, exponent) = match text.find(['e', 'E']) {
-		Some(i) => (&text[..i], Some(&text[i + 1..])),
+		Some(i) => (&text[.. i], Some(&text[i + 1 ..])),
 		None => (text, None),
 	};
 	let mantissaOk = match mantissa.split_once('.') {
@@ -438,10 +471,30 @@ fn isFloat(text: &str) -> bool {
 	};
 	let exponentOk = exponent.is_none_or(|e| {
 		let digits = e.strip_prefix(['+', '-']).unwrap_or(e);
-		isDigits(digits)
+		return isDigits(digits);
 	});
-	mantissaOk && exponentOk
+	return mantissaOk && exponentOk;
 }
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Checks whether `text` is one or more ASCII digits.
+///
+/// # Inputs
+/// - `text`: the text to test.
+///
+/// # Output
+/// Returns `false` for the empty text.
+fn isDigits(text: &str) -> bool {
+	return ! text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                            output                                             //
+// --------------------------------------------------------------------------------------------- //
+
 
 /// Serialises a [`Node`] with every string double-quoted.
 ///
@@ -450,7 +503,7 @@ struct Quoted<'a>(&'a Node);
 
 impl Serialize for Quoted<'_> {
 	fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-		match self.0 {
+		return match self.0 {
 			Node::Null => serializer.serialize_unit(),
 			Node::Bool(b) => serializer.serialize_bool(*b),
 			Node::Number(n) => n.serialize(serializer),
@@ -469,14 +522,26 @@ impl Serialize for Quoted<'_> {
 				}
 				map.end()
 			}
-		}
+		};
 	}
 }
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                             tests                                             //
+// --------------------------------------------------------------------------------------------- //
+
 
 #[cfg(test)]
 mod tests {
 	use super::*;
 	use crate::{FieldValue, Format, MacroMode, Profile};
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                            helpers                                            //
+// --------------------------------------------------------------------------------------------- //
+
 
 	/// The record of `formats::json` tests, written in YAML.
 	const exampleYaml: &str = r#"schemaVersion: 1
@@ -531,7 +596,7 @@ entries:
 	/// # Output
 	/// Returns the bibliography with its diagnostics, or the failure.
 	fn readWith(text: &str, options: &ParseOptions) -> Result<Parsed<Bibliography>, Failure> {
-		parse(text.as_bytes(), options)
+		return parse(text.as_bytes(), options);
 	}
 
 	/// Reads `text` with default options, panicking on failure.
@@ -542,7 +607,7 @@ entries:
 	/// # Output
 	/// Returns the bibliography.
 	fn read(text: &str) -> Bibliography {
-		readWith(text, &ParseOptions::default()).unwrap().value
+		return readWith(text, &ParseOptions::default()).unwrap().value;
 	}
 
 	/// Reads `text` permissively, panicking on failure.
@@ -552,31 +617,31 @@ entries:
 	///
 	/// # Output
 	/// Returns the bibliography with its diagnostics.
-	fn permissive(text: &str) -> Parsed<Bibliography> {
+	fn readPermissively(text: &str) -> Parsed<Bibliography> {
 		let options = ParseOptions { permissive: true, ..ParseOptions::default() };
-		readWith(text, &options).unwrap()
+		return readWith(text, &options).unwrap();
 	}
 
-	/// The codes of `diagnostics`, in order.
+	/// Returns the codes of `diagnostics`, in order.
 	///
 	/// # Inputs
 	/// - `diagnostics`: the diagnostics to list.
 	///
 	/// # Output
 	/// Returns the codes.
-	fn codes(diagnostics: &[Diagnostic]) -> Vec<&'static str> {
-		diagnostics.iter().map(Diagnostic::code).collect()
+	fn getCodes(diagnostics: &[Diagnostic]) -> Vec<&'static str> {
+		return diagnostics.iter().map(Diagnostic::getCode).collect();
 	}
 
-	/// The codes of the diagnostics of a failed read with default options.
+	/// Returns the codes of the diagnostics of a failed read with default options.
 	///
 	/// # Inputs
 	/// - `text`: the YAML document, which must fail to read.
 	///
 	/// # Output
 	/// Returns the codes of the failure's diagnostics.
-	fn failure(text: &str) -> Vec<&'static str> {
-		codes(&readWith(text, &ParseOptions::default()).unwrap_err().diagnostics)
+	fn getFailureCodes(text: &str) -> Vec<&'static str> {
+		return getCodes(&readWith(text, &ParseOptions::default()).unwrap_err().diagnostics);
 	}
 
 	/// Renders `bibliography` as YAML, panicking on failure.
@@ -588,7 +653,7 @@ entries:
 	/// # Output
 	/// Returns the YAML document.
 	fn writeYaml(bibliography: &Bibliography, options: &RenderOptions) -> String {
-		String::from_utf8(render(bibliography, options).unwrap().value).unwrap()
+		return String::from_utf8(render(bibliography, options).unwrap().value).unwrap();
 	}
 
 	/// Renders `bibliography` as JSON with default options, panicking on failure.
@@ -600,94 +665,40 @@ entries:
 	/// Returns the JSON document.
 	fn writeJson(bibliography: &Bibliography) -> String {
 		let out = crate::render(bibliography, Format::Json, &RenderOptions::default()).unwrap();
-		String::from_utf8(out.value).unwrap()
+		return String::from_utf8(out.value).unwrap();
 	}
 
-	/// A version 1 document with one entry whose fields are `fields` (YAML text).
-	fn entryWith(fields: &str) -> String {
-		format!("schemaVersion: 1\nentries:\n  - key: a\n    type: misc\n    fields:\n{fields}")
+	/// Builds a version 1 document with one entry.
+	///
+	/// # Inputs
+	/// - `fields`: the YAML text of the fields.
+	///
+	/// # Output
+	/// Returns the YAML document.
+	fn makeEntryWith(fields: &str) -> String {
+		return format!("schemaVersion: 1\nentries:\n  - key: a\n    type: misc\n    fields:\n{fields}");
 	}
 
-	/// The text of a field, which must be a plain text value.
-	fn textOf(bibliography: &Bibliography, name: &str) -> String {
-		match bibliography.entries()[0].get(name) {
+	/// Returns the text of a field of the first entry, panicking when it is not a plain text value.
+	///
+	/// # Inputs
+	/// - `bibliography`: the bibliography to read.
+	/// - `name`: the name of the field.
+	///
+	/// # Output
+	/// Returns the text.
+	fn getText(bibliography: &Bibliography, name: &str) -> String {
+		return match bibliography.getEntries()[0].get(name) {
 			Some(FieldValue::Text(text)) => text.clone(),
 			other => panic!("{name} is {other:?}"),
-		}
-	}
-
-	#[test]
-	fn plainScalarsInStringPositionsStayStrings() {
-		// YAML 1.1 would read these as booleans and numbers; the model reads the text.
-		let text = "- key: a\n  type: misc\n  fields:\n    note: no\n    volume: 01\n    \
-                    pages: 1e3\n    number: 1.10\n    month: on\n    year: yes\n    \
-                    code: 0x1F\n    sign: +12\n    digits: 1_000\n    word: off\n";
-		let bibliography = read(text);
-		for (name, expected) in [("note", "no"), ("volume", "01"), ("pages", "1e3"), ("number", "1.10"), ("month", "on"), ("year", "yes"), ("code", "0x1F"), ("sign", "+12"), ("digits", "1_000"), ("word", "off")] {
-			assert_eq!(textOf(&bibliography, name), expected, "{name}");
-		}
-		// The canonical output quotes them, so reading it back gives the same text.
-		let out = writeYaml(&bibliography, &RenderOptions::default());
-		assert!(out.contains("\"01\"") && out.contains("\"no\""), "{out}");
-		assert_eq!(read(&out), bibliography);
-	}
-
-	#[test]
-	fn quotedAndBlockScalarsAreStrings() {
-		let text = entryWith(concat!("      volume: \"01\"\n", "      note: !!str 01\n", "      abstract: |\n", "        line one\n",));
-		let bibliography = read(&text);
-		assert_eq!(textOf(&bibliography, "volume"), "01");
-		assert_eq!(textOf(&bibliography, "note"), "01");
-		assert_eq!(textOf(&bibliography, "abstract"), "line one\n");
-	}
-
-	#[test]
-	fn nullFormsAreRejectedWithAHint() {
-		for value in ["", " ~", " null"] {
-			let text = entryWith(&format!("      note:{value}\n"));
-			assert_eq!(failure(&text), ["schema.invalidType"], "{value:?}");
-		}
-	}
-
-	#[test]
-	fn version1ReadsNamesAsItsSchemaSays() {
-		let nameString = entryWith("      author: \"Doe, J.\"\n");
-		assert_eq!(failure(&nameString), ["schema.invalidType"]);
-		let plainName = entryWith("      author: Doe, J.\n");
-		assert_eq!(failure(&plainName), ["schema.invalidType"]);
-		let legacy = "- key: a\n  type: misc\n  fields:\n    author: Doe, J.\n";
-		let names = read(legacy).entries()[0].get("author").cloned();
-		assert!(matches!(names, Some(FieldValue::Names(_))), "{names:?}");
-	}
-
-	#[test]
-	fn legacyNameStringsAreParsedAsBibtexNames() {
-		let legacy = "- key: a\n  type: misc\n  fields:\n    author:\n      - \"Einstein, A.\"\n      - others\n";
-		let bibliography = read(legacy);
-		let Some(FieldValue::Names(list)) = bibliography.entries()[0].get("author") else {
-			panic!("author is not a name list");
 		};
-		assert_eq!(list.names().len(), 1);
-		assert!(list.isTruncated());
 	}
 
-	#[test]
-	fn schemaVersionAcceptsOneAndOnePointZero() {
-		let one = "schemaVersion: 1\nentries: []\n";
-		let float = "schemaVersion: 1.0\nentries: []\n";
-		assert!(readWith(one, &ParseOptions::default()).is_ok());
-		assert!(readWith(float, &ParseOptions::default()).is_ok());
-		assert_eq!(failure("schemaVersion: \"1\"\nentries: []\n"), ["schema.invalidVersion"]);
-		assert_eq!(failure("schemaVersion: 2\nentries: []\n"), ["schema.unsupportedVersion"]);
-	}
 
-	#[test]
-	fn othersMustBeTheBooleanTrue() {
-		let yes = "schemaVersion: 1\nentries:\n  - key: a\n    type: misc\n    fields:\n      author:\n        - others: yes\n";
-		assert_eq!(failure(yes), ["schema.invalidType"]);
-		let boolean = yes.replace("others: yes", "others: true");
-		assert_eq!(read(&boolean).entries().len(), 1);
-	}
+// --------------------------------------------------------------------------------------------- //
+//                                      reading and writing                                      //
+// --------------------------------------------------------------------------------------------- //
+
 
 	#[test]
 	fn exampleMatchesTheJsonReaderAndRoundTrips() {
@@ -708,8 +719,140 @@ entries:
 		let out = writeYaml(&bibliography, &options);
 		assert!(out.starts_with("- key: \"example2026\"\n"), "{out}");
 		let back = read(&out);
-		assert_eq!(textOf(&back, "month"), "jan");
+		assert_eq!(getText(&back, "month"), "jan");
 		assert_eq!(writeYaml(&back, &options), out);
+	}
+
+	#[test]
+	fn aByteOrderMarkIsDroppedAndBadUtf8Refused() {
+		let mut withBom = b"\xef\xbb\xbf".to_vec();
+		withBom.extend_from_slice(exampleYaml.as_bytes());
+		let bibliography = parse(&withBom, &ParseOptions::default()).unwrap().value;
+		assert_eq!(bibliography, read(exampleYaml));
+		let bad = b"schemaVersion: 1\nentries: [\xff]\n";
+		let codes = getCodes(&parse(bad, &ParseOptions::default()).unwrap_err().diagnostics);
+		assert_eq!(codes, ["encoding.notUtf8"]);
+	}
+
+	#[test]
+	fn version1ReadsNamesAsItsSchemaSays() {
+		let nameString = makeEntryWith("      author: \"Doe, J.\"\n");
+		assert_eq!(getFailureCodes(&nameString), ["schema.invalidType"]);
+		let plainName = makeEntryWith("      author: Doe, J.\n");
+		assert_eq!(getFailureCodes(&plainName), ["schema.invalidType"]);
+		let legacy = "- key: a\n  type: misc\n  fields:\n    author: Doe, J.\n";
+		let names = read(legacy).getEntries()[0].get("author").cloned();
+		assert!(matches!(names, Some(FieldValue::Names(_))), "{names:?}");
+	}
+
+	#[test]
+	fn legacyNameStringsAreParsedAsBibtexNames() {
+		let legacy = "- key: a\n  type: misc\n  fields:\n    author:\n      - \"Einstein, A.\"\n      - others\n";
+		let bibliography = read(legacy);
+		let Some(FieldValue::Names(list)) = bibliography.getEntries()[0].get("author") else {
+			panic!("author is not a name list");
+		};
+		assert_eq!(list.getNames().len(), 1);
+		assert!(list.isTruncated());
+	}
+
+	#[test]
+	fn schemaVersionAcceptsOneAndOnePointZero() {
+		let one = "schemaVersion: 1\nentries: []\n";
+		let float = "schemaVersion: 1.0\nentries: []\n";
+		assert!(readWith(one, &ParseOptions::default()).is_ok());
+		assert!(readWith(float, &ParseOptions::default()).is_ok());
+		assert_eq!(getFailureCodes("schemaVersion: \"1\"\nentries: []\n"), ["schema.invalidVersion"]);
+		assert_eq!(getFailureCodes("schemaVersion: 2\nentries: []\n"), ["schema.unsupportedVersion"]);
+	}
+
+	#[test]
+	fn othersMustBeTheBooleanTrue() {
+		let yes = "schemaVersion: 1\nentries:\n  - key: a\n    type: misc\n    fields:\n      author:\n        - others: yes\n";
+		assert_eq!(getFailureCodes(yes), ["schema.invalidType"]);
+		let boolean = yes.replace("others: yes", "others: true");
+		assert_eq!(read(&boolean).getEntries().len(), 1);
+	}
+
+	#[test]
+	fn permissiveReadingRepairsNamesAsJsonDoes() {
+		let text = makeEntryWith("      author: \"Doe, J.\"\n");
+		let parsed = readPermissively(&text);
+		assert!(parsed.diagnostics.iter().any(|d| d.getCode() == "schema.invalidType"));
+	}
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                            parser                                             //
+// --------------------------------------------------------------------------------------------- //
+
+
+	#[test]
+	fn anchorsAliasesTagsMergeKeysAndComplexKeysAreRejected() {
+		let anchor = makeEntryWith("      note: &a \"x\"\n");
+		assert_eq!(getFailureCodes(&anchor), ["yaml.anchor"]);
+		let alias = "schemaVersion: 1\nentries:\n  - key: a\n    type: misc\n    fields:\n      note: *a\n";
+		assert_eq!(getFailureCodes(alias), ["yaml.syntax"]);
+		let tag = makeEntryWith("      note: !custom x\n");
+		assert_eq!(getFailureCodes(&tag), ["yaml.tag"]);
+		let merge = "schemaVersion: 1\nentries:\n  - key: a\n    type: misc\n    fields:\n      <<: {note: x}\n";
+		assert_eq!(getFailureCodes(merge), ["yaml.mergeKey"]);
+		let complex = makeEntryWith("      ? [a]\n      : b\n");
+		assert_eq!(getFailureCodes(&complex), ["yaml.complexKey"]);
+	}
+
+	#[test]
+	fn duplicateKeysAreReportedAndSeveralDocumentsRefused() {
+		let duplicate = makeEntryWith("      note: a\n      note: b\n");
+		assert_eq!(getFailureCodes(&duplicate), ["schema.duplicateMember"]);
+		let documents = "schemaVersion: 1\nentries: []\n---\nschemaVersion: 1\nentries: []\n";
+		assert_eq!(getFailureCodes(documents), ["yaml.multipleDocuments"]);
+	}
+
+	#[test]
+	fn nestingIsLimited() {
+		let deep = format!("{}{}", "[".repeat(maxDepth + 1), "]".repeat(maxDepth + 1));
+		let text = format!("schemaVersion: 1\nextensions:\n  deep: {deep}\nentries: []\n");
+		assert_eq!(getFailureCodes(&text), ["yaml.nestingTooDeep"]);
+	}
+
+	#[test]
+	fn nullFormsAreRejectedWithAHint() {
+		for value in ["", " ~", " null"] {
+			let text = makeEntryWith(&format!("      note:{value}\n"));
+			assert_eq!(getFailureCodes(&text), ["schema.invalidType"], "{value:?}");
+		}
+	}
+
+	#[test]
+	fn quotedAndBlockScalarsAreStrings() {
+		let text = makeEntryWith(concat!("      volume: \"01\"\n", "      note: !!str 01\n", "      abstract: |\n", "        line one\n",));
+		let bibliography = read(&text);
+		assert_eq!(getText(&bibliography, "volume"), "01");
+		assert_eq!(getText(&bibliography, "note"), "01");
+		assert_eq!(getText(&bibliography, "abstract"), "line one\n");
+	}
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                         plain scalars                                         //
+// --------------------------------------------------------------------------------------------- //
+
+
+	#[test]
+	fn plainScalarsInStringPositionsStayStrings() {
+		// YAML 1.1 would read these as booleans and numbers; the model reads the text.
+		let text = "- key: a\n  type: misc\n  fields:\n    note: no\n    volume: 01\n    \
+                    pages: 1e3\n    number: 1.10\n    month: on\n    year: yes\n    \
+                    code: 0x1F\n    sign: +12\n    digits: 1_000\n    word: off\n";
+		let bibliography = read(text);
+		for (name, expected) in [("note", "no"), ("volume", "01"), ("pages", "1e3"), ("number", "1.10"), ("month", "on"), ("year", "yes"), ("code", "0x1F"), ("sign", "+12"), ("digits", "1_000"), ("word", "off")] {
+			assert_eq!(getText(&bibliography, name), expected, "{name}");
+		}
+		// The canonical output quotes them, so reading it back gives the same text.
+		let out = writeYaml(&bibliography, &RenderOptions::default());
+		assert!(out.contains("\"01\"") && out.contains("\"no\""), "{out}");
+		assert_eq!(read(&out), bibliography);
 	}
 
 	#[test]
@@ -723,66 +866,25 @@ entries:
 
 	#[test]
 	fn integersBeyond64BitsAreRejectedNotRounded() {
-		let above = entryWith("      pages: 18446744073709551616\n");
-		assert_eq!(failure(&above), ["yaml.integerOutOfRange"]);
+		let above = makeEntryWith("      pages: 18446744073709551616\n");
+		assert_eq!(getFailureCodes(&above), ["yaml.integerOutOfRange"]);
 		let below = "schemaVersion: 1\nextensions:\n  n: -9223372036854775809\nentries: []\n";
-		assert_eq!(failure(below), ["yaml.integerOutOfRange"]);
-		let hex = entryWith("      code: 0x1FFFFFFFFFFFFFFFF\n");
-		assert_eq!(failure(&hex), ["yaml.integerOutOfRange"]);
+		assert_eq!(getFailureCodes(below), ["yaml.integerOutOfRange"]);
+		let hex = makeEntryWith("      code: 0x1FFFFFFFFFFFFFFFF\n");
+		assert_eq!(getFailureCodes(&hex), ["yaml.integerOutOfRange"]);
 	}
 
 	#[test]
 	fn nonFiniteFloatsAreRejected() {
 		for value in [".inf", ".NaN", "1e999"] {
-			let text = entryWith(&format!("      pages: {value}\n"));
-			assert_eq!(failure(&text), ["yaml.nonFiniteFloat"], "{value}");
+			let text = makeEntryWith(&format!("      pages: {value}\n"));
+			assert_eq!(getFailureCodes(&text), ["yaml.nonFiniteFloat"], "{value}");
 		}
 	}
 
-	#[test]
-	fn anchorsAliasesTagsMergeKeysAndComplexKeysAreRejected() {
-		let anchor = entryWith("      note: &a \"x\"\n");
-		assert_eq!(failure(&anchor), ["yaml.anchor"]);
-		let alias = "schemaVersion: 1\nentries:\n  - key: a\n    type: misc\n    fields:\n      note: *a\n";
-		assert_eq!(failure(alias), ["yaml.syntax"]);
-		let tag = entryWith("      note: !custom x\n");
-		assert_eq!(failure(&tag), ["yaml.tag"]);
-		let merge = "schemaVersion: 1\nentries:\n  - key: a\n    type: misc\n    fields:\n      <<: {note: x}\n";
-		assert_eq!(failure(merge), ["yaml.mergeKey"]);
-		let complex = entryWith("      ? [a]\n      : b\n");
-		assert_eq!(failure(&complex), ["yaml.complexKey"]);
-	}
 
-	#[test]
-	fn duplicateKeysAreReportedAndSeveralDocumentsRefused() {
-		let duplicate = entryWith("      note: a\n      note: b\n");
-		assert_eq!(failure(&duplicate), ["schema.duplicateMember"]);
-		let documents = "schemaVersion: 1\nentries: []\n---\nschemaVersion: 1\nentries: []\n";
-		assert_eq!(failure(documents), ["yaml.multipleDocuments"]);
-	}
-
-	#[test]
-	fn aByteOrderMarkIsDroppedAndBadUtf8Refused() {
-		let mut withBom = b"\xef\xbb\xbf".to_vec();
-		withBom.extend_from_slice(exampleYaml.as_bytes());
-		let bibliography = parse(&withBom, &ParseOptions::default()).unwrap().value;
-		assert_eq!(bibliography, read(exampleYaml));
-		let bad = b"schemaVersion: 1\nentries: [\xff]\n";
-		let codes = codes(&parse(bad, &ParseOptions::default()).unwrap_err().diagnostics);
-		assert_eq!(codes, ["encoding.notUtf8"]);
-	}
-
-	#[test]
-	fn nestingIsLimited() {
-		let deep = format!("{}{}", "[".repeat(maxDepth + 1), "]".repeat(maxDepth + 1));
-		let text = format!("schemaVersion: 1\nextensions:\n  deep: {deep}\nentries: []\n");
-		assert_eq!(failure(&text), ["yaml.nestingTooDeep"]);
-	}
-
-	#[test]
-	fn permissiveReadingRepairsNamesAsJsonDoes() {
-		let text = entryWith("      author: \"Doe, J.\"\n");
-		let parsed = permissive(&text);
-		assert!(parsed.diagnostics.iter().any(|d| d.code() == "schema.invalidType"));
-	}
+// --------------------------------------------------------------------------------------------- //
 }
+
+
+// --------------------------------------------------------------------------------------------- //

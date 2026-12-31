@@ -1,6 +1,14 @@
-//! Scanning of the tokens inside a BibTeX command. All delimiters are ASCII, so scanning bytes never splits a UTF-8 character. Nothing here recurses: nesting is counted.
+//! Scanning of the tokens inside a BibTeX command.
+//! All delimiters are ASCII, so scanning bytes never splits a UTF-8 character.
+//! Nothing here recurses: nesting is counted.
 
 use std::ops::Range;
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                             errors                                            //
+// --------------------------------------------------------------------------------------------- //
+
 
 /// A syntax error at a byte offset.
 ///
@@ -11,18 +19,28 @@ pub(super) struct SyntaxError {
 	pub message: &'static str,
 }
 
-/// Whether `byte` ends an identifier: white space, and what BibTeX excludes from one.
+
+// --------------------------------------------------------------------------------------------- //
+//                                            scanning                                           //
+// --------------------------------------------------------------------------------------------- //
+
+
+/// Checks whether `byte` ends an identifier: white space, and what BibTeX excludes from one.
 ///
 /// # Inputs
 /// - `byte`: the byte to test.
 ///
 /// # Output
 /// Returns `true` if `byte` is ASCII white space or one of `"#%'(),={}`.
-pub(super) fn endsIdentifier(byte: u8) -> bool {
-	byte.is_ascii_whitespace() || b"\"#%'(),={}".contains(&byte)
+pub(super) fn isIdentifierEnd(byte: u8) -> bool {
+	return byte.is_ascii_whitespace() || b"\"#%'(),={}".contains(&byte);
 }
 
-/// The offsets, in order, of every `{` that no `}` closes. BibTeX counts every brace, so this does not depend on where a command starts.
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Gets the offsets, in order, of every `{` that no `}` closes.
+/// BibTeX counts every brace, so this does not depend on where a command starts.
 ///
 /// A `}` closes the most recent open `{`, and a `}` with nothing open is ignored.
 ///
@@ -31,7 +49,7 @@ pub(super) fn endsIdentifier(byte: u8) -> bool {
 ///
 /// # Output
 /// Returns the byte offsets of the `{` that remain open at the end of `text`, in increasing order.
-pub(super) fn unclosedBraces(text: &str) -> Vec<usize> {
+pub(super) fn findUnclosedBraces(text: &str) -> Vec<usize> {
 	let mut open = Vec::new();
 	for (i, byte) in text.bytes().enumerate() {
 		match byte {
@@ -42,14 +60,17 @@ pub(super) fn unclosedBraces(text: &str) -> Vec<usize> {
 			_ => {}
 		}
 	}
-	open
+	return open;
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// A position in the input.
 ///
 /// # Fields
 /// - `bytes`: the input text, as bytes.
-/// - `unclosed`: see [`unclosedBraces`]: a scan that meets one of them fails at once, so that recovery does not scan to the end of the input time and again.
+/// - `unclosed`: see [`findUnclosedBraces`]: a scan that meets one of them fails at once, so that recovery does not scan to the end of the input time and again.
 /// - `pos`: byte offset of the next byte to read.
 pub(super) struct Cursor<'a> {
 	bytes: &'a [u8],
@@ -57,18 +78,19 @@ pub(super) struct Cursor<'a> {
 	pub pos: usize,
 }
 
+
 impl<'a> Cursor<'a> {
 	/// Creates a cursor on `text` at byte offset `pos`.
 	///
 	/// # Inputs
 	/// - `text`: the input to read.
-	/// - `unclosed`: the offsets of the unclosed `{` in `text`, as given by [`unclosedBraces`].
+	/// - `unclosed`: the offsets of the unclosed `{` in `text`, as given by [`findUnclosedBraces`].
 	/// - `pos`: the byte offset to start from.
 	///
 	/// # Output
 	/// Returns the cursor, positioned at `pos`.
 	pub fn new(text: &'a str, unclosed: &'a [usize], pos: usize) -> Self {
-		Self { bytes: text.as_bytes(), unclosed, pos }
+		return Self { bytes: text.as_bytes(), unclosed, pos };
 	}
 
 	/// Returns the next byte without consuming it.
@@ -76,7 +98,7 @@ impl<'a> Cursor<'a> {
 	/// # Output
 	/// Returns `Some(byte)` at the current position, or `None` at the end of the input.
 	pub fn peek(&self) -> Option<u8> {
-		self.bytes.get(self.pos).copied()
+		return self.bytes.get(self.pos).copied();
 	}
 
 	/// Consumes the ASCII white space that is next.
@@ -94,7 +116,7 @@ impl<'a> Cursor<'a> {
 	pub fn eat(&mut self, byte: u8) -> bool {
 		let found = self.peek() == Some(byte);
 		self.pos += usize::from(found);
-		found
+		return found;
 	}
 
 	/// Consumes `byte` if it is next, or fails at the current position.
@@ -107,20 +129,20 @@ impl<'a> Cursor<'a> {
 	/// Returns `Ok(())` once `byte` has been consumed.
 	///
 	/// # Errors
-	/// Returns [SyntaxError] at the current position if `byte` is not next.
+	/// Returns [`SyntaxError`] at the current position if `byte` is not next.
 	pub fn expect(&mut self, byte: u8, message: &'static str) -> Result<(), SyntaxError> {
-		if self.eat(byte) { Ok(()) } else { Err(self.error(message)) }
+		if self.eat(byte) { return Ok(()); } else { return Err(self.buildError(message)); }
 	}
 
-	/// A syntax error at the current position.
+	/// Builds a syntax error at the current position.
 	///
 	/// # Inputs
 	/// - `message`: the description of the error.
 	///
 	/// # Output
-	/// Returns a [SyntaxError] whose offset is the current position.
-	pub fn error(&self, message: &'static str) -> SyntaxError {
-		SyntaxError { at: self.pos, message }
+	/// Returns a [`SyntaxError`] whose offset is the current position.
+	pub fn buildError(&self, message: &'static str) -> SyntaxError {
+		return SyntaxError { at: self.pos, message };
 	}
 
 	/// Consumes the bytes from the current position up to the first one for which `accept` fails.
@@ -135,10 +157,11 @@ impl<'a> Cursor<'a> {
 		while self.peek().is_some_and(&accept) {
 			self.pos += 1;
 		}
-		start..self.pos
+		return start .. self.pos;
 	}
 
-	/// Consumes a group from its opening `{` to the matching `}`. As in BibTeX, a backslash does not escape a brace.
+	/// Consumes a group from its opening `{` to the matching `}`.
+	/// As in BibTeX, a backslash does not escape a brace.
 	///
 	/// If the `{` is one of the unclosed braces, this fails at once and leaves the position unchanged.
 	///
@@ -146,8 +169,8 @@ impl<'a> Cursor<'a> {
 	/// Returns `Ok(())` with the position just after the matching `}`.
 	///
 	/// # Errors
-	/// Returns [SyntaxError] at the opening `{` if the group is never closed.
-	pub fn braced(&mut self) -> Result<(), SyntaxError> {
+	/// Returns [`SyntaxError`] at the opening `{` if the group is never closed.
+	pub fn scanBraced(&mut self) -> Result<(), SyntaxError> {
 		let open = self.pos;
 		let never = SyntaxError { at: open, message: "this `{` is never closed" };
 		if self.unclosed.binary_search(&open).is_ok() {
@@ -167,7 +190,7 @@ impl<'a> Cursor<'a> {
 				_ => {}
 			}
 		}
-		Err(never)
+		return Err(never);
 	}
 
 	/// Consumes a group from its opening `(` to the matching `)`, counting parentheses outside braces.
@@ -176,8 +199,9 @@ impl<'a> Cursor<'a> {
 	/// Returns `Ok(())` with the position just after the matching `)`.
 	///
 	/// # Errors
-	/// Returns [SyntaxError] if the input ends before the group is closed. The error is at the end of the input, not at the opening `(`.
-	pub fn parenthesised(&mut self) -> Result<(), SyntaxError> {
+	/// Returns [`SyntaxError`] if the input ends before the group is closed.
+	/// The error is at the end of the input, not at the opening `(`.
+	pub fn scanParenthesised(&mut self) -> Result<(), SyntaxError> {
 		let (mut braces, mut parentheses) = (0_usize, 0_usize);
 		while let Some(byte) = self.peek() {
 			self.pos += 1;
@@ -194,19 +218,21 @@ impl<'a> Cursor<'a> {
 				_ => {}
 			}
 		}
-		Err(self.error("this `(` is never closed"))
+		return Err(self.buildError("this `(` is never closed"));
 	}
 
 	/// Consumes a string from its opening `"` to the next `"` outside braces.
 	///
-	/// A `"` inside braces does not end the string. An unclosed `{` ends the scan at once, as in [`Cursor::braced`].
+	/// A `"` inside braces does not end the string.
+	/// An unclosed `{` ends the scan at once, as in [`Cursor::scanBraced`].
 	///
 	/// # Output
 	/// Returns `Ok(())` with the position just after the closing `"`.
 	///
 	/// # Errors
-	/// Returns [SyntaxError] at a `}` that has no `{` to match inside the string. Returns [SyntaxError] at the opening `"` if the string is never closed.
-	pub fn quoted(&mut self) -> Result<(), SyntaxError> {
+	/// Returns [`SyntaxError`] at a `}` that has no `{` to match inside the string.
+	/// Returns [`SyntaxError`] at the opening `"` if the string is never closed.
+	pub fn scanQuoted(&mut self) -> Result<(), SyntaxError> {
 		let open = self.pos;
 		self.pos += 1;
 		let mut depth = 0_usize;
@@ -218,12 +244,15 @@ impl<'a> Cursor<'a> {
 				}
 				b'{' if self.unclosed.binary_search(&self.pos).is_ok() => break,
 				b'{' => depth += 1,
-				b'}' if depth == 0 => return Err(self.error("unbalanced `}`")),
+				b'}' if depth == 0 => return Err(self.buildError("unbalanced `}`")),
 				b'}' => depth -= 1,
 				_ => {}
 			}
 			self.pos += 1;
 		}
-		Err(SyntaxError { at: open, message: "this string is never closed" })
+		return Err(SyntaxError { at: open, message: "this string is never closed" });
 	}
 }
+
+
+// --------------------------------------------------------------------------------------------- //

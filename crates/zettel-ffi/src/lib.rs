@@ -1,6 +1,7 @@
 //! C ABI of Zettel: the five functions declared in `include/zettel.h`, which documents the contract for C callers.
 //!
-//! The crate only translates between C and `zettel-core`. All `unsafe` code is here, in the functions that read the caller's pointers and in [`zettelResultFree`].
+//! The crate only translates between C and `zettel-core`.
+//! All `unsafe` code is here, in the functions that read the caller's pointers and in [`zettelResultFree`].
 //!
 //! - No panic crosses the boundary: every function catches it, and the work runs on a thread of its own, whose panics come back as values. Allocation failure aborts the process and cannot be caught.
 //! - Input is limited to [`maxInputLength`] bytes, and the work runs on a stack of `workerStack` bytes, so that the depth that `zettel-core` allows for nested input does not depend on the stack of the caller.
@@ -16,24 +17,48 @@ use std::panic::{self, AssertUnwindSafe};
 use std::{ptr, slice, thread};
 
 use serde_json::Value;
-use zettel_core::operations::execute::{FormatName, Input, NoOptions, Operation, Request, Response, execute, failureToJson};
+use zettel_core::operations::execute::{FormatName, Input, NoOptions, Operation, Request, Response, execute, encodeFailure};
 use zettel_core::{Diagnostic, Failure, Location, Severity};
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                           constants                                           //
+// --------------------------------------------------------------------------------------------- //
+
 
 /// The version of the C ABI, returned by [`zettelAbiVersion`].
 ///
-/// It changes when a symbol, a layout, a status, or the meaning of an argument changes. The request protocol and the interchange schema have versions of their own.
+/// It changes when a symbol, a layout, a status, or the meaning of an argument changes.
+/// The request protocol and the interchange schema have versions of their own.
 pub const currentAbiVersion: u32 = 1;
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The most bytes that an input or a request may have: 256 MiB.
 pub const maxInputLength: usize = 1 << 28;
 
-/// Stack of the thread on which a call does its work.
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Stack of the thread on which a call does its work, in bytes.
 const workerStack: usize = 8 << 20;
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The most bytes of a format name that are read, the terminating NUL included.
 const maxFormatLength: usize = 16;
 
-/// The `status` of a [`ZettelResult`]. The numbers up to 4 are the exit statuses of the command-line program.
+
+// --------------------------------------------------------------------------------------------- //
+//                                             types                                             //
+// --------------------------------------------------------------------------------------------- //
+
+
+/// The `status` of a [`ZettelResult`].
+///
+/// The numbers up to 4 are the exit statuses of the command-line program.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(i32)]
 pub enum Status {
@@ -51,7 +76,12 @@ pub enum Status {
 	Internal = 5,
 }
 
-/// Bytes owned by the library. An empty buffer is `{NULL, 0}`.
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Bytes owned by the library.
+///
+/// `data` points to `length` bytes; an empty buffer is `{NULL, 0}`.
 #[derive(Debug, Clone, Copy)]
 #[repr(C)]
 pub struct ZettelBuffer {
@@ -59,6 +89,39 @@ pub struct ZettelBuffer {
 	pub length: usize,
 }
 
+impl ZettelBuffer {
+	const empty: Self = Self { data: ptr::null_mut(), length: 0 };
+
+	/// Hands `bytes` over to the caller, as a boxed slice, so that pointer and length suffice to free it.
+	///
+	/// # Inputs
+	/// - `bytes`: the bytes to hand over.
+	///
+	/// # Output
+	/// Returns the buffer, `{NULL, 0}` when there are no bytes.
+	fn new(bytes: Vec<u8>) -> Self {
+		if bytes.is_empty() {
+			return Self::empty;
+		}
+		let length = bytes.len();
+		return Self { data: Box::into_raw(bytes.into_boxed_slice()).cast::<u8>(), length };
+	}
+
+	/// Releases the bytes of a buffer.
+	///
+	/// # Safety
+	/// The buffer must come from [`ZettelBuffer::new`], unchanged, and must not have been released.
+	unsafe fn free(self) {
+		if ! self.data.is_null() {
+			// SAFETY: by the contract of this function, these are the parts of a boxed slice that is still alive.
+			drop(unsafe { Box::from_raw(ptr::slice_from_raw_parts_mut(self.data, self.length)) });
+		}
+	}
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// What a call returns, to be released with [`zettelResultFree`].
 ///
 /// # Fields
@@ -73,69 +136,83 @@ pub struct ZettelResult {
 	pub diagnostics: ZettelBuffer,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The output and diagnostics of a call that succeeded, or why it did not.
 type Outcome = Result<(Vec<u8>, Vec<Diagnostic>), Failure>;
 
-impl ZettelBuffer {
-	const empty: Self = Self { data: ptr::null_mut(), length: 0 };
 
-	/// Hands `bytes` over to the caller, as a boxed slice, so that pointer and length suffice to free it.
-	fn new(bytes: Vec<u8>) -> Self {
-		if bytes.is_empty() {
-			return Self::empty;
-		}
-		let length = bytes.len();
-		Self { data: Box::into_raw(bytes.into_boxed_slice()).cast::<u8>(), length }
-	}
+// --------------------------------------------------------------------------------------------- //
+//                                           arguments                                           //
+// --------------------------------------------------------------------------------------------- //
 
-	/// Releases the bytes of a buffer.
-	///
-	/// # Safety
-	/// The buffer must come from [`ZettelBuffer::new`], unchanged, and must not have been released.
-	unsafe fn free(self) {
-		if !self.data.is_null() {
-			// SAFETY: by the contract of this function, these are the parts of a boxed slice that is still alive.
-			drop(unsafe { Box::from_raw(ptr::slice_from_raw_parts_mut(self.data, self.length)) });
-		}
-	}
+
+/// Builds a failure with one error.
+///
+/// # Inputs
+/// - `code`: its stable code.
+/// - `message`: human-readable description.
+///
+/// # Output
+/// Returns the failure.
+fn buildRefusal(code: &'static str, message: impl Into<String>) -> Failure {
+	return Diagnostic::new(code, Severity::Error, message).into();
 }
 
-/// A failure with one error.
-fn refusal(code: &'static str, message: impl Into<String>) -> Failure {
-	Diagnostic::new(code, Severity::Error, message).into()
-}
 
-/// The caller's input as a slice. With `length` 0 the pointer is not used.
+// --------------------------------------------------------------------------------------------- //
+//
+/// Gets the caller's input as a slice.
+///
+/// With `length` 0 the pointer is not used.
+///
+/// # Inputs
+/// - `data`: pointer to the bytes.
+/// - `length`: number of bytes.
+///
+/// # Output
+/// Returns the slice.
 ///
 /// # Errors
-/// Returns `request.tooLarge` when `length` exceeds [`maxInputLength`], and `request.invalid` when `data` is null and `length` is not 0. Neither reads `data`.
+/// Returns `request.tooLarge` when `length` exceeds [`maxInputLength`], and `request.invalid` when `data` is null and `length` is not 0, as a [`Failure`].
+/// Neither reads `data`.
 ///
 /// # Safety
 /// When `data` is not null and `length` is from 1 to [`maxInputLength`], `data` must point to `length` readable bytes that do not change while the slice is in use.
-unsafe fn inputBytes<'a>(data: *const u8, length: usize) -> Result<&'a [u8], Failure> {
+unsafe fn getInputBytes<'a>(data: *const u8, length: usize) -> Result<&'a [u8], Failure> {
 	if length > maxInputLength {
-		return Err(refusal("request.tooLarge", format!("the input has {length} bytes, more than {maxInputLength}")));
+		return Err(buildRefusal("request.tooLarge", format!("the input has {length} bytes, more than {maxInputLength}")));
 	}
 	if length == 0 {
 		return Ok(&[]);
 	}
 	if data.is_null() {
-		return Err(refusal("request.invalid", "the input is a null pointer with a length that is not 0"));
+		return Err(buildRefusal("request.invalid", "the input is a null pointer with a length that is not 0"));
 	}
 	// SAFETY: `data` is not null, `length` is far below `isize::MAX`, and the caller vouches for the bytes.
-	Ok(unsafe { slice::from_raw_parts(data, length) })
+	return Ok(unsafe { slice::from_raw_parts(data, length) });
 }
 
-/// The format that the NUL-terminated string `format` names: `bibtex`, `json`, or `yaml`.
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Gets the format that the NUL-terminated string `format` names: `bibtex`, `json`, or `yaml`.
+///
+/// # Inputs
+/// - `format`: the string.
+///
+/// # Output
+/// Returns the format.
 ///
 /// # Errors
-/// Returns `request.invalid` when `format` is null or is none of those names, which includes any string that is not UTF-8.
+/// Returns `request.invalid`, as a [`Failure`], when `format` is null or is none of those names, which includes any string that is not UTF-8.
 ///
 /// # Safety
 /// When `format` is not null, it must be readable up to its terminating NUL, or for `maxFormatLength` bytes.
-unsafe fn formatName(format: *const c_char) -> Result<FormatName, Failure> {
+unsafe fn getFormatName(format: *const c_char) -> Result<FormatName, Failure> {
 	if format.is_null() {
-		return Err(refusal("request.invalid", "the format is a null pointer"));
+		return Err(buildRefusal("request.invalid", "the format is a null pointer"));
 	}
 	let start = format.cast::<u8>();
 	let mut name = [0_u8; maxFormatLength];
@@ -149,95 +226,188 @@ unsafe fn formatName(format: *const c_char) -> Result<FormatName, Failure> {
 		name[length] = byte;
 		length += 1;
 	}
-	match &name[..length] {
+	return match &name[.. length] {
 		b"bibtex" => Ok(FormatName::Bibtex),
 		b"json" => Ok(FormatName::Json),
 		b"yaml" => Ok(FormatName::Yaml),
-		other => Err(refusal("request.invalid", format!("unknown format {:?}; the formats are bibtex, json, and yaml", String::from_utf8_lossy(other)))),
-	}
+		other => Err(buildRefusal("request.invalid", format!("unknown format {:?}; the formats are bibtex, json, and yaml", String::from_utf8_lossy(other)))),
+	};
 }
 
-/// The text of an input, which must be UTF-8.
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Gets the text of an input, which must be UTF-8.
+///
+/// # Inputs
+/// - `input`: the bytes.
+///
+/// # Output
+/// Returns an owned copy of the text.
 ///
 /// # Errors
-/// Returns `encoding.notUtf8`, as the readers of `zettel-core` do, with the place of the first bad byte.
-fn text(input: &[u8]) -> Result<String, Failure> {
-	match std::str::from_utf8(input) {
-		Ok(text) => Ok(text.to_owned()),
-		Err(error) => Err(Diagnostic::new("encoding.notUtf8", Severity::Error, "the input is not valid UTF-8").at(Location::fromOffset(input, error.valid_up_to())).into()),
-	}
+/// Returns `encoding.notUtf8`, as the readers of `zettel-core` do, with the place of the first bad byte, as a [`Failure`].
+fn getText(input: &[u8]) -> Result<String, Failure> {
+	let error = match std::str::from_utf8(input) {
+		Ok(text) => return Ok(text.to_owned()),
+		Err(error) => error,
+	};
+	let location = Location::buildFromOffset(input, error.valid_up_to());
+	return Err(Diagnostic::new("encoding.notUtf8", Severity::Error, "the input is not valid UTF-8").attachLocation(location).into());
 }
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                            results                                            //
+// --------------------------------------------------------------------------------------------- //
+
 
 /// Carries out a request and gives the text of its output.
-fn outputOf(request: &Request) -> Outcome {
+///
+/// # Inputs
+/// - `request`: the request.
+///
+/// # Output
+/// Returns the bytes of the output, empty when there is none, and the diagnostics.
+///
+/// # Errors
+/// Returns the [`Failure`] of [`execute`].
+fn computeOutput(request: &Request) -> Outcome {
 	let Response { output, diagnostics, .. } = execute(request)?;
-	Ok((output.unwrap_or_default().into_bytes(), diagnostics))
+	return Ok((output.unwrap_or_default().into_bytes(), diagnostics));
 }
 
-/// The status of a failure, from its first error, as the command-line program classifies it.
-fn statusOf(failure: &Failure) -> Status {
-	match failure.diagnostics.iter().find(|d| d.severity() == Severity::Error).map(Diagnostic::code) {
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Builds the result that reports an internal failure without depending on anything that could fail again.
+///
+/// # Output
+/// Returns a result of status [`Status::Internal`] with the diagnostic `internal.panic`.
+fn buildLastResort() -> ZettelResult {
+	let diagnostics = br#"[{"code":"internal.panic","severity":"error","message":"the library failed"}]"#;
+	return ZettelResult { status: Status::Internal as i32, output: ZettelBuffer::empty, diagnostics: ZettelBuffer::new(diagnostics.to_vec()) };
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Runs the body of every function that returns a result: reads the arguments with `arguments`, does their work on a thread of its own, and lets no panic out.
+///
+/// `arguments` runs on the thread of the caller, where the raw pointers are, and returns the work to be done on the worker.
+///
+/// # Inputs
+/// - `arguments`: reads the arguments and returns the work.
+///
+/// # Output
+/// Returns the result that crosses the boundary.
+fn runAtBoundary<W: FnOnce() -> Outcome + Send>(arguments: impl FnOnce() -> Result<W, Failure>) -> ZettelResult {
+	let call = AssertUnwindSafe(|| _buildResult(arguments().and_then(_runOnWorker)));
+	return panic::catch_unwind(call).unwrap_or_else(|_| buildLastResort());
+}
+
+
+/// Runs `work` on a thread with a stack of `workerStack` bytes.
+///
+/// # Inputs
+/// - `work`: what to run.
+///
+/// # Output
+/// Returns the outcome of `work`.
+///
+/// # Errors
+/// Returns `internal.panic` when `work` panics, with the message of the panic, and `internal.thread` when no thread can be started, as a [`Failure`].
+fn _runOnWorker(work: impl FnOnce() -> Outcome + Send) -> Outcome {
+	return thread::scope(|scope| {
+		let builder = thread::Builder::new().name("zettel".to_owned()).stack_size(workerStack);
+		let spawned = builder.spawn_scoped(scope, work);
+		let worker = spawned.map_err(|error| buildRefusal("internal.thread", format!("no thread could be started: {error}")))?;
+		return worker.join().unwrap_or_else(|payload| Err(buildRefusal("internal.panic", _getPanicMessage(payload.as_ref()))));
+	});
+}
+
+
+/// Gets what a panic said.
+///
+/// # Inputs
+/// - `payload`: the payload of the panic.
+///
+/// # Output
+/// Returns a message with the text of the panic, or `no message` when the payload is not a string.
+fn _getPanicMessage(payload: &(dyn Any + Send)) -> String {
+	let said = payload.downcast_ref::<&str>().copied().or_else(|| payload.downcast_ref::<String>().map(String::as_str));
+	return format!("the library panicked: {}", said.unwrap_or("no message"));
+}
+
+
+/// Turns an outcome into the buffers that cross the boundary.
+///
+/// # Inputs
+/// - `outcome`: what the work gave.
+///
+/// # Output
+/// Returns the result, or that of [`buildLastResort`] when the diagnostics cannot be written.
+fn _buildResult(outcome: Outcome) -> ZettelResult {
+	let (status, output, diagnostics) = match outcome {
+		Ok((output, diagnostics)) => (Status::Success, output, diagnostics),
+		Err(failed) => (_getStatus(&failed), Vec::new(), failed.diagnostics),
+	};
+	let Some(diagnostics) = _buildDiagnosticsJson(diagnostics) else {
+		return buildLastResort();
+	};
+	return ZettelResult { status: status as i32, output: ZettelBuffer::new(output), diagnostics: ZettelBuffer::new(diagnostics) };
+}
+
+
+/// Gets the status of a failure, from its first error, as the command-line program classifies it.
+///
+/// # Inputs
+/// - `failure`: the failure.
+///
+/// # Output
+/// Returns the status, which is [`Status::InvalidData`] for a code of no other class.
+fn _getStatus(failure: &Failure) -> Status {
+	return match failure.diagnostics.iter().find(|d| d.getSeverity() == Severity::Error).map(Diagnostic::getCode) {
 		Some(code) if code.starts_with("request.") => Status::Usage,
 		Some(code) if code.starts_with("convert.") => Status::Blocked,
 		Some(code) if code.starts_with("internal.") => Status::Internal,
 		_ => Status::InvalidData,
-	}
-}
-
-/// The JSON array of `diagnostics`, in the form that `zettel-core` gives them in a failure.
-fn diagnosticsJson(diagnostics: Vec<Diagnostic>) -> Option<Vec<u8>> {
-	let mut document: Value = serde_json::from_slice(&failureToJson(&Failure { diagnostics })).ok()?;
-	serde_json::to_vec(&document.get_mut("diagnostics")?.take()).ok()
-}
-
-/// The result that reports an internal failure without depending on anything that could fail again.
-fn lastResort() -> ZettelResult {
-	let diagnostics = br#"[{"code":"internal.panic","severity":"error","message":"the library failed"}]"#;
-	ZettelResult { status: Status::Internal as i32, output: ZettelBuffer::empty, diagnostics: ZettelBuffer::new(diagnostics.to_vec()) }
-}
-
-/// Turns an outcome into the buffers that cross the boundary.
-fn resultOf(outcome: Outcome) -> ZettelResult {
-	let (status, output, diagnostics) = match outcome {
-		Ok((output, diagnostics)) => (Status::Success, output, diagnostics),
-		Err(failed) => (statusOf(&failed), Vec::new(), failed.diagnostics),
 	};
-	match diagnosticsJson(diagnostics) {
-		Some(diagnostics) => ZettelResult { status: status as i32, output: ZettelBuffer::new(output), diagnostics: ZettelBuffer::new(diagnostics) },
-		None => lastResort(),
-	}
 }
 
-/// Runs `work` on a thread with a stack of `workerStack` bytes.
+
+/// Builds the JSON array of `diagnostics`, in the form that `zettel-core` gives them in a failure.
 ///
-/// # Errors
-/// Returns `internal.panic` when `work` panics, with the message of the panic, and `internal.thread` when no thread can be started.
-fn onWorker(work: impl FnOnce() -> Outcome + Send) -> Outcome {
-	thread::scope(|scope| {
-		let worker = thread::Builder::new().name("zettel".to_owned()).stack_size(workerStack).spawn_scoped(scope, work).map_err(|error| refusal("internal.thread", format!("no thread could be started: {error}")))?;
-		worker.join().unwrap_or_else(|payload| Err(refusal("internal.panic", panicMessage(payload.as_ref()))))
-	})
-}
-
-/// What a panic said.
-fn panicMessage(payload: &(dyn Any + Send)) -> String {
-	let said = payload.downcast_ref::<&str>().copied().or_else(|| payload.downcast_ref::<String>().map(String::as_str));
-	format!("the library panicked: {}", said.unwrap_or("no message"))
-}
-
-/// The body of every function that returns a result: reads the arguments with `arguments`, does their work on a thread of its own, and lets no panic out.
+/// # Inputs
+/// - `diagnostics`: the diagnostics.
 ///
-/// `arguments` runs on the thread of the caller, where the raw pointers are, and returns the work to be done on the worker.
-fn boundary<W: FnOnce() -> Outcome + Send>(arguments: impl FnOnce() -> Result<W, Failure>) -> ZettelResult {
-	panic::catch_unwind(AssertUnwindSafe(|| resultOf(arguments().and_then(onWorker)))).unwrap_or_else(|_| lastResort())
+/// # Output
+/// Returns the bytes of the array, or `None` when they cannot be written.
+fn _buildDiagnosticsJson(diagnostics: Vec<Diagnostic>) -> Option<Vec<u8>> {
+	let mut document: Value = serde_json::from_slice(&encodeFailure(&Failure { diagnostics })).ok()?;
+	return serde_json::to_vec(&document.get_mut("diagnostics")?.take()).ok();
 }
 
-/// The version of this ABI, [`currentAbiVersion`]. Call it before any other function.
+
+// --------------------------------------------------------------------------------------------- //
+//                                      exported functions                                       //
+// --------------------------------------------------------------------------------------------- //
+
+
+/// Gives the version of this ABI, [`currentAbiVersion`].
+///
+/// Call it before any other function.
+///
+/// # Output
+/// Returns the version.
 #[unsafe(no_mangle)]
 pub extern "C" fn zettelAbiVersion() -> u32 {
-	currentAbiVersion
+	return currentAbiVersion;
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Reads a bibliography and writes it as a version 1 JSON document, with the default, strict, options.
 ///
 /// # Inputs
@@ -248,16 +418,21 @@ pub extern "C" fn zettelAbiVersion() -> u32 {
 /// Returns the JSON document and the diagnostics, as a [`ZettelResult`].
 ///
 /// # Safety
-/// `input` must point to `length` readable bytes, or `length` must be 0. `format` must be null or a NUL-terminated string. Both must stay unchanged during the call.
+/// `input` must point to `length` readable bytes, or `length` must be 0.
+/// `format` must be null or a NUL-terminated string.
+/// Both must stay unchanged during the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn zettelParse(input: *const u8, length: usize, format: *const c_char) -> ZettelResult {
-	boundary(|| {
+	return runAtBoundary(|| {
 		// SAFETY: the contract of this function is that of both readers.
-		let (input, format) = unsafe { (inputBytes(input, length)?, formatName(format)?) };
-		Ok(move || outputOf(&Request::new(Operation::Parse(NoOptions {}), vec![Input { format, data: text(input)? }])))
-	})
+		let (input, format) = unsafe { (getInputBytes(input, length)?, getFormatName(format)?) };
+		return Ok(move || computeOutput(&Request::new(Operation::Parse(NoOptions {}), vec![Input { format, data: getText(input)? }])));
+	});
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Writes a JSON bibliography in the given format, with the default options, which allow no data loss.
 ///
 /// # Inputs
@@ -271,17 +446,20 @@ pub unsafe extern "C" fn zettelParse(input: *const u8, length: usize, format: *c
 /// As for [`zettelParse`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn zettelRender(input: *const u8, length: usize, format: *const c_char) -> ZettelResult {
-	boundary(|| {
+	return runAtBoundary(|| {
 		// SAFETY: the contract of this function is that of both readers.
-		let (input, format) = unsafe { (inputBytes(input, length)?, formatName(format)?) };
-		Ok(move || {
-			let mut request = Request::new(Operation::Render(NoOptions {}), vec![Input { format: FormatName::Json, data: text(input)? }]);
+		let (input, format) = unsafe { (getInputBytes(input, length)?, getFormatName(format)?) };
+		return Ok(move || {
+			let mut request = Request::new(Operation::Render(NoOptions {}), vec![Input { format: FormatName::Json, data: getText(input)? }]);
 			request.output.format = Some(format);
-			outputOf(&request)
-		})
-	})
+			return computeOutput(&request);
+		});
+	});
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Carries out a request of the protocol of [`zettel_core::operations::execute`], through which all options are given.
 ///
 /// # Inputs
@@ -291,24 +469,30 @@ pub unsafe extern "C" fn zettelRender(input: *const u8, length: usize, format: *
 /// Returns a [`ZettelResult`] whose `output` is the response, `{"protocolVersion", "output", "report", "diagnostics"}`, and whose `diagnostics` repeats those of the response.
 ///
 /// # Safety
-/// `request` must point to `length` readable bytes, or `length` must be 0. They must stay unchanged during the call.
+/// `request` must point to `length` readable bytes, or `length` must be 0.
+/// They must stay unchanged during the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn zettelExecute(request: *const u8, length: usize) -> ZettelResult {
-	boundary(|| {
+	return runAtBoundary(|| {
 		// SAFETY: the contract of this function is that of the reader.
-		let request = unsafe { inputBytes(request, length)? };
-		Ok(move || {
-			let response = execute(&Request::fromJson(request)?)?;
-			let output = response.toJson();
+		let request = unsafe { getInputBytes(request, length)? };
+		return Ok(move || {
+			let response = execute(&Request::parseJson(request)?)?;
+			let output = response.encodeJson();
 			if output.is_empty() {
-				return Err(refusal("internal.serialise", "the response could not be written"));
+				return Err(buildRefusal("internal.serialise", "the response could not be written"));
 			}
-			Ok((output, response.diagnostics))
-		})
-	})
+			return Ok((output, response.diagnostics));
+		});
+	});
 }
 
-/// Releases the buffers of a result. A result of zeros, or one with empty buffers, is accepted.
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Releases the buffers of a result.
+///
+/// A result of zeros, or one with empty buffers, is accepted.
 ///
 /// # Inputs
 /// - `result`: a result of [`zettelParse`], [`zettelRender`], or [`zettelExecute`], with its pointers and lengths unchanged.
@@ -327,5 +511,14 @@ pub unsafe extern "C" fn zettelResultFree(result: ZettelResult) {
 	}));
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//                                             tests                                             //
+// --------------------------------------------------------------------------------------------- //
+
+
 #[cfg(test)]
 mod tests;
+
+
+// --------------------------------------------------------------------------------------------- //

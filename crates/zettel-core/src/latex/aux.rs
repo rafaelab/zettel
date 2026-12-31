@@ -6,9 +6,15 @@ use serde::Serialize;
 
 use crate::{Diagnostic, Failure, Parsed, Severity};
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The most files that `\@input` may name, so that a resolver cannot be driven for ever.
 const maxInputs: usize = 1000;
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// What a `.aux` file and the files that it includes say about the bibliography.
 ///
 /// # Fields
@@ -29,63 +35,26 @@ pub struct AuxData {
 	pub biblatex: bool,
 }
 
-/// Returns the commands on one line, in order, with the name and the argument of each.
-///
-/// Only `\citation`, `\bibdata`, `\bibstyle` and `\@input` are returned. The argument runs to the first `}` after its `{`. A command whose `}` is missing from the line is not returned, and neither is any command after it on that line. The line is read once: a command inside the argument of another is not looked for.
-///
-/// # Inputs
-/// - `line`: one line of a `.aux` file.
-///
-/// # Output
-/// Returns an iterator of `(name, argument)` pairs, where `name` is the command without its backslash and `argument` is the text between its braces, borrowed from `line`.
-fn commands(line: &str) -> impl Iterator<Item = (&str, &str)> {
-	// The first `}` at or after the last argument looked at.
-	let mut close = 0;
-	let mut end = 0;
-	line.match_indices('\\').filter_map(move |(i, _)| {
-		if i < end {
-			return None;
-		}
-		let rest = &line[i + 1..];
-		let (name, argument) = ["citation", "bibdata", "bibstyle", "@input"].into_iter().find_map(|name| Some((name, rest.strip_prefix(name)?.strip_prefix('{')?)))?;
-		let start = line.len() - argument.len();
-		if close < start {
-			close = start + argument.find('}').unwrap_or(argument.len());
-		}
-		if close == line.len() {
-			return None;
-		}
-		end = close;
-		Some((name, &line[start..close]))
-	})
-}
 
-/// Splits the argument of `\citation` or `\bibdata` into its items.
+// --------------------------------------------------------------------------------------------- //
+//
+/// Reads the main `.aux` file, and at each `\@input` the text that `resolve` gives for the name written there.
+/// As for LaTeX, such a name is relative to the directory of the main file.
+/// A file that `resolve` does not give is reported and listed in [`AuxData::missingInputs`]; a file is read only once.
 ///
-/// Items are separated by commas. Surrounding white space is removed, and empty items are dropped.
-///
-/// # Inputs
-/// - `argument`: the text between the braces of the command.
-///
-/// # Output
-/// Returns an iterator of the non-empty, trimmed items, borrowed from `argument`.
-fn items(argument: &str) -> impl Iterator<Item = &str> {
-	argument.split(',').map(str::trim).filter(|s| !s.is_empty())
-}
-
-/// Reads the main `.aux` file, and at each `\@input` the text that `resolve` gives for the name written there. As for LaTeX, such a name is relative to the directory of the main file. A file that `resolve` does not give is reported and listed in [`AuxData::missingInputs`]; a file is read only once.
-///
-/// The text of an included file is read in place of the `\@input` line, before the rest of the file that named it. Each name is passed to `resolve` once, however often it is named.
+/// The text of an included file is read in place of the `\@input` line, before the rest of the file that named it.
+/// Each name is passed to `resolve` once, however often it is named.
 ///
 /// # Inputs
 /// - `main`: the text of the main `.aux` file.
-/// - `resolve`: gives the text of the file for a name written in `\@input`, or `None` when there is no such file. The name is passed as written.
+/// - `resolve`: gives the text of the file for a name written in `\@input`, or `None` when there is no such file.
+///   The name is passed as written.
 ///
 /// # Output
 /// Returns the [`AuxData`] read from the main file and the files it includes, with a warning for each missing file, and one more when the file is for `biblatex`.
 ///
 /// # Errors
-/// Returns [Failure] when `\@input` names more than `maxInputs` distinct files.
+/// Returns [`Failure`] when `\@input` names more than `maxInputs` distinct files.
 pub fn parseAux(main: &str, mut resolve: impl FnMut(&str) -> Option<String>) -> Result<Parsed<AuxData>, Failure> {
 	let mut data = AuxData::default();
 	let mut diagnostics = Vec::new();
@@ -98,10 +67,10 @@ pub fn parseAux(main: &str, mut resolve: impl FnMut(&str) -> Option<String>) -> 
 	while let Some(line) = lines.pop() {
 		data.biblatex |= line.contains("\\abx@aux@");
 		let mut included = Vec::new();
-		for (name, argument) in commands(&line) {
+		for (name, argument) in _iterateCommands(&line) {
 			match name {
 				"citation" => {
-					for key in items(argument) {
+					for key in _splitItems(argument) {
 						if key == "*" {
 							data.citeAll.get_or_insert(data.citations.len());
 						} else if cited.insert(key.to_owned()) {
@@ -110,7 +79,7 @@ pub fn parseAux(main: &str, mut resolve: impl FnMut(&str) -> Option<String>) -> 
 					}
 				}
 				"bibdata" => {
-					for source in items(argument) {
+					for source in _splitItems(argument) {
 						if sources.insert(source.to_owned()) {
 							data.bibdata.push(source.to_owned());
 						}
@@ -126,7 +95,7 @@ pub fn parseAux(main: &str, mut resolve: impl FnMut(&str) -> Option<String>) -> 
 		// Reversed, so that the first file named is on top of the stack.
 		let mut found = Vec::new();
 		for name in included {
-			if !visited.insert(name.clone()) {
+			if ! visited.insert(name.clone()) {
 				continue;
 			}
 			if visited.len() > maxInputs {
@@ -151,5 +120,58 @@ pub fn parseAux(main: &str, mut resolve: impl FnMut(&str) -> Option<String>) -> 
 		let message = "this `.aux` file is for biblatex, which is not supported";
 		diagnostics.push(Diagnostic::new("aux.biblatex", Severity::Warning, message));
 	}
-	Ok(Parsed { value: data, diagnostics })
+	return Ok(Parsed { value: data, diagnostics });
 }
+
+
+/// Returns the commands on one line, in order, with the name and the argument of each.
+///
+/// Only `\citation`, `\bibdata`, `\bibstyle` and `\@input` are returned.
+/// The argument runs to the first `}` after its `{`.
+/// A command whose `}` is missing from the line is not returned, and neither is any command after it on that line.
+/// The line is read once: a command inside the argument of another is not looked for.
+///
+/// # Inputs
+/// - `line`: one line of a `.aux` file.
+///
+/// # Output
+/// Returns an iterator of `(name, argument)` pairs, where `name` is the command without its backslash and `argument` is the text between its braces, borrowed from `line`.
+fn _iterateCommands(line: &str) -> impl Iterator<Item = (&str, &str)> {
+	// The first `}` at or after the last argument looked at.
+	let mut close = 0;
+	let mut end = 0;
+	return line.match_indices('\\').filter_map(move |(i, _)| {
+		if i < end {
+			return None;
+		}
+		let rest = &line[i + 1 ..];
+		let (name, argument) = ["citation", "bibdata", "bibstyle", "@input"].into_iter().find_map(|name| Some((name, rest.strip_prefix(name)?.strip_prefix('{')?)))?;
+		let start = line.len() - argument.len();
+		if close < start {
+			close = start + argument.find('}').unwrap_or(argument.len());
+		}
+		if close == line.len() {
+			return None;
+		}
+		end = close;
+		return Some((name, &line[start .. close]));
+	});
+}
+
+
+/// Splits the argument of `\citation` or `\bibdata` into its items.
+///
+/// Items are separated by commas.
+/// Surrounding white space is removed, and empty items are dropped.
+///
+/// # Inputs
+/// - `argument`: the text between the braces of the command.
+///
+/// # Output
+/// Returns an iterator of the non-empty, trimmed items, borrowed from `argument`.
+fn _splitItems(argument: &str) -> impl Iterator<Item = &str> {
+	return argument.split(',').map(str::trim).filter(|s| ! s.is_empty());
+}
+
+
+// --------------------------------------------------------------------------------------------- //

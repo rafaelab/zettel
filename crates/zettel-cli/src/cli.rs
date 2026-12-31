@@ -1,4 +1,5 @@
-//! Command-line syntax: the arguments of each subcommand, and the mapping of their values to the core's types. The handlers are in `commands`.
+//! Command-line syntax: the arguments of each subcommand, and the mapping of their values to the core's types.
+//! The handlers are in `commands`.
 
 use std::path::PathBuf;
 
@@ -11,6 +12,12 @@ use zettel_core::operations::merge::ConflictPolicy;
 use zettel_core::operations::normalise::MonthStyle;
 use zettel_core::operations::rekey::Scope;
 
+
+// --------------------------------------------------------------------------------------------- //
+//                                          command line                                         //
+// --------------------------------------------------------------------------------------------- //
+
+
 const exitStatus: &str = "\
 Exit status:
   0  success
@@ -22,6 +29,9 @@ Exit status:
 Output files are written atomically, and only when the operation succeeds.
 An input is replaced only with --in-place.";
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The `zettel` command line.
 #[derive(Debug, Parser)]
 #[command(
@@ -39,6 +49,9 @@ pub struct Cli {
 	pub command: Command,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The subcommands.
 #[derive(Debug, Subcommand)]
 pub enum Command {
@@ -48,7 +61,8 @@ pub enum Command {
 	/// BibTeX to BibTeX reformats the file and keeps its comments and free text.
 	#[command(visible_alias = "format")]
 	Convert(ConvertArgs),
-	/// Check a bibliography. Prints `{"valid": ...}` and exits 1 when it is not valid.
+	/// Check a bibliography.
+	/// Prints `{"valid": ...}` and exits 1 when it is not valid.
 	Validate(ValidateArgs),
 	/// Normalise journals, months, field order, or empty fields.
 	Normalise(NormaliseArgs),
@@ -58,9 +72,11 @@ pub enum Command {
 	Search(SearchArgs),
 	/// Print the one entry with a key or a position.
 	Get(GetArgs),
-	/// Merge several bibliographies. The policy for shared keys is required.
+	/// Merge several bibliographies.
+	/// The policy for shared keys is required.
 	Merge(MergeArgs),
-	/// Report likely duplicates as JSON on standard output. Changes nothing.
+	/// Report likely duplicates as JSON on standard output.
+	/// Changes nothing.
 	Duplicates(DuplicatesArgs),
 	/// Remove duplicates, by a policy that is required.
 	Deduplicate(DeduplicateArgs),
@@ -79,6 +95,12 @@ pub enum Command {
 	Fetch(FetchArgs),
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//                                           arguments                                           //
+// --------------------------------------------------------------------------------------------- //
+
+
 /// Arguments of `fetch`.
 #[cfg(feature = "fetch")]
 #[derive(Debug, Args)]
@@ -92,6 +114,9 @@ pub struct FetchArgs {
 	pub write: WriteArgs,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Options that read bibliographies.
 #[derive(Debug, Args)]
 pub struct ParseArgs {
@@ -103,29 +128,40 @@ pub struct ParseArgs {
 	pub nameFields: Vec<String>,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Input format and the options that read it.
 #[derive(Debug, Args)]
 pub struct ReadArgs {
-	/// Format of the inputs: bib, json, or yaml. Without it, the extension of each input.
+	/// Format of the inputs: bib, json, or yaml.
+	/// Without it, the extension of each input.
 	#[arg(long, value_name = "FORMAT", value_parser = parseFormat)]
 	pub from: Option<FormatName>,
 	#[command(flatten)]
 	pub parse: ParseArgs,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Where and how a bibliography is written.
 #[derive(Debug, Args)]
 pub struct WriteArgs {
-	/// Output file. Without it, or with `-`, the result goes to standard output.
+	/// Output file.
+	/// Without it, or with `-`, the result goes to standard output.
 	#[arg(short, long, value_name = "PATH", conflicts_with = "inPlace")]
 	pub output: Option<PathBuf>,
-	/// Replace the input file. Needs exactly one input, which is not standard input.
+	/// Replace the input file.
+	/// Needs exactly one input, which is not standard input.
 	#[arg(long)]
 	pub inPlace: bool,
-	/// Output format: bib, json, or yaml. Without it, the extension of the output file, or else the input format.
+	/// Output format: bib, json, or yaml.
+	/// Without it, the extension of the output file, or else the input format.
 	#[arg(long, value_name = "FORMAT", value_parser = parseFormat)]
 	pub to: Option<FormatName>,
-	/// Shape of JSON and YAML output. Without it, version1, or with --in-place the shape of the input.
+	/// Shape of JSON and YAML output.
+	/// Without it, version1, or with --in-place the shape of the input.
 	#[arg(long, value_name = "PROFILE", value_enum)]
 	pub profile: Option<ProfileArg>,
 	/// Whether `@string` macros are kept or expanded in the output.
@@ -139,6 +175,9 @@ pub struct WriteArgs {
 	pub texAccents: bool,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Arguments of `convert`.
 #[derive(Debug, Args)]
 pub struct ConvertArgs {
@@ -150,6 +189,9 @@ pub struct ConvertArgs {
 	pub write: WriteArgs,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Arguments of `validate`.
 #[derive(Debug, Args)]
 pub struct ValidateArgs {
@@ -159,6 +201,9 @@ pub struct ValidateArgs {
 	pub read: ReadArgs,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Arguments of `normalise`.
 #[derive(Debug, Args)]
 pub struct NormaliseArgs {
@@ -182,12 +227,16 @@ pub struct NormaliseArgs {
 	pub write: WriteArgs,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Arguments of `sort`.
 #[derive(Debug, Args)]
 pub struct SortArgs {
 	/// Input file, or `-` for standard input.
 	pub input: PathBuf,
-	/// A criterion, most significant first: `key`, `type`, `year`, `author`, or a field name (repeatable). Without one, the key.
+	/// A criterion, most significant first: `key`, `type`, `year`, `author`, or a field name (repeatable).
+	/// Without one, the key.
 	#[arg(long, value_name = "CRITERION")]
 	pub by: Vec<String>,
 	/// Reverse the order.
@@ -199,6 +248,9 @@ pub struct SortArgs {
 	pub write: WriteArgs,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Arguments of `search`.
 #[derive(Debug, Args)]
 pub struct SearchArgs {
@@ -225,6 +277,9 @@ pub struct SearchArgs {
 	pub write: WriteArgs,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Arguments of `get`.
 #[derive(Debug, Args)]
 #[command(group(ArgGroup::new("selector").required(true).args(["key", "position"])))]
@@ -243,6 +298,9 @@ pub struct GetArgs {
 	pub write: WriteArgs,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Arguments of `merge`.
 #[derive(Debug, Args)]
 pub struct MergeArgs {
@@ -264,18 +322,25 @@ pub struct MergeArgs {
 	pub write: WriteArgs,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Arguments of `duplicates`.
 #[derive(Debug, Args)]
 pub struct DuplicatesArgs {
 	/// Input file, or `-` for standard input.
 	pub input: PathBuf,
-	/// Similarity of titles, from 0 to 1. Without it, the core's default (0.95).
+	/// Similarity of titles, from 0 to 1.
+	/// Without it, the core's default (0.95).
 	#[arg(long, value_name = "T")]
 	pub threshold: Option<f64>,
 	#[command(flatten)]
 	pub read: ReadArgs,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Arguments of `deduplicate`.
 #[derive(Debug, Args)]
 pub struct DeduplicateArgs {
@@ -287,7 +352,8 @@ pub struct DeduplicateArgs {
 	/// Which value to keep when `combine` finds values that differ.
 	#[arg(long, value_name = "SIDE", value_enum)]
 	pub prefer: Option<PreferArg>,
-	/// Similarity of titles, from 0 to 1. Without it, the core's default (0.95).
+	/// Similarity of titles, from 0 to 1.
+	/// Without it, the core's default (0.95).
 	#[arg(long, value_name = "T")]
 	pub threshold: Option<f64>,
 	/// Write the entries that were dropped or combined, as JSON, to this file, or with `-` to standard output when the result goes to a file.
@@ -299,6 +365,9 @@ pub struct DeduplicateArgs {
 	pub write: WriteArgs,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Arguments of `keys`.
 #[derive(Debug, Args)]
 pub struct KeysArgs {
@@ -307,10 +376,12 @@ pub struct KeysArgs {
 	/// Which entries get a new key: those without a generated key, or all of them.
 	#[arg(long, value_name = "SCOPE", value_enum, default_value_t = ScopeArg::NonConforming)]
 	pub scope: ScopeArg,
-	/// An entry to re-key, by position counting from 0 (repeatable). Overrides `--scope`.
+	/// An entry to re-key, by position counting from 0 (repeatable).
+	/// Overrides `--scope`.
 	#[arg(long, value_name = "N")]
 	pub position: Vec<usize>,
-	/// Use this key instead of a generated one. Needs exactly one entry.
+	/// Use this key instead of a generated one.
+	/// Needs exactly one entry.
 	#[arg(long, value_name = "KEY")]
 	pub forcedKey: Option<String>,
 	/// A key in use elsewhere, which generated keys must avoid (repeatable).
@@ -322,19 +393,29 @@ pub struct KeysArgs {
 	pub write: WriteArgs,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Arguments of `aux`.
 #[derive(Debug, Args)]
 pub struct AuxArgs {
-	/// The `.aux` file. The files it includes with `\@input` are read beside it.
+	/// The `.aux` file.
+	/// The files it includes with `\@input` are read beside it.
 	pub aux: PathBuf,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Arguments of `bbl`.
 #[derive(Debug, Args)]
 pub struct BblArgs {
-	/// The `.aux` file. Its libraries are read beside it.
+	/// The `.aux` file.
+	/// Its libraries are read beside it.
 	pub aux: PathBuf,
-	/// Output file. Without it, the `.bbl` file beside the `.aux` file. `-` is standard output.
+	/// Output file.
+	/// Without it, the `.bbl` file beside the `.aux` file.
+	/// `-` is standard output.
 	#[arg(short, long, value_name = "PATH")]
 	pub output: Option<PathBuf>,
 	/// Bibliography style: `auto` (the one the `.aux` file names), or one of the styles that Zettel knows.
@@ -344,6 +425,9 @@ pub struct BblArgs {
 	pub parse: ParseArgs,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Arguments of `cited`.
 #[derive(Debug, Args)]
 pub struct CitedArgs {
@@ -357,12 +441,21 @@ pub struct CitedArgs {
 	pub write: WriteArgs,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Arguments of `bbl-keys`.
 #[derive(Debug, Args)]
 pub struct BblKeysArgs {
 	/// The `.bbl` file.
 	pub bbl: PathBuf,
 }
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                         option values                                         //
+// --------------------------------------------------------------------------------------------- //
+
 
 /// How diagnostics are written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -373,6 +466,9 @@ pub enum DiagnosticsMode {
 	Json,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Shape of JSON and YAML output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum ProfileArg {
@@ -384,6 +480,9 @@ pub enum ProfileArg {
 	ZettelJl2,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Whether `@string` macros are kept or expanded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum MacroArg {
@@ -391,6 +490,9 @@ pub enum MacroArg {
 	Expand,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Month spelling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum MonthArg {
@@ -400,6 +502,9 @@ pub enum MonthArg {
 	Number,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Policy for merging, with every conflict policy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum ConflictArg {
@@ -415,7 +520,11 @@ pub enum ConflictArg {
 	Combine,
 }
 
-/// Policy for removing duplicates. Unlike a merge, duplicates cannot be renamed.
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Policy for removing duplicates.
+/// Unlike a merge, duplicates cannot be renamed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum DuplicateArg {
 	/// Fail if there are duplicates.
@@ -428,6 +537,9 @@ pub enum DuplicateArg {
 	Combine,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Which value `combine` keeps when two differ.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum PreferArg {
@@ -435,6 +547,9 @@ pub enum PreferArg {
 	Last,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Which entries `keys` re-keys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum ScopeArg {
@@ -444,73 +559,91 @@ pub enum ScopeArg {
 	All,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//                                          conversions                                          //
+// --------------------------------------------------------------------------------------------- //
+
+
 impl From<ProfileArg> for ProfileName {
 	fn from(value: ProfileArg) -> Self {
-		match value {
+		return match value {
 			ProfileArg::Version1 => Self::Version1,
 			ProfileArg::ZettelJl2 => Self::ZettelJl2,
-		}
+		};
 	}
 }
+
 
 impl From<MacroArg> for MacroName {
 	fn from(value: MacroArg) -> Self {
-		match value {
+		return match value {
 			MacroArg::Keep => Self::Keep,
 			MacroArg::Expand => Self::Expand,
-		}
+		};
 	}
 }
+
 
 impl From<MonthArg> for MonthStyle {
 	fn from(value: MonthArg) -> Self {
-		match value {
+		return match value {
 			MonthArg::Abbreviation => Self::Abbreviation,
 			MonthArg::Number => Self::Number,
-		}
+		};
 	}
 }
 
+
 impl From<ConflictArg> for ConflictPolicy {
 	fn from(value: ConflictArg) -> Self {
-		match value {
+		return match value {
 			ConflictArg::Error => Self::Error,
 			ConflictArg::KeepFirst => Self::KeepFirst,
 			ConflictArg::KeepLast => Self::KeepLast,
 			ConflictArg::Rename => Self::Rename,
 			ConflictArg::Combine => Self::Combine,
-		}
+		};
 	}
 }
 
+
 impl From<DuplicateArg> for DuplicatePolicy {
 	fn from(value: DuplicateArg) -> Self {
-		match value {
+		return match value {
 			DuplicateArg::Error => Self::Error,
 			DuplicateArg::KeepFirst => Self::KeepFirst,
 			DuplicateArg::KeepLast => Self::KeepLast,
 			DuplicateArg::Combine => Self::Combine,
-		}
+		};
 	}
 }
+
 
 impl From<PreferArg> for Prefer {
 	fn from(value: PreferArg) -> Self {
-		match value {
+		return match value {
 			PreferArg::First => Self::First,
 			PreferArg::Last => Self::Last,
-		}
+		};
 	}
 }
 
+
 impl From<ScopeArg> for Scope {
 	fn from(value: ScopeArg) -> Self {
-		match value {
+		return match value {
 			ScopeArg::NonConforming => Self::NonConforming,
 			ScopeArg::All => Self::All,
-		}
+		};
 	}
 }
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                         value parsers                                         //
+// --------------------------------------------------------------------------------------------- //
+
 
 /// Reads a format name as the user writes it: `bib`, `bibtex`, `json`, `yaml` or `yml`.
 ///
@@ -523,24 +656,33 @@ impl From<ScopeArg> for Scope {
 /// # Errors
 /// Returns `Err` with a message that lists the choices when `text` names no known format.
 fn parseFormat(text: &str) -> Result<FormatName, String> {
-	match text.to_ascii_lowercase().as_str() {
+	return match text.to_ascii_lowercase().as_str() {
 		"bib" | "bibtex" => Ok(FormatName::Bibtex),
 		"json" => Ok(FormatName::Json),
 		"yaml" | "yml" => Ok(FormatName::Yaml),
 		_ => Err(format!("unknown format {text:?}: choose bib, json, or yaml")),
-	}
+	};
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Accepts `auto` or a style that the core knows, ignoring case.
 ///
 /// # Inputs
 /// - `text`: the style name given on the command line.
 ///
 /// # Output
-/// Returns `text` unchanged when it is `auto` or a style that [Style::named] knows.
+/// Returns `text` unchanged when it is `auto` or a style that [Style::findByName] knows.
 ///
 /// # Errors
 /// Returns `Err` with a message that lists the choices when `text` is neither.
 fn parseStyle(text: &str) -> Result<String, String> {
-	if text.eq_ignore_ascii_case("auto") || Style::named(text).is_some() { Ok(text.to_owned()) } else { Err(format!("unknown style {text:?}: choose auto, or one of {}", Style::nameList.join(", "))) }
+	if text.eq_ignore_ascii_case("auto") || Style::findByName(text).is_some() {
+		return Ok(text.to_owned());
+	}
+	return Err(format!("unknown style {text:?}: choose auto, or one of {}", Style::nameList.join(", ")));
 }
+
+
+// --------------------------------------------------------------------------------------------- //

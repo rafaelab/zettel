@@ -1,0 +1,121 @@
+## 1. Fetch to standard output
+@article{Schrödinger1926,
+	author = {Schrödinger, E.},
+	title = {Quantisierung als Eigenwertproblem},
+	journal = {Annalen der Physik},
+	publisher = {Wiley},
+	year = {1926},
+	volume = {384},
+	number = {6},
+	pages = {489-527},
+	doi = {10.1002/andp.19263840602},
+	url = {https://doi.org/10.1002/andp.19263840602}
+}
+info[provider.dropped]: the member `ISSN` of the record is not imported (entry Schrödinger1926)
+## 2. -o replaces the file
+@Article{einstein1905a,
+@Book{ginzburg1969a,
+@InProceedings{axford1977a,
+info[provider.dropped]: the member `ISSN` of the record is not imported (entry Einstein1905)
+@article{Einstein1905,
+	author = {Einstein, A.},
+	title = {Zur Elektrodynamik bewegter Körper},
+	journal = {Annalen der Physik},
+	publisher = {Wiley},
+	year = {1905},
+	volume = {322},
+	number = {10},
+	pages = {891-921},
+	doi = {10.1002/andp.19053221004},
+	url = {https://doi.org/10.1002/andp.19053221004}
+}
+## 3. Asking DataCite for a DOI that it does not have
+error[provider.status]: the request failed with HTTP status 404
+exit status 4
+## 4. Merge both into the library
+info[provider.dropped]: the member `ISSN` of the record is not imported (entry Schrödinger1926)
+@article{einstein1905a,
+@book{ginzburg1969a,
+@inproceedings{axford1977a,
+@article{Einstein1905,
+@article{Schrödinger1926,
+## 5. Find duplicates
+{
+  "groups": [
+    {
+      "positions": [
+        0,
+        3
+      ],
+      "keys": [
+        "einstein1905a",
+        "Einstein1905"
+      ],
+      "reasons": [
+        "doi"
+      ]
+    }
+  ]
+}
+## 6. Combine without a preference
+error[combine.conflict]: entries "einstein1905a" and "Einstein1905" differ in pages: prefer `first` or `last`, or keep one (entry einstein1905a)
+exit status 1
+## 7. Combine, preferring the library
+warning[combine.overridden]: `pages` differs between "einstein1905a" and "Einstein1905": the first value is kept (entry einstein1905a)
+warning[resolve.removed]: entry 3 ("Einstein1905") is removed in favour of entry 0 ("einstein1905a") (entry Einstein1905)
+info[cli.renamed]: citations to "Einstein1905" should now use "einstein1905a" (entry at position 3)
+@article{einstein1905a,
+	author = {Einstein, A.},
+	title = {Zur Elektrodynamik bewegter Körper},
+	doi = {10.1002/andp.19053221004},
+	number = {10},
+	pages = {891--921},
+	volume = {322},
+	adsurl = {https://ui.adsabs.harvard.edu/abs/1905AnP...322..891E},
+	journal = {Annalen der Physik},
+	month = {01},
+	year = {1905},
+	publisher = {Wiley},
+	url = {https://doi.org/10.1002/andp.19053221004}
+}
+
+@book{ginzburg1969a,
+	author = {Ginzburg, V. L. and Syrovatskii, S. I.},
+	title = {The origin of cosmic rays},
+	publisher = {Pergamon Press},
+	adsurl = {https://ui.adsabs.harvard.edu/abs/1969ocr..book.....G},
+	file = {ginzburg1969a.pdf},
+	groups = {Books},
+	year = {1969}
+}
+
+@inproceedings{axford1977a,
+	author = {Axford, W. I. and Leer, E. and Skadron, G.},
+	booktitle = {Proceedings of the 15th International Cosmic Ray Conference},
+	title = {The acceleration of cosmic rays by shock waves},
+	pages = {132--137},
+	series = {International Cosmic Ray Conference},
+	volume = {11},
+	adsurl = {http://adsabs.harvard.edu/abs/1977ICRC...11..132A},
+	year = {1977}
+}
+
+@article{Schrödinger1926,
+	author = {Schrödinger, E.},
+	title = {Quantisierung als Eigenwertproblem},
+	journal = {Annalen der Physik},
+	publisher = {Wiley},
+	year = {1926},
+	volume = {384},
+	number = {6},
+	pages = {489-527},
+	doi = {10.1002/andp.19263840602},
+	url = {https://doi.org/10.1002/andp.19263840602}
+}
+## 8. Merge the same records again
+info[merge.identical]: entry 5 repeats entry 3 and is left out (entry Schrödinger1926)
+@article{einstein1905a,
+@book{ginzburg1969a,
+@inproceedings{axford1977a,
+@article{Schrödinger1926,
+@article{Einstein1905,

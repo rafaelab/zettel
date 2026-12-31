@@ -1,10 +1,18 @@
+//! Unit tests of the C ABI, called from Rust.
+
 use std::ffi::CStr;
 
 use serde_json::{Value, json};
 
 use super::*;
 
-/// The status, output, and diagnostics of `result`, which is released.
+
+// --------------------------------------------------------------------------------------------- //
+//                                             setup                                             //
+// --------------------------------------------------------------------------------------------- //
+
+
+/// Takes the status, output, and diagnostics of `result`, which is released.
 fn take(result: ZettelResult) -> (i32, String, Value) {
 	let bytes = |buffer: ZettelBuffer| {
 		assert_eq!(buffer.data.is_null(), buffer.length == 0);
@@ -12,33 +20,55 @@ fn take(result: ZettelResult) -> (i32, String, Value) {
 			return Vec::new();
 		}
 		// SAFETY: the buffer is that of a result not yet released.
-		unsafe { slice::from_raw_parts(buffer.data, buffer.length) }.to_vec()
+		return unsafe { slice::from_raw_parts(buffer.data, buffer.length) }.to_vec();
 	};
 	let output = String::from_utf8(bytes(result.output)).unwrap();
 	let diagnostics = serde_json::from_slice(&bytes(result.diagnostics)).unwrap();
 	// SAFETY: this is the one release of `result`.
 	unsafe { zettelResultFree(result) };
-	(result.status, output, diagnostics)
+	return (result.status, output, diagnostics);
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Calls [`zettelParse`] and takes its result.
 fn parse(input: &[u8], format: &CStr) -> (i32, String, Value) {
 	// SAFETY: the slice and the string outlive the call.
-	take(unsafe { zettelParse(input.as_ptr(), input.len(), format.as_ptr()) })
+	return take(unsafe { zettelParse(input.as_ptr(), input.len(), format.as_ptr()) });
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Calls [`zettelRender`] and takes its result.
 fn render(input: &[u8], format: &CStr) -> (i32, String, Value) {
 	// SAFETY: the slice and the string outlive the call.
-	take(unsafe { zettelRender(input.as_ptr(), input.len(), format.as_ptr()) })
+	return take(unsafe { zettelRender(input.as_ptr(), input.len(), format.as_ptr()) });
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Calls [`zettelExecute`] and takes its result.
 fn run(request: &[u8]) -> (i32, String, Value) {
 	// SAFETY: the slice outlives the call.
-	take(unsafe { zettelExecute(request.as_ptr(), request.len()) })
+	return take(unsafe { zettelExecute(request.as_ptr(), request.len()) });
 }
 
-fn codes(diagnostics: &Value) -> Vec<&str> {
-	diagnostics.as_array().unwrap().iter().map(|d| d["code"].as_str().unwrap()).collect()
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Gets the codes of an array of diagnostics.
+fn getCodes(diagnostics: &Value) -> Vec<&str> {
+	return diagnostics.as_array().unwrap().iter().map(|d| d["code"].as_str().unwrap()).collect();
 }
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                            results                                            //
+// --------------------------------------------------------------------------------------------- //
+
 
 #[test]
 fn parseThenRenderKeepsTheEntry() {
@@ -57,13 +87,15 @@ fn parseThenRenderKeepsTheEntry() {
 	}
 }
 
+
 #[test]
 fn successCarriesWarnings() {
 	let (status, output, diagnostics) = parse(b"@misc{a, x = 1}\n@misc{a, x = 2}", c"bibtex");
 	assert_eq!(status, 0);
-	assert!(!output.is_empty());
-	assert_eq!(codes(&diagnostics), ["model.duplicateKey"]);
+	assert!(! output.is_empty());
+	assert_eq!(getCodes(&diagnostics), ["model.duplicateKey"]);
 }
+
 
 #[test]
 fn executeGivesTheResponse() {
@@ -75,6 +107,12 @@ fn executeGivesTheResponse() {
 	assert!(output.find("@misc{b").unwrap() < output.find("@misc{a").unwrap(), "{output}");
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//                                           refusals                                            //
+// --------------------------------------------------------------------------------------------- //
+
+
 #[test]
 fn statusesFollowTheCommandLine() {
 	let failures: [(&[u8], i32, &str); 6] =
@@ -82,18 +120,19 @@ fn statusesFollowTheCommandLine() {
 	for (request, expected, code) in failures {
 		let (status, output, diagnostics) = run(request);
 		assert_eq!((status, output.as_str()), (expected, ""), "{}: {diagnostics}", String::from_utf8_lossy(request));
-		assert!(!codes(&diagnostics).is_empty());
-		if !code.is_empty() {
-			assert_eq!(codes(&diagnostics), [code]);
+		assert!(! getCodes(&diagnostics).is_empty());
+		if ! code.is_empty() {
+			assert_eq!(getCodes(&diagnostics), [code]);
 		}
 	}
 }
+
 
 #[test]
 fn badArgumentsAreRefused() {
 	for (status, output, diagnostics) in [parse(b"", c"xml"), parse(b"", c""), parse(b"", c"BibTeX"), parse(b"", c"\xff\xfe"), parse(b"", c"bibtexbibtexbibtexbibtex"), render(b"", c"ris")] {
 		assert_eq!((status, output.as_str()), (2, ""));
-		assert_eq!(codes(&diagnostics), ["request.invalid"]);
+		assert_eq!(getCodes(&diagnostics), ["request.invalid"]);
 	}
 	// SAFETY: null pointers are what is tested, and an excessive length is refused before anything is read.
 	let refused = unsafe { [zettelParse(b"x".as_ptr(), 1, ptr::null()), zettelParse(ptr::null(), 1, c"json".as_ptr()), zettelRender(ptr::null(), 1, c"json".as_ptr()), zettelExecute(ptr::null(), 1), zettelExecute(b"x".as_ptr(), maxInputLength + 1), zettelExecute(ptr::null(), usize::MAX)] };
@@ -101,9 +140,10 @@ fn badArgumentsAreRefused() {
 	for (result, code) in refused.into_iter().zip(expected) {
 		let (status, _, diagnostics) = take(result);
 		assert_eq!(status, 2);
-		assert_eq!(codes(&diagnostics), [code]);
+		assert_eq!(getCodes(&diagnostics), [code]);
 	}
 }
+
 
 #[test]
 fn emptyInputsMayBeNull() {
@@ -113,18 +153,29 @@ fn emptyInputsMayBeNull() {
 	assert_eq!(output, parse(b"", c"bibtex").1);
 	// SAFETY: as above.
 	assert_eq!(take(unsafe { zettelExecute(ptr::null(), 0) }).0, 2);
-	// An empty document is not JSON.
+}
+
+
+#[test]
+fn anEmptyDocumentIsNotJson() {
 	assert_eq!(render(b"", c"bibtex").0, 1);
 }
+
 
 #[test]
 fn textThatIsNotUtf8IsInvalidData() {
 	for (status, _, diagnostics) in [parse(b"a\n\xff", c"bibtex"), render(b"a\n\xff", c"bibtex")] {
 		assert_eq!(status, 1);
-		assert_eq!(codes(&diagnostics), ["encoding.notUtf8"]);
+		assert_eq!(getCodes(&diagnostics), ["encoding.notUtf8"]);
 		assert_eq!(diagnostics[0]["location"]["line"], 2);
 	}
 }
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                          robustness                                           //
+// --------------------------------------------------------------------------------------------- //
+
 
 #[test]
 fn deepNestingIsRefusedOrReadOnAnySmallStack() {
@@ -141,23 +192,38 @@ fn deepNestingIsRefusedOrReadOnAnySmallStack() {
 	small.unwrap().join().unwrap();
 }
 
+
 #[test]
 fn panicsStayInside() {
-	let caught = take(boundary(|| Ok(|| panic!("on the worker"))));
+	let caught = take(runAtBoundary(|| Ok(|| panic!("on the worker"))));
 	assert_eq!((caught.0, caught.1.as_str()), (5, ""));
-	assert_eq!(codes(&caught.2), ["internal.panic"]);
+	assert_eq!(getCodes(&caught.2), ["internal.panic"]);
 	assert!(caught.2[0]["message"].as_str().unwrap().contains("on the worker"));
 
-	let caught = take(boundary(|| -> Result<fn() -> Outcome, Failure> { panic!("on the caller") }));
+	let caught = take(runAtBoundary(|| -> Result<fn() -> Outcome, Failure> { panic!("on the caller") }));
 	assert_eq!(caught.0, 5);
-	assert_eq!(codes(&caught.2), ["internal.panic"]);
+	assert_eq!(getCodes(&caught.2), ["internal.panic"]);
 }
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                            layouts                                            //
+// --------------------------------------------------------------------------------------------- //
+
 
 #[test]
 fn layoutsAreThoseOfTheHeader() {
 	assert_eq!(size_of::<ZettelBuffer>(), 2 * size_of::<usize>());
 	assert_eq!(size_of::<ZettelResult>(), 5 * size_of::<usize>());
 	assert_eq!(std::mem::offset_of!(ZettelResult, output), size_of::<usize>());
+}
+
+
+#[test]
+fn aResultOfZerosMayBeReleased() {
 	// SAFETY: a result of zeros is documented as safe to release.
 	unsafe { zettelResultFree(ZettelResult { status: 0, output: ZettelBuffer::empty, diagnostics: ZettelBuffer::empty }) };
 }
+
+
+// --------------------------------------------------------------------------------------------- //

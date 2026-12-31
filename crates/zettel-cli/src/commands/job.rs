@@ -1,6 +1,8 @@
 //! The path shared by the commands that run one core request: resolving the inputs and the output, refusing to overwrite an input, reading, executing, and writing.
 //!
-//! Nothing is written when the response carries an error. An input is replaced only by `--in-place`; any other existing file named as an output is overwritten. The `--removed` file is written first, and the output only if that succeeds.
+//! Nothing is written when the response carries an error.
+//! An input is replaced only by `--in-place`; any other existing file named as an output is overwritten.
+//! The `--removed` file is written first, and the output only if that succeeds.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -10,27 +12,41 @@ use zettel_core::{Diagnostic, Failure, Profile, Severity};
 
 use super::Session;
 use crate::cli::{ParseArgs, ReadArgs, WriteArgs};
-use crate::diagnostics::{failure, note, usage};
+use crate::diagnostics::{buildFailure, buildNote, buildUsageFailure};
 use crate::files;
 
+
+// --------------------------------------------------------------------------------------------- //
+//                                             types                                             //
+// --------------------------------------------------------------------------------------------- //
+
+
 /// An input: a path (or `-`) and the format it is read as.
+///
+/// `path` is the file, or `-` for standard input, and `format` is how it is read.
 #[derive(Debug, Clone)]
 pub struct Source {
 	pub path: PathBuf,
 	pub format: FormatName,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Where a result is written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Destination {
 	Stdout,
-	/// `inPlace` when the file is one of the inputs, which the command replaces.
+	/// A file; `inPlace` when the file is one of the inputs, which the command replaces.
 	File {
 		path: PathBuf,
 		inPlace: bool,
 	},
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// What a run does with its response.
 #[derive(Debug, Clone)]
 pub enum Sink {
@@ -42,9 +58,19 @@ pub enum Sink {
 	Report,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// One core request, with what to read and where to write.
 ///
-/// `keepLayout` says whether JSON and YAML output keeps the layout of the single input, and `alsoRead` lists the files that the operation reads besides `sources`, for the overwrite check.
+/// # Fields
+/// - `operation`: the core operation to run.
+/// - `sources`: the inputs that are read for the request.
+/// - `read`: the options that read the inputs.
+/// - `write`: the options that write the result.
+/// - `sink`: what is done with the response.
+/// - `keepLayout`: whether JSON and YAML output keeps the layout of the single input.
+/// - `alsoRead`: the files that the operation reads besides `sources`, for the overwrite check.
 pub struct Job {
 	pub operation: Operation,
 	pub sources: Vec<Source>,
@@ -54,6 +80,12 @@ pub struct Job {
 	pub keepLayout: bool,
 	pub alsoRead: Vec<PathBuf>,
 }
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                        preparing a job                                        //
+// --------------------------------------------------------------------------------------------- //
+
 
 /// Resolves each path to a format: `from` when given, otherwise its extension.
 ///
@@ -66,22 +98,27 @@ pub struct Job {
 ///
 /// # Errors
 /// Returns [Failure] with a usage error when standard input is named more than once, or when the format of a path cannot be told.
-pub fn sources(paths: &[PathBuf], from: Option<FormatName>) -> Result<Vec<Source>, Failure> {
+pub fn resolveSources(paths: &[PathBuf], from: Option<FormatName>) -> Result<Vec<Source>, Failure> {
 	if paths.iter().filter(|p| files::isDash(p)).count() > 1 {
-		return Err(usage("standard input can be read only once"));
+		return Err(buildUsageFailure("standard input can be read only once"));
 	}
-	paths
+	return paths
 		.iter()
 		.map(|path| {
-			let format = from.or_else(|| files::formatOfPath(path)).ok_or_else(|| usage(format!("cannot tell the format of {}: give --from bib, json, or yaml", files::display(path))))?;
-			Ok(Source { path: path.clone(), format })
+			let format = from.or_else(|| files::formatOfPath(path)).ok_or_else(|| buildUsageFailure(format!("cannot tell the format of {}: give --from bib, json, or yaml", files::display(path))))?;
+			return Ok(Source { path: path.clone(), format });
 		})
-		.collect()
+		.collect();
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Where a bibliography goes, and in which format.
 ///
-/// With `--in-place` the single input is replaced and keeps its format. With `-o` the format is `--to`, or else the extension of the output name. Without either, the result goes to standard output in `--to`, or else in the format of the input.
+/// With `--in-place` the single input is replaced and keeps its format.
+/// With `-o` the format is `--to`, or else the extension of the output name.
+/// Without either, the result goes to standard output in `--to`, or else in the format of the input.
 ///
 /// # Inputs
 /// - `write`: the output options of the command.
@@ -92,33 +129,36 @@ pub fn sources(paths: &[PathBuf], from: Option<FormatName>) -> Result<Vec<Source
 ///
 /// # Errors
 /// Returns [Failure] with a usage error when `--in-place` does not name exactly one input that is not standard input, when `--in-place` is combined with a different `--to`, when the output format cannot be told, or when there is no input format.
-pub fn bibliographyDestination(write: &WriteArgs, sources: &[Source]) -> Result<(Destination, FormatName), Failure> {
+pub fn getBibliographyDestination(write: &WriteArgs, sources: &[Source]) -> Result<(Destination, FormatName), Failure> {
 	if write.inPlace {
 		let [source] = sources else {
-			return Err(usage("--in-place needs exactly one input file"));
+			return Err(buildUsageFailure("--in-place needs exactly one input file"));
 		};
 		if files::isDash(&source.path) {
-			return Err(usage("--in-place cannot replace standard input"));
+			return Err(buildUsageFailure("--in-place cannot replace standard input"));
 		}
 		if write.to.is_some_and(|to| to != source.format) {
-			return Err(usage("--in-place keeps the format of the input: leave out --to"));
+			return Err(buildUsageFailure("--in-place keeps the format of the input: leave out --to"));
 		}
 		let destination = Destination::File { path: source.path.clone(), inPlace: true };
 		return Ok((destination, source.format));
 	}
-	match &write.output {
-		Some(path) if !files::isDash(path) => {
-			let format = write.to.or_else(|| files::formatOfPath(path)).ok_or_else(|| usage(format!("cannot tell the format of {}: give --to bib, json, or yaml", path.display())))?;
+	return match &write.output {
+		Some(path) if ! files::isDash(path) => {
+			let format = write.to.or_else(|| files::formatOfPath(path)).ok_or_else(|| buildUsageFailure(format!("cannot tell the format of {}: give --to bib, json, or yaml", path.display())))?;
 			let destination = Destination::File { path: path.clone(), inPlace: false };
 			Ok((destination, format))
 		}
 		_ => {
-			let format = write.to.or_else(|| sources.first().map(|s| s.format)).ok_or_else(|| usage("no input format: give --to"))?;
+			let format = write.to.or_else(|| sources.first().map(|s| s.format)).ok_or_else(|| buildUsageFailure("no input format: give --to"))?;
 			Ok((Destination::Stdout, format))
 		}
-	}
+	};
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Refuses `--in-place` for a command that selects entries: the others would be lost.
 ///
 /// # Inputs
@@ -131,11 +171,14 @@ pub fn bibliographyDestination(write: &WriteArgs, sources: &[Source]) -> Result<
 /// Returns [Failure] with a usage error when `--in-place` is given.
 pub fn refuseInPlace(write: &WriteArgs) -> Result<(), Failure> {
 	if write.inPlace {
-		return Err(usage("--in-place would drop the entries that are not selected: use -o"));
+		return Err(buildUsageFailure("--in-place would drop the entries that are not selected: use -o"));
 	}
-	Ok(())
+	return Ok(());
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The options that read a bibliography.
 ///
 /// # Inputs
@@ -144,9 +187,12 @@ pub fn refuseInPlace(write: &WriteArgs) -> Result<(), Failure> {
 /// # Output
 /// Returns the [ReadOptions] with the permissive flag and the name fields of `parse`.
 pub fn readOptions(parse: &ParseArgs) -> ReadOptions {
-	ReadOptions { permissive: parse.permissive, nameFields: parse.nameFields.clone() }
+	return ReadOptions { permissive: parse.permissive, nameFields: parse.nameFields.clone() };
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The options that write a bibliography in `format`.
 ///
 /// The loss codes in `--allow-loss` are passed on, except that the code `all` accepts every loss.
@@ -160,9 +206,12 @@ pub fn readOptions(parse: &ParseArgs) -> ReadOptions {
 pub fn writeOptions(write: &WriteArgs, format: FormatName) -> WriteOptions {
 	use zettel_core::operations::execute::AllName;
 	let allowLoss = if write.allowLoss.iter().any(|code| code == "all") { AllowLoss::All(AllName::All) } else { AllowLoss::Codes(write.allowLoss.iter().cloned().collect()) };
-	WriteOptions { format: Some(format), profile: write.profile.map(Into::into).unwrap_or_default(), macros: write.macros.into(), allowLoss, texAccents: write.texAccents }
+	return WriteOptions { format: Some(format), profile: write.profile.map(Into::into).unwrap_or_default(), macros: write.macros.into(), allowLoss, texAccents: write.texAccents };
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// A job that writes a bibliography.
 ///
 /// The job sets `keepLayout` when `--in-place` is given without `--profile`.
@@ -175,15 +224,18 @@ pub fn writeOptions(write: &WriteArgs, format: FormatName) -> WriteOptions {
 /// - `removed`: the file for the removed entries, when one is given.
 ///
 /// # Output
-/// Returns the [Job] that writes the result to the destination chosen by [bibliographyDestination].
+/// Returns the [Job] that writes the result to the destination chosen by [getBibliographyDestination].
 ///
 /// # Errors
-/// Returns [Failure] when the destination cannot be chosen, as [bibliographyDestination] reports.
-pub fn bibliographyJob(operation: Operation, sources: Vec<Source>, read: &ReadArgs, write: &WriteArgs, removed: Option<PathBuf>) -> Result<Job, Failure> {
-	let (destination, format) = bibliographyDestination(write, &sources)?;
-	Ok(Job { operation, sources, read: readOptions(&read.parse), write: writeOptions(write, format), sink: Sink::Bibliography { destination, removed }, keepLayout: write.inPlace && write.profile.is_none(), alsoRead: Vec::new() })
+/// Returns [Failure] when the destination cannot be chosen, as [getBibliographyDestination] reports.
+pub fn buildBibliographyJob(operation: Operation, sources: Vec<Source>, read: &ReadArgs, write: &WriteArgs, removed: Option<PathBuf>) -> Result<Job, Failure> {
+	let (destination, format) = getBibliographyDestination(write, &sources)?;
+	return Ok(Job { operation, sources, read: readOptions(&read.parse), write: writeOptions(write, format), sink: Sink::Bibliography { destination, removed }, keepLayout: write.inPlace && write.profile.is_none(), alsoRead: Vec::new() });
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// A job whose response is a report, printed as JSON.
 ///
 /// # Inputs
@@ -193,13 +245,21 @@ pub fn bibliographyJob(operation: Operation, sources: Vec<Source>, read: &ReadAr
 ///
 /// # Output
 /// Returns the [Job] with the [Sink::Report] sink and default write options.
-pub fn reportJob(operation: Operation, sources: Vec<Source>, read: &ParseArgs) -> Job {
-	Job { operation, sources, read: readOptions(read), write: WriteOptions::default(), sink: Sink::Report, keepLayout: false, alsoRead: Vec::new() }
+pub fn buildReportJob(operation: Operation, sources: Vec<Source>, read: &ParseArgs) -> Job {
+	return Job { operation, sources, read: readOptions(read), write: WriteOptions::default(), sink: Sink::Report, keepLayout: false, alsoRead: Vec::new() };
 }
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                         running a job                                         //
+// --------------------------------------------------------------------------------------------- //
+
 
 /// Carries out `job`, and writes or prints its result if it has no error.
 ///
-/// A report is printed even when the response carries an error. Any other sink writes nothing in that case. The diagnostics of the response are added to `session`, and the location of a single input is recorded there for them.
+/// A report is printed even when the response carries an error.
+/// Any other sink writes nothing in that case.
+/// The diagnostics of the response are added to `session`, and the location of a single input is recorded there for them.
 ///
 /// # Inputs
 /// - `job`: the request to run, with its inputs, outputs, and sink.
@@ -215,7 +275,7 @@ pub fn run(job: Job, session: &mut Session) -> Result<(), Failure> {
 		session.source = Some(files::display(&only.path));
 	}
 	let reads: Vec<&Path> = job.sources.iter().map(|s| s.path.as_path()).chain(job.alsoRead.iter().map(PathBuf::as_path)).collect();
-	checkOutputs(&job.sink, &reads)?;
+	_checkOutputs(&job.sink, &reads)?;
 
 	let inputs = job.sources.iter().map(|s| Ok(Input { format: s.format, data: files::readText(&s.path)? })).collect::<Result<Vec<Input>, Failure>>()?;
 	// Only `extractCited` leaves its absent keys without a diagnostic of the core.
@@ -225,7 +285,7 @@ pub fn run(job: Job, session: &mut Session) -> Result<(), Failure> {
 	request.output = job.write;
 	if job.keepLayout
 		&& let [input] = &request.inputs[..]
-		&& zettel_core::profileOf(input.data.as_bytes(), input.format.into()) == Some(Profile::ZettelJl2)
+		&& zettel_core::detectProfile(input.data.as_bytes(), input.format.into()) == Some(Profile::ZettelJl2)
 	{
 		request.output.profile = ProfileName::ZettelJl2;
 	}
@@ -234,25 +294,25 @@ pub fn run(job: Job, session: &mut Session) -> Result<(), Failure> {
 	let reformats = matches!(request.operation, Operation::Render(_)) && matches!(&request.inputs[..], [input] if input.format == FormatName::Bibtex) && request.output.format == Some(FormatName::Bibtex);
 	let response = execute(&request)?;
 	session.diagnostics.extend(response.diagnostics.iter().cloned());
-	if !reformats && matches!(job.sink, Sink::Bibliography { destination: Destination::File { inPlace: true, .. }, .. }) {
-		refuseDiscarding(&response.diagnostics, &request.output.allowLoss)?;
+	if ! reformats && matches!(job.sink, Sink::Bibliography { destination: Destination::File { inPlace: true, .. }, .. }) {
+		_refuseDiscarding(&response.diagnostics, &request.output.allowLoss)?;
 	}
-	let failed = response.diagnostics.iter().any(|d| d.severity() == Severity::Error);
+	let failed = response.diagnostics.iter().any(|d| d.getSeverity() == Severity::Error);
 	if cites {
 		for key in response.report.absent.iter().flatten() {
 			let message = format!("the cited key {key:?} is in no library");
-			session.push(note("cli.absent", Severity::Warning, message));
+			session.push(buildNote("cli.absent", Severity::Warning, message));
 		}
 	}
 
-	match job.sink {
-		Sink::Report => printReport(&response.report),
+	return match job.sink {
+		Sink::Report => _printReport(&response.report),
 		// An error means that nothing is written, whatever the operation.
 		_ if failed => Ok(()),
 		Sink::Bibliography { destination, removed } => {
 			for change in &response.report.renamed {
 				let message = format!("citations to {:?} should now use {:?} (entry at position {})", change.from, change.to, change.position);
-				session.push(note("cli.renamed", Severity::Info, message));
+				session.push(buildNote("cli.renamed", Severity::Info, message));
 			}
 			// First, so that no entry is dropped unless the record of it is written.
 			if let Some(path) = removed {
@@ -261,15 +321,16 @@ pub fn run(job: Job, session: &mut Session) -> Result<(), Failure> {
 					Some(document) => writeFile(&path, document.as_bytes())?,
 					None => {
 						let message = format!("no entry was removed, so {} is not written", path.display());
-						session.push(note("cli.noRemoved", Severity::Info, message));
+						session.push(buildNote("cli.noRemoved", Severity::Info, message));
 					}
 				}
 			}
 			writeTo(&destination, response.output.unwrap_or_default().as_bytes())
 		}
 		Sink::Text(destination) => writeTo(&destination, response.output.unwrap_or_default().as_bytes()),
-	}
+	};
 }
+
 
 /// Refuses to replace an input of which something was not read, unless `--allow-loss` names each such loss.
 ///
@@ -282,25 +343,26 @@ pub fn run(job: Job, session: &mut Session) -> Result<(), Failure> {
 ///
 /// # Errors
 /// Returns [Failure] with the code `convert.inPlaceLoss`, naming the lines and the codes to allow.
-fn refuseDiscarding(diagnostics: &[Diagnostic], allowed: &AllowLoss) -> Result<(), Failure> {
+fn _refuseDiscarding(diagnostics: &[Diagnostic], allowed: &AllowLoss) -> Result<(), Failure> {
 	let refused: Vec<&Diagnostic> = diagnostics
 		.iter()
-		.filter(|d| d.discardsInput())
+		.filter(|d| d.isDiscardingInput())
 		.filter(|d| match allowed {
 			AllowLoss::All(_) => false,
-			AllowLoss::Codes(codes) => !codes.iter().any(|code| code == d.code()),
+			AllowLoss::Codes(codes) => ! codes.iter().any(|code| code == d.getCode()),
 		})
 		.collect();
 	if refused.is_empty() {
 		return Ok(());
 	}
-	let mut lines: Vec<String> = refused.iter().filter_map(|d| d.location()).map(|l| l.line().to_string()).collect();
+	let mut lines: Vec<String> = refused.iter().filter_map(|d| d.getLocation()).map(|l| l.getLine().to_string()).collect();
 	lines.dedup();
-	let codes: BTreeSet<&str> = refused.iter().map(|d| d.code()).collect();
+	let codes: BTreeSet<&str> = refused.iter().map(|d| d.getCode()).collect();
 	let place = if lines.is_empty() { String::new() } else { format!(" (see line {})", lines.join(", ")) };
 	let message = format!("nothing is written: --in-place would delete what was not read{place}. Repair the file, write to another with -o, or accept the loss with --allow-loss {}", codes.into_iter().collect::<Vec<_>>().join(","));
-	Err(failure("convert.inPlaceLoss", message))
+	return Err(buildFailure("convert.inPlaceLoss", message));
 }
+
 
 /// Prints a report as pretty JSON on standard output.
 ///
@@ -312,59 +374,13 @@ fn refuseDiscarding(diagnostics: &[Diagnostic], allowed: &AllowLoss) -> Result<(
 ///
 /// # Errors
 /// Returns [Failure] when standard output cannot be written.
-fn printReport(report: &zettel_core::operations::execute::Report) -> Result<(), Failure> {
+fn _printReport(report: &zettel_core::operations::execute::Report) -> Result<(), Failure> {
 	// A report of plain data cannot fail to serialise.
 	let mut text = serde_json::to_string_pretty(report).unwrap_or_default();
 	text.push('\n');
-	writeStdout(text.as_bytes())
+	return writeStdout(text.as_bytes());
 }
 
-/// Prints `text` on standard output, for commands whose result is JSON built by the CLI.
-///
-/// # Inputs
-/// - `bytes`: the bytes to print.
-///
-/// # Output
-/// Returns `Ok(())` once the bytes are written and flushed.
-///
-/// # Errors
-/// Returns [Failure] with the code `cli.io.write` when standard output cannot be written.
-pub fn writeStdout(bytes: &[u8]) -> Result<(), Failure> {
-	files::writeStdout(bytes).map_err(|error| failure("cli.io.write", format!("cannot write to standard output: {error}")))
-}
-
-/// Writes `bytes` to the file at `path`, replacing it atomically.
-///
-/// # Inputs
-/// - `path`: the file to write.
-/// - `bytes`: the contents to write.
-///
-/// # Output
-/// Returns `Ok(())` once the file has been replaced.
-///
-/// # Errors
-/// Returns [Failure] with the code `cli.io.write` when the file cannot be written.
-fn writeFile(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
-	files::writeAtomic(path, bytes).map_err(|error| failure("cli.io.write", format!("cannot write {}: {error}", path.display())))
-}
-
-/// Writes `bytes` to `destination`, which is standard output or a file.
-///
-/// # Inputs
-/// - `destination`: where the bytes go.
-/// - `bytes`: the contents to write.
-///
-/// # Output
-/// Returns `Ok(())` once the bytes are written.
-///
-/// # Errors
-/// Returns [Failure] when standard output or the file cannot be written.
-pub fn writeTo(destination: &Destination, bytes: &[u8]) -> Result<(), Failure> {
-	match destination {
-		Destination::Stdout => writeStdout(bytes),
-		Destination::File { path, .. } => writeFile(path, bytes),
-	}
-}
 
 /// Refuses an output that names an input, unless it replaces that input by `--in-place`, and refuses `--removed` when it names the output or an input.
 ///
@@ -377,7 +393,7 @@ pub fn writeTo(destination: &Destination, bytes: &[u8]) -> Result<(), Failure> {
 ///
 /// # Errors
 /// Returns [Failure] with a usage error when an output would overwrite an input or the other output, or when standard output would take both the result and the `--removed` entries.
-fn checkOutputs(sink: &Sink, reads: &[&Path]) -> Result<(), Failure> {
+fn _checkOutputs(sink: &Sink, reads: &[&Path]) -> Result<(), Failure> {
 	let (destination, removed) = match sink {
 		Sink::Bibliography { destination, removed } => (Some(destination), removed.as_deref()),
 		Sink::Text(destination) => (Some(destination), None),
@@ -385,23 +401,24 @@ fn checkOutputs(sink: &Sink, reads: &[&Path]) -> Result<(), Failure> {
 	};
 	let mut written: Vec<&Path> = Vec::new();
 	if let Some(Destination::File { path, inPlace: false }) = destination {
-		refuseInput(path, reads)?;
+		_refuseInput(path, reads)?;
 		written.push(path);
 	}
 	if let Some(path) = removed {
 		if files::isDash(path) {
 			if destination == Some(&Destination::Stdout) {
-				return Err(usage("standard output cannot take both the result and the --removed entries"));
+				return Err(buildUsageFailure("standard output cannot take both the result and the --removed entries"));
 			}
 			return Ok(());
 		}
-		refuseInput(path, reads)?;
-		if written.iter().any(|w| files::sameFile(w, path)) {
-			return Err(usage(format!("{} is both the output and the --removed file", path.display())));
+		_refuseInput(path, reads)?;
+		if written.iter().any(|w| files::isSameFile(w, path)) {
+			return Err(buildUsageFailure(format!("{} is both the output and the --removed file", path.display())));
 		}
 	}
-	Ok(())
+	return Ok(());
 }
+
 
 /// Refuses `path` when it names one of the files that are read.
 ///
@@ -414,14 +431,76 @@ fn checkOutputs(sink: &Sink, reads: &[&Path]) -> Result<(), Failure> {
 ///
 /// # Errors
 /// Returns [Failure] with a usage error that suggests a different output or `--in-place`.
-fn refuseInput(path: &Path, reads: &[&Path]) -> Result<(), Failure> {
-	let mut filesRead = reads.iter().filter(|read| !files::isDash(read));
-	if filesRead.any(|read| files::sameFile(read, path)) {
-		return Err(usage(format!("refusing to overwrite the input {}: name another output, or use --in-place", path.display())));
+fn _refuseInput(path: &Path, reads: &[&Path]) -> Result<(), Failure> {
+	let mut filesRead = reads.iter().filter(|read| ! files::isDash(read));
+	if filesRead.any(|read| files::isSameFile(read, path)) {
+		return Err(buildUsageFailure(format!("refusing to overwrite the input {}: name another output, or use --in-place", path.display())));
 	}
-	Ok(())
+	return Ok(());
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//                                        writing results                                        //
+// --------------------------------------------------------------------------------------------- //
+
+
+/// Prints `bytes` on standard output, for commands whose result is JSON built by the CLI.
+///
+/// # Inputs
+/// - `bytes`: the bytes to print.
+///
+/// # Output
+/// Returns `Ok(())` once the bytes are written and flushed.
+///
+/// # Errors
+/// Returns [Failure] with the code `cli.io.write` when standard output cannot be written.
+pub fn writeStdout(bytes: &[u8]) -> Result<(), Failure> {
+	return files::writeStdout(bytes).map_err(|error| buildFailure("cli.io.write", format!("cannot write to standard output: {error}")));
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Writes `bytes` to the file at `path`, replacing it atomically.
+///
+/// # Inputs
+/// - `path`: the file to write.
+/// - `bytes`: the contents to write.
+///
+/// # Output
+/// Returns `Ok(())` once the file has been replaced.
+///
+/// # Errors
+/// Returns [Failure] with the code `cli.io.write` when the file cannot be written.
+fn writeFile(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
+	return files::writeAtomic(path, bytes).map_err(|error| buildFailure("cli.io.write", format!("cannot write {}: {error}", path.display())));
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Writes `bytes` to `destination`, which is standard output or a file.
+///
+/// # Inputs
+/// - `destination`: where the bytes go.
+/// - `bytes`: the contents to write.
+///
+/// # Output
+/// Returns `Ok(())` once the bytes are written.
+///
+/// # Errors
+/// Returns [Failure] when standard output or the file cannot be written.
+pub fn writeTo(destination: &Destination, bytes: &[u8]) -> Result<(), Failure> {
+	return match destination {
+		Destination::Stdout => writeStdout(bytes),
+		Destination::File { path, .. } => writeFile(path, bytes),
+	};
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The destination of a text result: `output` when given (`-` is standard output), and otherwise the file `default`.
 ///
 /// # Inputs
@@ -430,10 +509,13 @@ fn refuseInput(path: &Path, reads: &[&Path]) -> Result<(), Failure> {
 ///
 /// # Output
 /// Returns the [Destination] of the text result.
-pub fn textDestination(output: Option<&PathBuf>, default: PathBuf) -> Destination {
-	match output {
-		Some(path) if !files::isDash(path) => Destination::File { path: path.clone(), inPlace: false },
+pub fn getTextDestination(output: Option<&PathBuf>, default: PathBuf) -> Destination {
+	return match output {
+		Some(path) if ! files::isDash(path) => Destination::File { path: path.clone(), inPlace: false },
 		Some(_) => Destination::Stdout,
 		None => Destination::File { path: default, inPlace: false },
-	}
+	};
 }
+
+
+// --------------------------------------------------------------------------------------------- //

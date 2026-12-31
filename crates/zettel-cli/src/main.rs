@@ -14,6 +14,9 @@ use std::process::ExitCode;
 
 use clap::Parser;
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Parses the command line, runs its subcommand, and prints the diagnostics to standard error.
 ///
 /// # Output
@@ -28,7 +31,10 @@ fn main() -> ExitCode {
 			true
 		}
 	};
-	let status = exit::Status::of(&session.diagnostics, failed);
+	let status = exit::Status::computeStatus(&session.diagnostics, failed);
 	diagnostics::print(&session.diagnostics, cli.diagnostics, session.source.as_deref());
-	status.into()
+	return status.into();
 }
+
+
+// --------------------------------------------------------------------------------------------- //

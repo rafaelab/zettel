@@ -18,8 +18,17 @@ pub use identifier::{Identifier, Scheme};
 pub use person::{LiteralName, NameList, Person, PersonalName};
 pub use value::{Expression, FieldValue, Piece};
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Namespaced data that BibTeX cannot express, such as `"zettel.provenance"`.
 pub type Extensions = std::collections::BTreeMap<String, serde_json::Value>;
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                             tests                                             //
+// --------------------------------------------------------------------------------------------- //
+
 
 #[cfg(test)]
 mod tests {
@@ -34,3 +43,6 @@ mod tests {
 		}
 	}
 }
+
+
+// --------------------------------------------------------------------------------------------- //

@@ -2,6 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The order of the entries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -12,6 +15,9 @@ pub enum Order {
 	Alpha,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The label of `\bibitem`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -22,6 +28,9 @@ pub enum Labels {
 	Alpha,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The text of an entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,7 +41,11 @@ pub enum Variant {
 	Full,
 }
 
-/// How a `.bbl` is laid out. A style of one's own is a value of this type.
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// How a `.bbl` is laid out.
+/// A style of one's own is a value of this type.
 ///
 /// # Fields
 /// - `order`: the order of the entries, see [`Order`].
@@ -46,8 +59,9 @@ pub struct Style {
 	pub variant: Variant,
 }
 
+
 impl Style {
-	/// The names that [`Style::named`] knows.
+	/// The names that [`Style::findByName`] knows.
 	pub const nameList: [&str; 9] = ["abntex2-alpha", "abntex2-num", "alpha", "full", "ieeestr", "jhep", "plain", "revtex", "unsrt"];
 
 	/// A style of Zettel.jl, ignoring ASCII case.
@@ -57,7 +71,7 @@ impl Style {
 	///
 	/// # Output
 	/// Returns `Some` with the style of that name, or `None` when `name` is not one of [`Style::nameList`].
-	pub fn named(name: &str) -> Option<Self> {
+	pub fn findByName(name: &str) -> Option<Self> {
 		use {Labels as L, Order as O};
 		let (order, labels, variant) = match name.to_ascii_lowercase().as_str() {
 			"plain" => (O::Alpha, L::Numeric, Variant::Plain),
@@ -66,6 +80,9 @@ impl Style {
 			"full" => (O::Alpha, L::Numeric, Variant::Full),
 			_ => return None,
 		};
-		Some(Self { order, labels, variant })
+		return Some(Self { order, labels, variant });
 	}
 }
+
+
+// --------------------------------------------------------------------------------------------- //

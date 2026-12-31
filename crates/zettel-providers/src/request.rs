@@ -6,14 +6,34 @@ use thiserror::Error;
 
 use crate::{Provider, ProviderError};
 
+
+// --------------------------------------------------------------------------------------------- //
+//                                           constants                                           //
+// --------------------------------------------------------------------------------------------- //
+
+
 /// The endpoint of the Crossref works, to which the encoded DOI is appended.
 const crossrefApi: &str = "https://api.crossref.org/works/";
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The endpoint of the DataCite DOIs, to which the encoded DOI is appended.
 const dataCiteApi: &str = "https://api.datacite.org/dois/";
 
-/// The `User-Agent` sent by default. It names the program only.
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// The `User-Agent` sent by default.
+///
+/// It names the program only.
 const defaultUserAgent: &str = concat!("Zettel/", env!("CARGO_PKG_VERSION"));
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                             types                                             //
+// --------------------------------------------------------------------------------------------- //
+
 
 /// What the caller may add to a request.
 ///
@@ -28,17 +48,21 @@ pub struct RequestOptions {
 
 impl fmt::Debug for RequestOptions {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-		f.debug_struct("RequestOptions").field("userAgent", &self.userAgent).field("plusToken", &self.plusToken.as_ref().map(|_| "<redacted>")).finish()
+		let token = self.plusToken.as_ref().map(|_| "<redacted>");
+		return f.debug_struct("RequestOptions").field("userAgent", &self.userAgent).field("plusToken", &token).finish();
 	}
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// An HTTP `GET` request, not yet sent.
+///
+/// The [`Debug`](fmt::Debug) form shows the names of the headers but only the values of `User-Agent` and `Accept`.
 ///
 /// # Fields
 /// - `url`: the absolute URL, already percent-encoded.
 /// - `headers`: name and value of each header. They may hold a token.
-///
-/// The [`Debug`](fmt::Debug) form shows the names of the headers but only the values of `User-Agent` and `Accept`.
 #[derive(Clone, PartialEq, Eq)]
 pub struct HttpRequest {
 	pub url: String,
@@ -47,11 +71,17 @@ pub struct HttpRequest {
 
 impl fmt::Debug for HttpRequest {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-		let headers: Vec<(&str, &str)> = self.headers.iter().map(|(name, value)| (*name, if matches!(*name, "User-Agent" | "Accept") { value.as_str() } else { "<redacted>" })).collect();
-		f.debug_struct("HttpRequest").field("url", &self.url).field("headers", &headers).finish()
+		let headers: Vec<(&str, &str)> = self.headers.iter().map(|(name, value)| {
+			let isShown = matches!(*name, "User-Agent" | "Accept");
+			return (*name, if isShown { value.as_str() } else { "<redacted>" });
+		}).collect();
+		return f.debug_struct("HttpRequest").field("url", &self.url).field("headers", &headers).finish();
 	}
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The answer to an [`HttpRequest`].
 ///
 /// # Fields
@@ -63,14 +93,25 @@ pub struct HttpResponse {
 	pub body: Vec<u8>,
 }
 
-/// A request that got no HTTP answer, with the reason.
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// A request that got no HTTP answer.
+///
+/// The field holds the reason.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[error("the request could not be sent: {0}")]
 pub struct TransportError(pub String);
 
-/// What sends requests. This crate has no implementation that uses the network.
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// What sends requests.
 ///
-/// An implementation returns every HTTP answer as an [`HttpResponse`], whatever its status. It should bound the time and the size of an answer, and it must not forward the headers to another host on a redirect.
+/// This crate has no implementation that uses the network.
+///
+/// An implementation returns every HTTP answer as an [`HttpResponse`], whatever its status.
+/// It should bound the time and the size of an answer, and it must not forward the headers to another host on a redirect.
 pub trait Transport {
 	/// Sends `request` with `GET`.
 	///
@@ -85,9 +126,16 @@ pub trait Transport {
 	fn get(&self, request: &HttpRequest) -> Result<HttpResponse, TransportError>;
 }
 
-/// The bare DOI in `text`: without surrounding white space and without a `doi:` or `doi.org` prefix.
+
+// --------------------------------------------------------------------------------------------- //
+//                                           requests                                            //
+// --------------------------------------------------------------------------------------------- //
+
+
+/// Strips surrounding white space and a `doi:` or `doi.org` prefix from the DOI in `text`.
 ///
-/// The prefix is compared ignoring ASCII case. A DOI starts with `10.`, has a `/` with something on both sides, and holds no control character.
+/// The prefix is compared ignoring ASCII case.
+/// A DOI starts with `10.`, has a `/` with something on both sides, and holds no control character.
 ///
 /// # Inputs
 /// - `text`: the DOI, possibly with a prefix.
@@ -100,34 +148,27 @@ pub trait Transport {
 pub fn cleanDoi(text: &str) -> Result<&str, ProviderError> {
 	let trimmed = text.trim();
 	let prefixes = ["doi:", "https://doi.org/", "http://doi.org/", "https://dx.doi.org/", "http://dx.doi.org/"];
-	let doi = prefixes.iter().find_map(|prefix| trimmed.get(..prefix.len()).filter(|head| head.eq_ignore_ascii_case(prefix)).map(|_| trimmed[prefix.len()..].trim_start())).unwrap_or(trimmed);
-	let valid = doi.starts_with("10.") && doi.split_once('/').is_some_and(|(prefix, suffix)| prefix.len() > 3 && !suffix.is_empty()) && !doi.chars().any(char::is_control);
-	if valid { Ok(doi) } else { Err(ProviderError::InvalidDoi(text.to_owned())) }
-}
+	let unprefixed = prefixes.iter().find_map(|prefix| {
+		let head = trimmed.get(.. prefix.len())?;
+		return head.eq_ignore_ascii_case(prefix).then(|| trimmed[prefix.len() ..].trim_start());
+	});
+	let doi = unprefixed.unwrap_or(trimmed);
 
-/// Percent-encodes every byte of `text` but the unreserved characters of RFC 3986 and those in `keep`.
-///
-/// # Inputs
-/// - `text`: the text to encode, taken as UTF-8.
-/// - `keep`: further ASCII bytes to leave as they are.
-///
-/// # Output
-/// Returns the encoded text.
-fn percentEncode(text: &str, keep: &[u8]) -> String {
-	let mut out = String::with_capacity(text.len());
-	for byte in text.bytes() {
-		if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) || keep.contains(&byte) {
-			out.push(char::from(byte));
-		} else {
-			out.push_str(&format!("%{byte:02X}"));
-		}
+	let hasBothParts = doi.split_once('/').is_some_and(|(prefix, suffix)| prefix.len() > 3 && ! suffix.is_empty());
+	let hasControl = doi.chars().any(char::is_control);
+	if ! doi.starts_with("10.") || ! hasBothParts || hasControl {
+		return Err(ProviderError::InvalidDoi(text.to_owned()));
 	}
-	out
+	return Ok(doi);
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Builds the request for the record of a DOI.
 ///
-/// Crossref gets the DOI with its slashes encoded. DataCite gets them as they are, unless a segment is `.` or `..`, which a client would otherwise resolve.
+/// Crossref gets the DOI with its slashes encoded.
+/// DataCite gets them as they are, unless a segment is `.` or `..`, which a client would otherwise resolve.
 ///
 /// # Inputs
 /// - `provider`: the provider to ask.
@@ -142,25 +183,47 @@ fn percentEncode(text: &str, keep: &[u8]) -> String {
 pub fn buildRequest(provider: Provider, doi: &str, options: &RequestOptions) -> Result<HttpRequest, ProviderError> {
 	let doi = cleanDoi(doi)?;
 	let url = match provider {
-		Provider::Crossref => format!("{crossrefApi}{}", percentEncode(doi, b"")),
+		Provider::Crossref => format!("{crossrefApi}{}", _percentEncode(doi, b"")),
 		Provider::DataCite => {
 			let dotSegment = doi.split('/').any(|segment| segment == "." || segment == "..");
 			let keep: &[u8] = if dotSegment { b"" } else { b"/" };
-			format!("{dataCiteApi}{}", percentEncode(doi, keep))
+			format!("{dataCiteApi}{}", _percentEncode(doi, keep))
 		}
 	};
 
-	let userAgent = headerValue("User-Agent", options.userAgent.as_deref())?.unwrap_or(defaultUserAgent);
+	let userAgent = _checkHeaderValue("User-Agent", options.userAgent.as_deref())?.unwrap_or(defaultUserAgent);
 	let mut headers = vec![("User-Agent", userAgent.to_owned()), ("Accept", "application/json".to_owned())];
 	if provider == Provider::Crossref
-		&& let Some(token) = headerValue("Crossref-Plus-API-Token", options.plusToken.as_deref())?
+		&& let Some(token) = _checkHeaderValue("Crossref-Plus-API-Token", options.plusToken.as_deref())?
 	{
 		// Zettel.jl sends the second name too, for compatibility.
 		headers.push(("Crossref-Plus-API-Token", format!("Bearer {token}")));
 		headers.push(("crossref-api-key", format!("Bearer {token}")));
 	}
-	Ok(HttpRequest { url, headers })
+	return Ok(HttpRequest { url, headers });
 }
+
+
+/// Percent-encodes every byte of `text` but the unreserved characters of RFC 3986 and those in `keep`.
+///
+/// # Inputs
+/// - `text`: the text to encode, taken as UTF-8.
+/// - `keep`: further ASCII bytes to leave as they are.
+///
+/// # Output
+/// Returns the encoded text.
+fn _percentEncode(text: &str, keep: &[u8]) -> String {
+	let mut out = String::with_capacity(text.len());
+	for byte in text.bytes() {
+		if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) || keep.contains(&byte) {
+			out.push(char::from(byte));
+		} else {
+			out.push_str(&format!("%{byte:02X}"));
+		}
+	}
+	return out;
+}
+
 
 /// Checks a header value given by the caller.
 ///
@@ -173,9 +236,15 @@ pub fn buildRequest(provider: Provider, doi: &str, options: &RequestOptions) -> 
 ///
 /// # Errors
 /// Returns [`ProviderError::InvalidHeader`] when the value is not printable ASCII, so that it cannot add a header line.
-fn headerValue<'a>(name: &'static str, value: Option<&'a str>) -> Result<Option<&'a str>, ProviderError> {
-	let Some(value) = value.map(str::trim).filter(|v| !v.is_empty()) else {
+fn _checkHeaderValue<'a>(name: &'static str, value: Option<&'a str>) -> Result<Option<&'a str>, ProviderError> {
+	let Some(value) = value.map(str::trim).filter(|v| ! v.is_empty()) else {
 		return Ok(None);
 	};
-	if value.bytes().all(|b| b == b' ' || b.is_ascii_graphic()) { Ok(Some(value)) } else { Err(ProviderError::InvalidHeader(name)) }
+	if ! value.bytes().all(|b| b == b' ' || b.is_ascii_graphic()) {
+		return Err(ProviderError::InvalidHeader(name));
+	}
+	return Ok(Some(value));
 }
+
+
+// --------------------------------------------------------------------------------------------- //

@@ -19,23 +19,65 @@ pub use formats::bibtex::{SourceDocument, parseSource};
 pub use model::*;
 pub use operations::execute::{Request, Response, execute};
 
+
+// --------------------------------------------------------------------------------------------- //
+//                                        worked examples                                        //
+// --------------------------------------------------------------------------------------------- //
+
+
+/// Worked examples of the `zettel` program.
+/// Their files and scripts are in the `examples` directory of the repository.
+#[cfg(doc)]
+pub mod examples {
+	#[doc = include_str!("../../../examples/convert/README.md")]
+	pub mod convert {}
+	#[doc = include_str!("../../../examples/clean/README.md")]
+	pub mod clean {}
+	#[doc = include_str!("../../../examples/merge/README.md")]
+	pub mod merge {}
+	#[doc = include_str!("../../../examples/query/README.md")]
+	pub mod query {}
+	#[doc = include_str!("../../../examples/latex/README.md")]
+	pub mod latex {}
+	#[doc = include_str!("../../../examples/fetch/README.md")]
+	pub mod fetch {}
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                      formats and options                                      //
+// --------------------------------------------------------------------------------------------- //
+
+
 /// An interchange format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
+	/// BibTeX.
 	Bibtex,
+	/// JSON.
 	Json,
+	/// YAML.
 	Yaml,
 }
 
-/// Options of [`parse`]. The default is strict.
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Options of [`parse`].
+/// The default is strict.
 ///
-/// With `permissive` set, what can be repaired is repaired, and every repair is reported. `nameFields` lists the fields whose values are person names. A version 1 document states its own, the standard ones and those of its `nameFields`, and does not use this set.
+/// With `permissive` set, what can be repaired is repaired, and every repair is reported.
+/// `nameFields` lists the fields whose values are person names.
+/// A version 1 document states its own, the standard ones and those of its `nameFields`, and does not use this set.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ParseOptions {
 	pub permissive: bool,
 	pub nameFields: NameFields,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Shape of JSON and YAML output.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Profile {
@@ -46,27 +88,32 @@ pub enum Profile {
 	ZettelJl2,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Treatment of `@string` macros on output.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum MacroMode {
+	/// The macros are kept.
 	#[default]
 	Keep,
+	/// The macros are expanded.
 	Expand,
 }
 
-/// Which data losses a conversion may incur. The default allows none.
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Which data losses a conversion may incur.
+/// The default allows none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LossPolicy {
 	/// Only the losses with these diagnostic codes.
 	Allow(BTreeSet<String>),
+	/// Every loss.
 	AllowAll,
 }
 
-impl Default for LossPolicy {
-	fn default() -> Self {
-		Self::Allow(BTreeSet::new())
-	}
-}
 
 impl LossPolicy {
 	/// Whether the loss reported under `code` is allowed.
@@ -76,14 +123,24 @@ impl LossPolicy {
 	///
 	/// # Output
 	/// Returns `true` for every code under [`LossPolicy::AllowAll`], and for the codes listed under [`LossPolicy::Allow`].
-	pub fn allows(&self, code: &str) -> bool {
-		match self {
+	pub fn accepts(&self, code: &str) -> bool {
+		return match self {
 			Self::Allow(codes) => codes.contains(code),
 			Self::AllowAll => true,
-		}
+		};
 	}
 }
 
+
+impl Default for LossPolicy {
+	fn default() -> Self {
+		return Self::Allow(BTreeSet::new());
+	}
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Options of [`render`].
 ///
 /// # Fields
@@ -99,6 +156,12 @@ pub struct RenderOptions {
 	pub texAccents: bool,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//                                      reading and writing                                      //
+// --------------------------------------------------------------------------------------------- //
+
+
 /// Reads a bibliography from bytes in the given format.
 ///
 /// # Inputs
@@ -112,13 +175,16 @@ pub struct RenderOptions {
 /// # Errors
 /// Returns a [`Failure`] when the input cannot be read in the given format.
 pub fn parse(input: &[u8], format: Format, options: &ParseOptions) -> Result<Parsed<Bibliography>, Failure> {
-	match format {
+	return match format {
 		Format::Bibtex => formats::bibtex::parse(input, options),
 		Format::Json => formats::json::parse(input, options),
 		Format::Yaml => formats::yaml::parse(input, options),
-	}
+	};
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The layout of a JSON or YAML document.
 ///
 /// # Inputs
@@ -126,15 +192,19 @@ pub fn parse(input: &[u8], format: Format, options: &ParseOptions) -> Result<Par
 /// - `format`: the format that `input` is written in.
 ///
 /// # Output
-/// Returns [`Profile::Version1`] for an object with `schemaVersion`, and [`Profile::ZettelJl2`] for any other well-formed document. Returns `None` for BibTeX, and for what cannot be read.
-pub fn profileOf(input: &[u8], format: Format) -> Option<Profile> {
-	match format {
+/// Returns [`Profile::Version1`] for an object with `schemaVersion`, and [`Profile::ZettelJl2`] for any other well-formed document.
+/// Returns `None` for BibTeX, and for what cannot be read.
+pub fn detectProfile(input: &[u8], format: Format) -> Option<Profile> {
+	return match format {
 		Format::Bibtex => None,
-		Format::Json => formats::json::profileOf(input),
-		Format::Yaml => formats::yaml::profileOf(input),
-	}
+		Format::Json => formats::json::detectProfile(input),
+		Format::Yaml => formats::yaml::detectProfile(input),
+	};
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Writes a bibliography in the given format.
 ///
 /// # Inputs
@@ -148,9 +218,12 @@ pub fn profileOf(input: &[u8], format: Format) -> Option<Profile> {
 /// # Errors
 /// Returns a [`Failure`] when the bibliography cannot be written in the given format under `options`.
 pub fn render(bibliography: &Bibliography, format: Format, options: &RenderOptions) -> Result<Parsed<Vec<u8>>, Failure> {
-	match format {
+	return match format {
 		Format::Bibtex => formats::bibtex::render(bibliography, options),
 		Format::Json => formats::json::render(bibliography, options),
 		Format::Yaml => formats::yaml::render(bibliography, options),
-	}
+	};
 }
+
+
+// --------------------------------------------------------------------------------------------- //

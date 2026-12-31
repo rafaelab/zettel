@@ -2,6 +2,12 @@
 
 use crate::ModelError;
 
+
+// --------------------------------------------------------------------------------------------- //
+//                                             names                                             //
+// --------------------------------------------------------------------------------------------- //
+
+
 /// A personal name in BibTeX's parts.
 ///
 /// # Fields
@@ -18,39 +24,42 @@ pub struct PersonalName {
 }
 
 impl PersonalName {
-	/// The family name.
+	/// Returns the family name.
 	///
 	/// # Output
 	/// Returns the family name, as stored.
-	pub fn family(&self) -> &str {
-		&self.family
+	pub fn getFamily(&self) -> &str {
+		return &self.family;
 	}
 
-	/// The given name, if there is one.
+	/// Returns the given name, if there is one.
 	///
 	/// # Output
 	/// Returns the given name as stored, or `None` when it is absent.
-	pub fn given(&self) -> Option<&str> {
-		self.given.as_deref()
+	pub fn getGiven(&self) -> Option<&str> {
+		return self.given.as_deref();
 	}
 
-	/// The "von" part, if there is one.
+	/// Returns the "von" part, if there is one.
 	///
 	/// # Output
 	/// Returns the prefix as stored, or `None` when it is absent.
-	pub fn prefix(&self) -> Option<&str> {
-		self.prefix.as_deref()
+	pub fn getPrefix(&self) -> Option<&str> {
+		return self.prefix.as_deref();
 	}
 
-	/// The "Jr" part, if there is one.
+	/// Returns the "Jr" part, if there is one.
 	///
 	/// # Output
 	/// Returns the suffix as stored, or `None` when it is absent.
-	pub fn suffix(&self) -> Option<&str> {
-		self.suffix.as_deref()
+	pub fn getSuffix(&self) -> Option<&str> {
+		return self.suffix.as_deref();
 	}
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// An institution, collaboration, or other name that must not be split.
 ///
 /// It may contain `and`: writers add braces around it where needed.
@@ -58,19 +67,24 @@ impl PersonalName {
 pub struct LiteralName(String);
 
 impl LiteralName {
-	/// The name text, without the protective braces.
+	/// Returns the name text, without the protective braces.
 	///
 	/// # Output
 	/// Returns the name text.
-	pub fn asStr(&self) -> &str {
-		&self.0
+	pub fn getStr(&self) -> &str {
+		return &self.0;
 	}
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// A name: either a personal name in BibTeX's parts, or a literal name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Person {
+	/// A name split into BibTeX's parts.
 	Personal(PersonalName),
+	/// A name that is kept whole.
 	Literal(LiteralName),
 }
 
@@ -90,7 +104,7 @@ impl Person {
 	///
 	/// # Errors
 	/// Returns [`ModelError::EmptyName`] when `family` is blank, [`ModelError::OthersIsNotAPerson`] when `family` is `others` with no other part, and [`ModelError::NameSeparator`] when a part holds a bare `and`.
-	pub fn personal(family: impl Into<String>, given: Option<String>, prefix: Option<String>, suffix: Option<String>) -> Result<Self, ModelError> {
+	pub fn buildPersonal(family: impl Into<String>, given: Option<String>, prefix: Option<String>, suffix: Option<String>) -> Result<Self, ModelError> {
 		let family = family.into();
 		if family.trim().is_empty() {
 			return Err(ModelError::EmptyName);
@@ -99,10 +113,10 @@ impl Person {
 			return Err(ModelError::OthersIsNotAPerson);
 		}
 		let parts = [Some(&family), given.as_ref(), prefix.as_ref(), suffix.as_ref()];
-		if let Some(part) = parts.into_iter().flatten().find(|p| hasBareAnd(p)) {
+		if let Some(part) = parts.into_iter().flatten().find(|p| _hasBareAnd(p)) {
 			return Err(ModelError::NameSeparator(part.clone()));
 		}
-		Ok(Self::Personal(PersonalName { family, given, prefix, suffix }))
+		return Ok(Self::Personal(PersonalName { family, given, prefix, suffix }));
 	}
 
 	/// Creates a literal name, given without its protective braces.
@@ -115,7 +129,7 @@ impl Person {
 	///
 	/// # Errors
 	/// Returns [`ModelError::EmptyName`] when `name` is blank, and [`ModelError::OthersIsNotAPerson`] when `name` is `others`.
-	pub fn literal(name: impl Into<String>) -> Result<Self, ModelError> {
+	pub fn buildLiteral(name: impl Into<String>) -> Result<Self, ModelError> {
 		let name = name.into();
 		if name.trim().is_empty() {
 			return Err(ModelError::EmptyName);
@@ -123,11 +137,11 @@ impl Person {
 		if name == "others" {
 			return Err(ModelError::OthersIsNotAPerson);
 		}
-		Ok(Self::Literal(LiteralName(name)))
+		return Ok(Self::Literal(LiteralName(name)));
 	}
 }
 
-/// Whether `text` holds the word `and` (in any case, as in BibTeX) at brace depth zero.
+/// Checks whether `text` holds the word `and` (in any case, as in BibTeX) at brace depth zero.
 ///
 /// Words are bounded by white space or by the ends of `text`: a name part is joined to its neighbours when written, so a leading or trailing `and` would become a separator.
 ///
@@ -136,18 +150,24 @@ impl Person {
 ///
 /// # Output
 /// Returns `true` when such a word is present.
-fn hasBareAnd(text: &str) -> bool {
+fn _hasBareAnd(text: &str) -> bool {
 	let mut depth = 0_usize;
-	text.split(|c: char| {
+	let mut words = text.split(|c: char| {
 		match c {
 			'{' => depth += 1,
 			'}' => depth = depth.saturating_sub(1),
 			_ => {}
 		}
-		depth == 0 && c.is_ascii_whitespace()
-	})
-	.any(|word| word.eq_ignore_ascii_case("and"))
+		return depth == 0 && c.is_ascii_whitespace();
+	});
+	return words.any(|word| word.eq_ignore_ascii_case("and"));
 }
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                           name lists                                          //
+// --------------------------------------------------------------------------------------------- //
+
 
 /// An ordered list of persons, possibly truncated by `and others`.
 ///
@@ -168,75 +188,84 @@ impl NameList {
 	/// # Output
 	/// Returns the list.
 	pub fn new(names: Vec<Person>, truncated: bool) -> Self {
-		Self { names, truncated }
+		return Self { names, truncated };
 	}
 
-	/// The persons, in order.
+	/// Returns the persons, in order.
 	///
 	/// # Output
 	/// Returns the persons as a slice.
-	pub fn names(&self) -> &[Person] {
-		&self.names
+	pub fn getNames(&self) -> &[Person] {
+		return &self.names;
 	}
 
-	/// Whether the list ends in `others`.
+	/// Checks whether the list ends in `others`.
 	///
 	/// # Output
 	/// Returns `true` when the list is truncated.
 	pub fn isTruncated(&self) -> bool {
-		self.truncated
+		return self.truncated;
 	}
 }
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                             tests                                             //
+// --------------------------------------------------------------------------------------------- //
+
 
 #[cfg(test)]
 mod tests {
 	use super::*;
 
-	/// A personal name with only a family name.
+	/// Creates a personal name with only a family name.
 	///
 	/// # Inputs
 	/// - `name`: the family name.
 	///
 	/// # Output
-	/// Returns the [`Person`], or the error of [`Person::personal`].
-	fn family(name: &str) -> Result<Person, ModelError> {
-		Person::personal(name, None, None, None)
+	/// Returns the [`Person`], or the error of [`Person::buildPersonal`].
+	fn makeFamily(name: &str) -> Result<Person, ModelError> {
+		return Person::buildPersonal(name, None, None, None);
 	}
 
 	#[test]
 	fn blankNamesAndOthersAreRejected() {
-		assert_eq!(family(" "), Err(ModelError::EmptyName));
-		assert_eq!(Person::literal(""), Err(ModelError::EmptyName));
-		assert_eq!(family("others"), Err(ModelError::OthersIsNotAPerson));
-		assert_eq!(Person::literal("others"), Err(ModelError::OthersIsNotAPerson));
+		assert_eq!(makeFamily(" "), Err(ModelError::EmptyName));
+		assert_eq!(Person::buildLiteral(""), Err(ModelError::EmptyName));
+		assert_eq!(makeFamily("others"), Err(ModelError::OthersIsNotAPerson));
+		assert_eq!(Person::buildLiteral("others"), Err(ModelError::OthersIsNotAPerson));
 	}
 
 	#[test]
 	fn personalPartsHoldNoBareSeparator() {
-		assert!(family("Barnes and Noble").is_err());
-		assert!(family("Barnes AND\tNoble").is_err());
-		assert!(Person::personal("Doe", Some("J. and K.".into()), None, None).is_err());
-		assert!(family("{Barnes and Noble}").is_ok());
-		assert!(family("Anderson").is_ok());
-		assert!(family("Brand andersen").is_ok());
+		assert_eq!(makeFamily("Barnes and Noble"), Err(ModelError::NameSeparator("Barnes and Noble".into())));
+		assert_eq!(makeFamily("Barnes AND\tNoble"), Err(ModelError::NameSeparator("Barnes AND\tNoble".into())));
+		assert_eq!(Person::buildPersonal("Doe", Some("J. and K.".into()), None, None), Err(ModelError::NameSeparator("J. and K.".into())));
+		assert!(makeFamily("{Barnes and Noble}").is_ok());
+		assert!(makeFamily("Anderson").is_ok());
+		assert!(makeFamily("Brand andersen").is_ok());
 	}
 
 	#[test]
 	fn leadingAndTrailingSeparatorsAreRejected() {
 		for part in ["J. and", "and J.", "Barnes AND", "and", " and ", "{J.} and"] {
-			assert_eq!(Person::personal("Doe", Some(part.into()), None, None), Err(ModelError::NameSeparator(part.into())),);
-			assert!(family(part).is_err(), "{part:?}");
+			assert_eq!(Person::buildPersonal("Doe", Some(part.into()), None, None), Err(ModelError::NameSeparator(part.into())));
+			assert_eq!(makeFamily(part), Err(ModelError::NameSeparator(part.into())), "{part:?}");
 		}
 		for part in ["{J. and}", "{and} J.", "{and}", "Andy", "Ferdinand"] {
-			assert!(family(part).is_ok(), "{part:?}");
+			assert!(makeFamily(part).is_ok(), "{part:?}");
 		}
 	}
 
 	#[test]
-	fn literalKeepsAnd() {
+	fn literalNamesKeepAnd() {
 		for name in ["Barnes and Noble", "Barnes and", "and Noble"] {
-			let person = Person::literal(name).unwrap();
-			assert!(matches!(person, Person::Literal(n) if n.asStr() == name));
+			let person = Person::buildLiteral(name).unwrap();
+			assert!(matches!(person, Person::Literal(n) if n.getStr() == name));
 		}
 	}
 }
+
+
+// --------------------------------------------------------------------------------------------- //

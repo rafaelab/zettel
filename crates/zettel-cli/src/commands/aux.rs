@@ -12,17 +12,28 @@ use zettel_core::operations::execute::{AuxOptions, BblKeyOptions, BblOptions, Op
 use zettel_core::{Diagnostic, Failure};
 
 use super::Session;
-use super::job::{Job, Sink, Source, bibliographyJob, readOptions, refuseInPlace, run, sources, textDestination, writeStdout};
+use super::job::{Job, Sink, Source, buildBibliographyJob, readOptions, refuseInPlace, run, resolveSources, getTextDestination, writeStdout};
 use crate::cli::{AuxArgs, BblArgs, BblKeysArgs, CitedArgs};
-use crate::diagnostics::failure;
+use crate::diagnostics::buildFailure;
 use crate::files;
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The extensions that a `\bibdata` name may stand for, in the order of lookup.
 const libraryExtensions: [&str; 4] = ["json", "yaml", "yml", "bib"];
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// A `.aux` file, with the files that it includes.
 ///
-/// `files` holds the `\@input` files that were found, by the name written in the `.aux` file, and `read` lists every file that was read, the `.aux` file first.
+/// # Fields
+/// - `text`: the text of the `.aux` file.
+/// - `files`: the `\@input` files that were found, by the name written in the `.aux` file.
+/// - `read`: every file that was read, the `.aux` file first.
+/// - `data`: what the core read in the `.aux` file.
+/// - `diagnostics`: the diagnostics of the last reading by the core.
 struct Aux {
 	text: String,
 	files: BTreeMap<String, String>,
@@ -31,10 +42,13 @@ struct Aux {
 	diagnostics: Vec<Diagnostic>,
 }
 
-/// Reads the `.aux` file at `path`, and the files it includes, as far as they exist. Included files are found by the core's own reading, so files that they include are resolved too.
+
+/// Reads the `.aux` file at `path`, and the files it includes, as far as they exist.
+/// Included files are found by the core's own reading, so files that they include are resolved too.
 ///
 /// # Inputs
-/// - `path`: the `.aux` file. Its `\@input` files are read beside it.
+/// - `path`: the `.aux` file.
+///   Its `\@input` files are read beside it.
 ///
 /// # Output
 /// Returns the text of the `.aux` file, the included files that were found, the paths read, and the core's data and diagnostics for the final text.
@@ -43,7 +57,7 @@ struct Aux {
 /// Returns [Failure] when the `.aux` file cannot be read as text, when the core rejects the request, or when an included file exists but cannot be read.
 fn load(path: &Path) -> Result<Aux, Failure> {
 	let text = files::readText(path)?;
-	let dir = files::parentDir(path);
+	let dir = files::getParentDir(path);
 	let mut included = BTreeMap::new();
 	let mut read = vec![path.to_path_buf()];
 	// Parses again whenever new files were found, since they may include further files.
@@ -62,11 +76,64 @@ fn load(path: &Path) -> Result<Aux, Failure> {
 				found = true;
 			}
 		}
-		if !found {
+		if ! found {
 			return Ok(Aux { text, files: included, read, data, diagnostics: response.diagnostics });
 		}
 	}
 }
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Handles `aux`: prints what the `.aux` file cites and names, as JSON.
+///
+/// # Inputs
+/// - `args`: the parsed `aux` arguments.
+/// - `session`: receives the diagnostics of loading the file.
+///
+/// # Output
+/// Returns `Ok(())` after writing `{"aux": ...}` to standard output.
+///
+/// # Errors
+/// Returns [Failure] when the `.aux` file cannot be loaded, or when standard output cannot be written.
+pub fn runAux(args: &AuxArgs, session: &mut Session) -> Result<(), Failure> {
+	let loaded = load(&args.aux)?;
+	session.diagnostics.extend(loaded.diagnostics);
+	let mut text = serde_json::to_string_pretty(&serde_json::json!({ "aux": loaded.data })).unwrap_or_default();
+	text.push('\n');
+	return writeStdout(text.as_bytes());
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Handles `bbl`: writes the `.bbl` file of a `.aux` file, from its libraries.
+///
+/// The libraries named by `\bibdata` are looked up beside the `.aux` file.
+/// The `.bbl` goes to `-o` when given, and otherwise to the `.bbl` file beside the `.aux` file.
+///
+/// # Inputs
+/// - `args`: the parsed `bbl` arguments.
+/// - `session`: receives the diagnostics of the run.
+///
+/// # Output
+/// Returns `Ok(())` after the job has run, whether it wrote the `.bbl` file or standard output.
+///
+/// # Errors
+/// Returns [Failure] when the `.aux` file cannot be loaded, when a library named by `\bibdata` is missing, or when the job fails.
+pub fn runBbl(args: &BblArgs, session: &mut Session) -> Result<(), Failure> {
+	let loaded = load(&args.aux)?;
+	session.diagnostics.extend(loaded.diagnostics.iter().cloned());
+	let dir = files::getParentDir(&args.aux);
+	let paths = loaded.data.bibdata.iter().map(|name| _findLibrary(&dir, name)).collect::<Result<Vec<PathBuf>, Failure>>()?;
+	let sources: Vec<Source> = resolveSources(&paths, None)?;
+	let style = args.style.clone().map(StyleChoice::Name);
+	let operation = Operation::RenderBbl(BblOptions { aux: loaded.text, files: loaded.files, style });
+	let default = args.aux.with_extension("bbl");
+	let job = Job { operation, sources, read: readOptions(&args.parse), write: WriteOptions::default(), sink: Sink::Text(getTextDestination(args.output.as_ref(), default)), keepLayout: false, alsoRead: loaded.read };
+	return run(job, session);
+}
+
 
 /// The library that `\bibdata{name}` names, beside the `.aux` file in `dir`.
 ///
@@ -81,7 +148,7 @@ fn load(path: &Path) -> Result<Aux, Failure> {
 ///
 /// # Errors
 /// Returns [Failure] with the code `cli.io.missingLibrary` when no candidate exists.
-fn libraryFor(dir: &Path, name: &str) -> Result<PathBuf, Failure> {
+fn _findLibrary(dir: &Path, name: &str) -> Result<PathBuf, Failure> {
 	let named = dir.join(name);
 	if files::formatOfPath(&named).is_some() && named.is_file() {
 		return Ok(named);
@@ -93,54 +160,12 @@ fn libraryFor(dir: &Path, name: &str) -> Result<PathBuf, Failure> {
 		}
 	}
 	let looked: Vec<String> = libraryExtensions.iter().map(|extension| format!("{name}.{extension}")).collect();
-	Err(failure("cli.io.missingLibrary", format!("no library for \\bibdata{{{name}}}: none of {} exists in {}", looked.join(", "), dir.display())))
+	return Err(buildFailure("cli.io.missingLibrary", format!("no library for \\bibdata{{{name}}}: none of {} exists in {}", looked.join(", "), dir.display())));
 }
 
-/// Handles `aux`: prints what the `.aux` file cites and names, as JSON.
-///
-/// # Inputs
-/// - `args`: the parsed `aux` arguments.
-/// - `session`: receives the diagnostics of loading the file.
-///
-/// # Output
-/// Returns `Ok(())` after writing `{"aux": ...}` to standard output.
-///
-/// # Errors
-/// Returns [Failure] when the `.aux` file cannot be loaded, or when standard output cannot be written.
-pub fn aux(args: &AuxArgs, session: &mut Session) -> Result<(), Failure> {
-	let loaded = load(&args.aux)?;
-	session.diagnostics.extend(loaded.diagnostics);
-	let mut text = serde_json::to_string_pretty(&serde_json::json!({ "aux": loaded.data })).unwrap_or_default();
-	text.push('\n');
-	writeStdout(text.as_bytes())
-}
 
-/// Handles `bbl`: writes the `.bbl` file of a `.aux` file, from its libraries.
-///
-/// The libraries named by `\bibdata` are looked up beside the `.aux` file. The `.bbl` goes to `-o` when given, and otherwise to the `.bbl` file beside the `.aux` file.
-///
-/// # Inputs
-/// - `args`: the parsed `bbl` arguments.
-/// - `session`: receives the diagnostics of the run.
-///
-/// # Output
-/// Returns `Ok(())` after the job has run, whether it wrote the `.bbl` file or standard output.
-///
-/// # Errors
-/// Returns [Failure] when the `.aux` file cannot be loaded, when a library named by `\bibdata` is missing, or when the job fails.
-pub fn bbl(args: &BblArgs, session: &mut Session) -> Result<(), Failure> {
-	let loaded = load(&args.aux)?;
-	session.diagnostics.extend(loaded.diagnostics.iter().cloned());
-	let dir = files::parentDir(&args.aux);
-	let paths = loaded.data.bibdata.iter().map(|name| libraryFor(&dir, name)).collect::<Result<Vec<PathBuf>, Failure>>()?;
-	let sources: Vec<Source> = sources(&paths, None)?;
-	let style = args.style.clone().map(StyleChoice::Name);
-	let operation = Operation::RenderBbl(BblOptions { aux: loaded.text, files: loaded.files, style });
-	let default = args.aux.with_extension("bbl");
-	let job = Job { operation, sources, read: readOptions(&args.parse), write: WriteOptions::default(), sink: Sink::Text(textDestination(args.output.as_ref(), default)), keepLayout: false, alsoRead: loaded.read };
-	run(job, session)
-}
-
+// --------------------------------------------------------------------------------------------- //
+//
 /// Handles `cited`: the entries of a library that a `.bbl` file cites, in citation order.
 ///
 /// # Inputs
@@ -152,15 +177,18 @@ pub fn bbl(args: &BblArgs, session: &mut Session) -> Result<(), Failure> {
 ///
 /// # Errors
 /// Returns [Failure] when `--in-place` is given, when the `.bbl` file cannot be read, when the library cannot be read as a source, or when the job fails.
-pub fn cited(args: &CitedArgs, session: &mut Session) -> Result<(), Failure> {
+pub fn runCited(args: &CitedArgs, session: &mut Session) -> Result<(), Failure> {
 	refuseInPlace(&args.write)?;
 	let bbl = files::readText(&args.bbl)?;
-	let sources = sources(std::slice::from_ref(&args.library), args.read.from)?;
-	let mut job = bibliographyJob(Operation::ExtractCited(BblKeyOptions { bbl }), sources, &args.read, &args.write, None)?;
+	let sources = resolveSources(std::slice::from_ref(&args.library), args.read.from)?;
+	let mut job = buildBibliographyJob(Operation::ExtractCited(BblKeyOptions { bbl }), sources, &args.read, &args.write, None)?;
 	job.alsoRead.push(args.bbl.clone());
-	run(job, session)
+	return run(job, session);
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Handles `bbl-keys`: prints the citation keys of a `.bbl` file, as JSON.
 ///
 /// # Inputs
@@ -172,8 +200,11 @@ pub fn cited(args: &CitedArgs, session: &mut Session) -> Result<(), Failure> {
 ///
 /// # Errors
 /// Returns [Failure] when the `.bbl` file cannot be read as text, or when the job fails.
-pub fn bblKeys(args: &BblKeysArgs, session: &mut Session) -> Result<(), Failure> {
+pub fn runBblKeys(args: &BblKeysArgs, session: &mut Session) -> Result<(), Failure> {
 	let bbl = files::readText(&args.bbl)?;
 	let job = Job { operation: Operation::ParseBbl(BblKeyOptions { bbl }), sources: Vec::new(), read: ReadOptions::default(), write: WriteOptions::default(), sink: Sink::Report, keepLayout: false, alsoRead: vec![args.bbl.clone()] };
-	run(job, session)
+	return run(job, session);
 }
+
+
+// --------------------------------------------------------------------------------------------- //

@@ -2,72 +2,90 @@
 
 mod common;
 
-use common::{Scratch, expectStatus, sampleLibrary, zettel, zettelWithStdin};
+use common::{Scratch, expectStatus, sampleLibrary, runZettel, runZettelWithStdin};
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                  formats and standard streams                                 //
+// --------------------------------------------------------------------------------------------- //
+
 
 #[test]
 fn convertBibtexToJsonOnStandardOutput() {
 	let dir = Scratch::new("json-stdout");
 	let input = dir.write("refs.bib", sampleLibrary);
-	let run = zettel(dir.path(), &["convert", &input, "--to", "json"]);
+	let run = runZettel(dir.getPath(), &["convert", &input, "--to", "json"]);
 	expectStatus(&run, 0);
 	assert!(run.stdout.contains("\"schemaVersion\": 1"), "{}", run.stdout);
 	assert!(run.stdout.contains("\"key\": \"doe2024\""), "{}", run.stdout);
 	assert!(run.stderr.is_empty(), "{}", run.stderr);
 }
 
+
 #[test]
 fn outputFileTakesItsFormatFromTheExtension() {
 	let dir = Scratch::new("yaml-extension");
 	let input = dir.write("refs.bib", sampleLibrary);
-	let run = zettel(dir.path(), &["convert", &input, "-o", "out.yml"]);
+	let run = runZettel(dir.getPath(), &["convert", &input, "-o", "out.yml"]);
 	expectStatus(&run, 0);
 	assert!(run.stdout.is_empty(), "{}", run.stdout);
 	assert!(dir.read("out.yml").starts_with("schemaVersion: 1"));
-	assert_eq!(dir.names(), ["out.yml", "refs.bib"], "no temporary file is left");
+	assert_eq!(dir.listNames(), ["out.yml", "refs.bib"], "no temporary file is left");
 }
+
 
 #[test]
 fn standardInputNeedsAFormat() {
 	let dir = Scratch::new("stdin-format");
-	let run = zettelWithStdin(dir.path(), &["convert", "-", "--to", "json"], sampleLibrary);
+	let run = runZettelWithStdin(dir.getPath(), &["convert", "-", "--to", "json"], sampleLibrary);
 	expectStatus(&run, 2);
 	assert!(run.stderr.contains("cannot tell the format of standard input"), "{}", run.stderr);
 }
 
+
 #[test]
 fn standardInputIsReadWithFrom() {
 	let dir = Scratch::new("stdin-from");
-	let run = zettelWithStdin(dir.path(), &["convert", "-", "--from", "bib", "--to", "yaml"], sampleLibrary);
+	let run = runZettelWithStdin(dir.getPath(), &["convert", "-", "--from", "bib", "--to", "yaml"], sampleLibrary);
 	expectStatus(&run, 0);
 	assert!(run.stdout.starts_with("schemaVersion: 1"), "{}", run.stdout);
 }
+
 
 #[test]
 fn unknownOutputExtensionNeedsTo() {
 	let dir = Scratch::new("unknown-extension");
 	let input = dir.write("refs.bib", sampleLibrary);
-	let run = zettel(dir.path(), &["convert", &input, "-o", "out.txt"]);
+	let run = runZettel(dir.getPath(), &["convert", &input, "-o", "out.txt"]);
 	expectStatus(&run, 2);
-	assert!(!dir.exists("out.txt"));
+	assert!(! dir.hasFile("out.txt"));
 }
+
 
 #[test]
 fn unknownFormatNameIsAUsageError() {
 	let dir = Scratch::new("unknown-format");
 	let input = dir.write("refs.bib", sampleLibrary);
-	let run = zettel(dir.path(), &["convert", &input, "--to", "xml"]);
+	let run = runZettel(dir.getPath(), &["convert", &input, "--to", "xml"]);
 	expectStatus(&run, 2);
 }
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                      protection of inputs                                     //
+// --------------------------------------------------------------------------------------------- //
+
 
 #[test]
 fn anInputIsNeverOverwrittenWithoutInPlace() {
 	let dir = Scratch::new("refuse-overwrite");
 	let input = dir.write("refs.bib", sampleLibrary);
-	let run = zettel(dir.path(), &["convert", &input, "-o", &input, "--to", "bib"]);
+	let run = runZettel(dir.getPath(), &["convert", &input, "-o", &input, "--to", "bib"]);
 	expectStatus(&run, 2);
 	assert!(run.stderr.contains("refusing to overwrite the input"), "{}", run.stderr);
 	assert_eq!(dir.read("refs.bib"), sampleLibrary);
 }
+
 
 #[test]
 fn formatInPlaceReplacesTheInputWithItsCanonicalForm() {
@@ -75,98 +93,114 @@ fn formatInPlaceReplacesTheInputWithItsCanonicalForm() {
 	let messy = "@article{doe2024,title={A},year={2024}}\n";
 	dir.write("messy.bib", messy);
 	dir.write("copy.bib", messy);
-	let canonical = zettel(dir.path(), &["convert", "copy.bib"]);
+	let canonical = runZettel(dir.getPath(), &["convert", "copy.bib"]);
 	expectStatus(&canonical, 0);
 
-	let run = zettel(dir.path(), &["format", "messy.bib", "--in-place"]);
+	let run = runZettel(dir.getPath(), &["format", "messy.bib", "--in-place"]);
 	expectStatus(&run, 0);
 	assert_eq!(dir.read("messy.bib"), canonical.stdout);
 	assert_ne!(dir.read("messy.bib"), messy);
 }
 
+
 #[test]
 fn inPlaceKeepsTheInputFormat() {
 	let dir = Scratch::new("in-place-format");
 	let input = dir.write("refs.bib", sampleLibrary);
-	let run = zettel(dir.path(), &["convert", &input, "--to", "json", "--in-place"]);
+	let run = runZettel(dir.getPath(), &["convert", &input, "--to", "json", "--in-place"]);
 	expectStatus(&run, 2);
 	assert_eq!(dir.read("refs.bib"), sampleLibrary);
 }
 
+
 #[test]
 fn inPlaceIsRefusedForStandardInput() {
 	let dir = Scratch::new("in-place-stdin");
-	let run = zettelWithStdin(dir.path(), &["convert", "-", "--from", "bib", "--in-place"], sampleLibrary);
+	let run = runZettelWithStdin(dir.getPath(), &["convert", "-", "--from", "bib", "--in-place"], sampleLibrary);
 	expectStatus(&run, 2);
 }
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                    failures and diagnostics                                   //
+// --------------------------------------------------------------------------------------------- //
+
 
 #[test]
 fn nonUtf8InputIsRejectedAndNothingIsWritten() {
 	let dir = Scratch::new("not-utf8");
 	let input = dir.writeBytes("latin1.bib", b"@article{x, title = {caf\xe9}}\n");
-	let run = zettel(dir.path(), &["validate", &input]);
+	let run = runZettel(dir.getPath(), &["validate", &input]);
 	expectStatus(&run, 1);
 	assert!(run.stderr.contains("error[cli.notUtf8]"), "{}", run.stderr);
 
-	let run = zettel(dir.path(), &["convert", &input, "-o", "out.json"]);
+	let run = runZettel(dir.getPath(), &["convert", &input, "-o", "out.json"]);
 	expectStatus(&run, 1);
-	assert!(!dir.exists("out.json"));
+	assert!(! dir.hasFile("out.json"));
 }
+
 
 #[test]
 fn aMissingInputIsAnInputFailure() {
 	let dir = Scratch::new("missing-input");
-	let run = zettel(dir.path(), &["convert", "absent.bib", "--to", "json"]);
+	let run = runZettel(dir.getPath(), &["convert", "absent.bib", "--to", "json"]);
 	expectStatus(&run, 4);
 	assert!(run.stderr.contains("cannot read absent.bib"), "{}", run.stderr);
 }
+
 
 #[test]
 fn aBlockedConversionExits3AndWritesNothing() {
 	let dir = Scratch::new("blocked");
 	let input = dir.write("ext.json", r#"{"schemaVersion":1,"entries":[{"key":"a","type":"article","fields":{"title":"T"},"extensions":{"zettel.provenance":{"x":1}}}]}"#);
-	let run = zettel(dir.path(), &["convert", &input, "--to", "bib", "-o", "ext.bib"]);
+	let run = runZettel(dir.getPath(), &["convert", &input, "--to", "bib", "-o", "ext.bib"]);
 	expectStatus(&run, 3);
 	assert!(run.stderr.contains("convert.lossExtensions"), "{}", run.stderr);
-	assert!(!dir.exists("ext.bib"));
+	assert!(! dir.hasFile("ext.bib"));
 
-	let run = zettel(dir.path(), &["convert", &input, "--to", "bib", "-o", "ext.bib", "--allow-loss", "convert.lossExtensions"]);
+	let run = runZettel(dir.getPath(), &["convert", &input, "--to", "bib", "-o", "ext.bib", "--allow-loss", "convert.lossExtensions"]);
 	expectStatus(&run, 0);
-	assert!(dir.exists("ext.bib"));
+	assert!(dir.hasFile("ext.bib"));
 }
+
 
 #[test]
 fn diagnosticsGoToStandardErrorAndResultsToStandardOutput() {
 	let dir = Scratch::new("streams");
 	let input = dir.write("refs.bib", "@article{a, title = {T}}\n");
-	let run = zettel(dir.path(), &["validate", &input]);
+	let run = runZettel(dir.getPath(), &["validate", &input]);
 	expectStatus(&run, 0);
 	assert!(run.stdout.contains("\"valid\": true"), "{}", run.stdout);
-	assert!(!run.stdout.contains("validate."), "{}", run.stdout);
+	assert!(! run.stdout.contains("validate."), "{}", run.stdout);
 	assert!(run.stderr.contains("warning[validate.missingField]"), "{}", run.stderr);
 }
+
 
 #[test]
 fn jsonDiagnosticsAreOneObjectOnStandardError() {
 	let dir = Scratch::new("json-diagnostics");
 	let input = dir.write("refs.bib", "@article{a, title = {T}}\n");
-	let run = zettel(dir.path(), &["--diagnostics", "json", "validate", &input]);
+	let run = runZettel(dir.getPath(), &["--diagnostics", "json", "validate", &input]);
 	expectStatus(&run, 0);
 	assert!(run.stderr.starts_with("{\"protocolVersion\":1,\"diagnostics\":["), "{}", run.stderr);
 	assert!(run.stderr.contains("\"code\":\"validate.missingField\""), "{}", run.stderr);
 }
 
+
 #[test]
 fn helpAndVersionSucceedAndNoArgumentsIsAUsageError() {
 	let dir = Scratch::new("help");
-	let run = zettel(dir.path(), &["--help"]);
+	let run = runZettel(dir.getPath(), &["--help"]);
 	expectStatus(&run, 0);
 	assert!(run.stdout.contains("Exit status:"), "{}", run.stdout);
 
-	let run = zettel(dir.path(), &["--version"]);
+	let run = runZettel(dir.getPath(), &["--version"]);
 	expectStatus(&run, 0);
 	assert!(run.stdout.contains(env!("CARGO_PKG_VERSION")), "{}", run.stdout);
 
-	let run = zettel(dir.path(), &[]);
+	let run = runZettel(dir.getPath(), &[]);
 	expectStatus(&run, 2);
 }
+
+
+// --------------------------------------------------------------------------------------------- //

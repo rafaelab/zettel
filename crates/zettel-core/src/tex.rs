@@ -7,32 +7,54 @@
 //!
 //! Julia rewrites text with a chain of regular expressions.
 //! Here each rewrite is a *matcher*: a function that, at one position, either claims a match and returns the index after it with its replacement, or declines.
-//! [`rewrite`] applies a matcher from left to right, as `replace` does with a regular expression.
+//! [`_rewrite`] applies a matcher from left to right, as `replace` does with a regular expression.
 //! Commands and their Unicode equivalents are kept in tables.
+//! The scanning helpers work on slices of characters, and the index that they return is the next position to read.
 //!
 //! One deliberate difference from the Julia code: no decoder here rewrites `--` or `---` inside a DOI or a URL.
 //! Everything else in the full port follows `encoding.jl`, including the ambiguous mapping of `~` on encoding (see [`encodeTex`]).
 
 use std::collections::HashMap;
 
+
+// --------------------------------------------------------------------------------------------- //
+//                                             tables                                            //
+// --------------------------------------------------------------------------------------------- //
+
+
 /// Accent commands and their combining marks (`texAccentCombining`).
 const accentMarks: &[(char, char)] = &[('\'', '\u{0301}'), ('`', '\u{0300}'), ('^', '\u{0302}'), ('"', '\u{0308}'), ('~', '\u{0303}'), ('=', '\u{0304}'), ('u', '\u{0306}'), ('.', '\u{0307}'), ('H', '\u{030B}'), ('v', '\u{030C}'), ('c', '\u{0327}'), ('k', '\u{0328}'), ('r', '\u{030A}'), ('d', '\u{0323}'), ('b', '\u{0331}')];
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Accent commands written as a symbol.
 /// Before a single letter they take no braces (`\'a`), and they are the only accents that may be written so.
 const symbolAccents: &[char] = &['\'', '`', '^', '"', '~', '='];
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Letter commands without an argument.
 /// The trailing `{}` is only a terminator, so `\l`, `\l{}` and `{\l}` all give `ł`.
 const letterCommands: &[(&str, char)] = &[("ss", 'ß'), ("i", 'ı'), ("j", 'ȷ'), ("ae", 'æ'), ("AE", 'Æ'), ("o", 'ø'), ("O", 'Ø'), ("aa", 'å'), ("AA", 'Å'), ("l", 'ł'), ("L", 'Ł')];
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Dashes and quotation marks, longest first, so that `---` is read before `--` (`tex2utf8`).
 const punctuation: &[(&str, char)] = &[("---", '—'), ("--", '–'), ("``", '“'), ("''", '”')];
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Characters with a fixed TeX form on encoding (`utf8ToTex`).
 /// Two keys of `tex2utf8` give `~`, and Julia's reverse dictionary ends up with `\textasciitilde{}`; this table keeps that result.
 const specialToTex: &[(char, &str)] = &[('ß', "\\ss{}"), ('ı', "\\i{}"), ('ȷ', "\\j{}"), ('æ', "\\ae{}"), ('Æ', "\\AE{}"), ('ø', "\\o{}"), ('Ø', "\\O{}"), ('å', "\\aa{}"), ('Å', "\\AA{}"), ('ł', "\\l{}"), ('Ł', "\\L{}"), ('~', "\\textasciitilde{}"), ('—', "---"), ('–', "--"), ('“', "``"), ('”', "''")];
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Precomposed Latin letters, grouped by combining mark: `(mark, [(base letter, composed)])`.
 /// Generated from the Unicode 16.0 canonical decompositions: every character whose NFD is an ASCII letter followed by one of the marks above.
 /// Within a group the composed characters are in code point order, so U+00C5 precedes the Angstrom sign U+212B, which decomposes to the same pair.
@@ -69,6 +91,12 @@ const combinations: &[(char, &[(char, char)])] = &[
 	('\u{0331}', &[('B', 'Ḇ'), ('b', 'ḇ'), ('D', 'Ḏ'), ('d', 'ḏ'), ('K', 'Ḵ'), ('k', 'ḵ'), ('L', 'Ḻ'), ('l', 'ḻ'), ('N', 'Ṉ'), ('n', 'ṉ'), ('R', 'Ṟ'), ('r', 'ṟ'), ('T', 'Ṯ'), ('t', 'ṯ'), ('Z', 'Ẕ'), ('z', 'ẕ'), ('h', 'ẖ')]),
 ];
 
+
+// --------------------------------------------------------------------------------------------- //
+//                                            accents                                            //
+// --------------------------------------------------------------------------------------------- //
+
+
 /// Looks up the combining mark of an accent command, whether it was written braced or bare.
 ///
 /// Searches [`accentMarks`] for `command`, which may be a symbol such as `'` or a letter such as `v`.
@@ -78,10 +106,13 @@ const combinations: &[(char, &[(char, char)])] = &[
 ///
 /// # Output
 /// Returns `Some(mark)` with the combining mark when `command` is one of the known accents, or `None` otherwise.
-fn accentMark(command: char) -> Option<char> {
-	accentMarks.iter().find(|(c, _)| *c == command).map(|&(_, mark)| mark)
+fn getAccentMark(command: char) -> Option<char> {
+	return accentMarks.iter().find(|(c, _)| *c == command).map(|&(_, mark)| mark);
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Returns the precomposed letter for `command` applied to `letter`, if the Unicode data has one.
 ///
 /// # Inputs
@@ -91,44 +122,16 @@ fn accentMark(command: char) -> Option<char> {
 /// # Output
 /// Returns `Some(glyph)` with the precomposed letter, or `None` when `command` is not a known accent or the table has no such letter.
 fn decodeAccent(command: char, letter: char) -> Option<char> {
-	let mark = accentMark(command)?;
+	let mark = getAccentMark(command)?;
 	let (_, pairs) = combinations.iter().find(|(m, _)| *m == mark)?;
-	pairs.iter().find(|(base, _)| *base == letter).map(|&(_, glyph)| glyph)
+	return pairs.iter().find(|(base, _)| *base == letter).map(|&(_, glyph)| glyph);
 }
 
-/// The TeX accent that spells `ch` as an ASCII letter with one combining mark, as in `\v{t}`.
-///
-/// The symbol accents of [`symbolAccents`] are written without braces, as in `\'a`.
-///
-/// # Inputs
-/// - `ch`: the non-ASCII character to spell.
-///
-/// # Output
-/// Returns the TeX accent for `ch`, or `ch` itself as a string when the tables have no entry for it.
-fn encodeAccentFallback(ch: char) -> String {
-	let found = combinations.iter().find_map(|(mark, pairs)| pairs.iter().find(|(_, glyph)| *glyph == ch).map(|&(base, _)| (base, *mark)));
-	let Some((base, mark)) = found else {
-		return ch.to_string();
-	};
-	let Some(command) = accentMarks.iter().find(|(_, m)| *m == mark).map(|&(c, _)| c) else {
-		return ch.to_string();
-	};
-	if symbolAccents.contains(&command) { format!("\\{command}{base}") } else { format!("\\{command}{{{base}}}") }
-}
 
-// ----------------------------------------------------------------------------------------------- //
-// Scanning helpers. They work on slices of characters, and the index they return is the next position to read.
+// --------------------------------------------------------------------------------------------- //
+//                                            scanning                                           //
+// --------------------------------------------------------------------------------------------- //
 
-/// Whether `c` is whitespace for the `\s` of a regular expression (`\s` without Unicode properties).
-///
-/// # Inputs
-/// - `c`: the character to test.
-///
-/// # Output
-/// Returns `true` for a space, tab, line feed, carriage return, vertical tab or form feed.
-fn isRegexSpace(c: char) -> bool {
-	matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0B' | '\x0C')
-}
 
 /// Index after the run of `\s` starting at `i`.
 ///
@@ -139,12 +142,27 @@ fn isRegexSpace(c: char) -> bool {
 /// # Output
 /// Returns `i` itself when `chars[i]` is not whitespace, or the index of the first character after the run otherwise.
 fn skipSpace(chars: &[char], mut i: usize) -> usize {
-	while chars.get(i).is_some_and(|&c| isRegexSpace(c)) {
+	while chars.get(i).is_some_and(|&c| _isRegexSpace(c)) {
 		i += 1;
 	}
-	i
+	return i;
 }
 
+
+/// Whether `c` is whitespace for the `\s` of a regular expression (`\s` without Unicode properties).
+///
+/// # Inputs
+/// - `c`: the character to test.
+///
+/// # Output
+/// Returns `true` for a space, tab, line feed, carriage return, vertical tab or form feed.
+fn _isRegexSpace(c: char) -> bool {
+	return matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0B' | '\x0C');
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Index after `expected` if it is at `i`.
 ///
 /// # Inputs
@@ -155,9 +173,12 @@ fn skipSpace(chars: &[char], mut i: usize) -> usize {
 /// # Output
 /// Returns `Some(i + 1)` when `chars[i]` is `expected`, or `None` otherwise, including when `i` is past the end.
 fn take(chars: &[char], i: usize, expected: char) -> Option<usize> {
-	(chars.get(i) == Some(&expected)).then_some(i + 1)
+	return (chars.get(i) == Some(&expected)).then_some(i + 1);
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Whether `pattern` occurs at `i`.
 ///
 /// # Inputs
@@ -167,10 +188,13 @@ fn take(chars: &[char], i: usize, expected: char) -> Option<usize> {
 ///
 /// # Output
 /// Returns `true` when every character of `pattern` matches, and `false` when the text ends first.
-fn startsWithAt(chars: &[char], i: usize, pattern: &str) -> bool {
-	pattern.chars().enumerate().all(|(k, p)| chars.get(i + k) == Some(&p))
+fn hasPrefixAt(chars: &[char], i: usize, pattern: &str) -> bool {
+	return pattern.chars().enumerate().all(|(k, p)| chars.get(i + k) == Some(&p));
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The ASCII letter at `i`.
 ///
 /// # Inputs
@@ -179,10 +203,13 @@ fn startsWithAt(chars: &[char], i: usize, pattern: &str) -> bool {
 ///
 /// # Output
 /// Returns `Some(letter)` when `chars[i]` is an ASCII letter, or `None` otherwise.
-fn asciiLetterAt(chars: &[char], i: usize) -> Option<char> {
-	chars.get(i).copied().filter(char::is_ascii_alphabetic)
+fn getAsciiLetterAt(chars: &[char], i: usize) -> Option<char> {
+	return chars.get(i).copied().filter(char::is_ascii_alphabetic);
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Index after the run of ASCII letters starting at `i`.
 ///
 /// # Inputs
@@ -191,13 +218,16 @@ fn asciiLetterAt(chars: &[char], i: usize) -> Option<char> {
 ///
 /// # Output
 /// Returns `i` itself when `chars[i]` is not an ASCII letter, or the index of the first character after the run otherwise.
-fn letterRunEnd(chars: &[char], mut i: usize) -> usize {
+fn findLetterRunEnd(chars: &[char], mut i: usize) -> usize {
 	while chars.get(i).is_some_and(char::is_ascii_alphabetic) {
 		i += 1;
 	}
-	i
+	return i;
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The character after the backslash at `i`, if `chars[i]` is a backslash.
 ///
 /// # Inputs
@@ -206,12 +236,37 @@ fn letterRunEnd(chars: &[char], mut i: usize) -> usize {
 ///
 /// # Output
 /// Returns `Some(next)` with the character after the backslash, or `None` when `chars[i]` is not a backslash or the backslash is the last character.
-fn commandAt(chars: &[char], i: usize) -> Option<char> {
+fn getCommandAt(chars: &[char], i: usize) -> Option<char> {
 	if chars.get(i) != Some(&'\\') {
 		return None;
 	}
-	chars.get(i + 1).copied()
+	return chars.get(i + 1).copied();
 }
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// The letter that an accent command at `i` takes, and the index after it.
+/// The argument is a braced letter, possibly after spaces, or with `bare` set, a single letter directly after the command.
+///
+/// # Inputs
+/// - `chars`: the text being scanned.
+/// - `i`: the index just after the accent command.
+/// - `bare`: whether a single letter without braces is accepted.
+///
+/// # Output
+/// Returns `Some((end, letter))` with the index after the argument and the letter it holds, or `None` when there is no such argument.
+fn readAccentArgument(chars: &[char], i: usize, bare: bool) -> Option<(usize, char)> {
+	let j = skipSpace(chars, i);
+	if chars.get(j) == Some(&'{') {
+		return _readBracedLetter(chars, j);
+	}
+	if bare {
+		return getAsciiLetterAt(chars, i).map(|letter| (i + 1, letter));
+	}
+	return None;
+}
+
 
 /// The letter of a braced group `{ a }` at `i`, with the index after its closing brace.
 ///
@@ -223,38 +278,23 @@ fn commandAt(chars: &[char], i: usize) -> Option<char> {
 ///
 /// # Output
 /// Returns `Some((end, letter))` with the index after the closing brace and the ASCII letter inside, or `None` when the group does not have that form.
-fn bracedLetter(chars: &[char], i: usize) -> Option<(usize, char)> {
+fn _readBracedLetter(chars: &[char], i: usize) -> Option<(usize, char)> {
 	let j = take(chars, i, '{')?;
 	let j = skipSpace(chars, j);
-	let letter = asciiLetterAt(chars, j)?;
+	let letter = getAsciiLetterAt(chars, j)?;
 	let end = take(chars, skipSpace(chars, j + 1), '}')?;
-	Some((end, letter))
+	return Some((end, letter));
 }
 
-/// The letter that an accent command at `i` takes, and the index after it.
-/// The argument is a braced letter, possibly after spaces, or with `bare` set, a single letter directly after the command.
-///
-/// # Inputs
-/// - `chars`: the text being scanned.
-/// - `i`: the index just after the accent command.
-/// - `bare`: whether a single letter without braces is accepted.
-///
-/// # Output
-/// Returns `Some((end, letter))` with the index after the argument and the letter it holds, or `None` when there is no such argument.
-fn accentArgument(chars: &[char], i: usize, bare: bool) -> Option<(usize, char)> {
-	let j = skipSpace(chars, i);
-	if chars.get(j) == Some(&'{') {
-		return bracedLetter(chars, j);
-	}
-	if bare {
-		return asciiLetterAt(chars, i).map(|letter| (i + 1, letter));
-	}
-	None
-}
 
-/// Whether `token` is a DOI or a URL. Such a token keeps its `--` and `---`.
+// --------------------------------------------------------------------------------------------- //
+//
+/// Whether `token` is a DOI or a URL.
+/// Such a token keeps its `--` and `---`.
 ///
-/// Leading brackets and quotation marks are ignored. The token counts as a locator when it contains `://` or `doi.org/`, starts with `www.` or `doi:`, or begins with a DOI prefix (see [`isDoiPrefix`]). The match is case-insensitive.
+/// Leading brackets and quotation marks are ignored.
+/// The token counts as a locator when it contains `://` or `doi.org/`, starts with `www.` or `doi:`, or begins with a DOI prefix (see [`_isDoiPrefix`]).
+/// The match is case-insensitive.
 ///
 /// # Inputs
 /// - `token`: a whitespace-delimited token of the text.
@@ -264,8 +304,9 @@ fn accentArgument(chars: &[char], i: usize, bare: bool) -> Option<(usize, char)>
 fn isLocator(token: &str) -> bool {
 	let token = token.trim_start_matches(['{', '(', '[', '<', '"']);
 	let lower = token.to_ascii_lowercase();
-	lower.contains("://") || lower.contains("doi.org/") || lower.starts_with("www.") || lower.starts_with("doi:") || isDoiPrefix(&lower)
+	return lower.contains("://") || lower.contains("doi.org/") || lower.starts_with("www.") || lower.starts_with("doi:") || _isDoiPrefix(&lower);
 }
+
 
 /// Whether `token` begins with a DOI prefix, `10.` followed by digits and a slash.
 ///
@@ -274,271 +315,32 @@ fn isLocator(token: &str) -> bool {
 ///
 /// # Output
 /// Returns `true` when `token` starts with `10.`, one or more digits, and `/`, and `false` otherwise.
-fn isDoiPrefix(token: &str) -> bool {
-	token.strip_prefix("10.").is_some_and(|rest| {
+fn _isDoiPrefix(token: &str) -> bool {
+	return token.strip_prefix("10.").is_some_and(|rest| {
 		let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
-		digits > 0 && rest[digits..].starts_with('/')
-	})
+		return digits > 0 && rest[digits ..].starts_with('/');
+	});
 }
 
-/// Whether the token that contains `chars[i]` is a DOI or a URL.
-///
-/// The token runs from the whitespace before `i` to the whitespace after it, and is tested by [`isLocator`].
-///
-/// # Inputs
-/// - `chars`: the text being scanned.
-/// - `i`: the index of a character inside the token.
-///
-/// # Output
-/// Returns `true` when the token is a DOI or a URL, and `false` otherwise.
-fn inLocator(chars: &[char], i: usize) -> bool {
-	let start = chars[..i].iter().rposition(|c| c.is_whitespace()).map_or(0, |p| p + 1);
-	let end = chars[i..].iter().position(|c| c.is_whitespace()).map_or(chars.len(), |p| p + i);
-	isLocator(&chars[start..end].iter().collect::<String>())
-}
 
-/// Applies `change` to each whitespace-delimited token and keeps the whitespace.
-///
-/// # Inputs
-/// - `text`: the text to rewrite.
-/// - `change`: the function that returns the new text of each token.
-///
-/// # Output
-/// Returns the text with every token replaced by `change`, and every whitespace character kept as it was.
-fn mapTokens(text: &str, mut change: impl FnMut(&str) -> String) -> String {
-	let mut out = String::with_capacity(text.len());
-	let mut tokenStart: Option<usize> = None;
-	for (i, c) in text.char_indices() {
-		if c.is_whitespace() {
-			if let Some(start) = tokenStart.take() {
-				out.push_str(&change(&text[start..i]));
-			}
-			out.push(c);
-		} else if tokenStart.is_none() {
-			tokenStart = Some(i);
-		}
-	}
-	if let Some(start) = tokenStart {
-		out.push_str(&change(&text[start..]));
-	}
-	out
-}
+// --------------------------------------------------------------------------------------------- //
+//                                           ensuremath                                          //
+// --------------------------------------------------------------------------------------------- //
 
-/// A matcher: at the given index it may claim a match, returning the index after the match and the replacement text.
-/// The index after a match is always greater than the index of the match.
-type Matcher = fn(&[char], usize) -> Option<(usize, String)>;
 
-/// Rewrites `chars` from left to right.
-/// Where `matcher` claims a match, the replacement is output and scanning resumes after the match; elsewhere the character is copied.
-///
-/// # Inputs
-/// - `chars`: the text to rewrite.
-/// - `matcher`: the matcher tried at each position.
-///
-/// # Output
-/// Returns the rewritten text as a string.
-fn rewrite(chars: &[char], matcher: Matcher) -> String {
-	let mut out = String::with_capacity(chars.len());
-	let mut i = 0;
-	while i < chars.len() {
-		match matcher(chars, i) {
-			Some((end, replacement)) => {
-				out.push_str(&replacement);
-				i = end;
-			}
-			None => {
-				out.push(chars[i]);
-				i += 1;
-			}
-		}
-	}
-	out
-}
-
-/// [`rewrite`] applied to a string.
-///
-/// # Inputs
-/// - `text`: the text to rewrite.
-/// - `matcher`: the matcher tried at each position.
-///
-/// # Output
-/// Returns the rewritten text as a string.
-fn rewriteStr(text: &str, matcher: Matcher) -> String {
-	let chars: Vec<char> = text.chars().collect();
-	rewrite(&chars, matcher)
-}
-
-// ----------------------------------------------------------------------------------------------- //
-// Matchers of the full decoder, in the order of `decodeTex`.
-
-/// `{ \"{o} }` becomes `\"o`: a grouped accent whose letter is itself braced.
-///
-/// # Inputs
-/// - `chars`: the text being scanned.
-/// - `i`: the index where a match may start.
-///
-/// # Output
-/// Returns `Some((end, replacement))` with the index after the match and the replacement text, or `None` when there is no match at `i`.
-fn groupAccentBracedLetter(chars: &[char], i: usize) -> Option<(usize, String)> {
-	let j = skipSpace(chars, take(chars, i, '{')?);
-	let command = commandAt(chars, j).filter(|c| symbolAccents.contains(c))?;
-	let (end, letter) = accentArgument(chars, j + 2, false)?;
-	let end = take(chars, skipSpace(chars, end), '}')?;
-	Some((end, format!("\\{command}{letter}")))
-}
-
-/// `{ \"o }` becomes `\"o`: a grouped accent with a bare letter.
-///
-/// # Inputs
-/// - `chars`: the text being scanned.
-/// - `i`: the index where a match may start.
-///
-/// # Output
-/// Returns `Some((end, replacement))` with the index after the match and the replacement text, or `None` when there is no match at `i`.
-fn groupAccentLetter(chars: &[char], i: usize) -> Option<(usize, String)> {
-	let j = skipSpace(chars, take(chars, i, '{')?);
-	let command = commandAt(chars, j).filter(|c| symbolAccents.contains(c))?;
-	let k = skipSpace(chars, j + 2);
-	let letter = asciiLetterAt(chars, k)?;
-	let end = take(chars, skipSpace(chars, k + 1), '}')?;
-	Some((end, format!("\\{command}{letter}")))
-}
-
-/// `{\i}` becomes `\i`, and `{\j}` becomes `\j`.
-///
-/// # Inputs
-/// - `chars`: the text being scanned.
-/// - `i`: the index where a match may start.
-///
-/// # Output
-/// Returns `Some((end, replacement))` with the index after the match and the replacement text, or `None` when there is no match at `i`.
-fn groupDotless(chars: &[char], i: usize) -> Option<(usize, String)> {
-	let j = skipSpace(chars, take(chars, i, '{')?);
-	let command = commandAt(chars, j).filter(|c| matches!(*c, 'i' | 'j'))?;
-	let end = take(chars, skipSpace(chars, j + 2), '}')?;
-	Some((end, format!("\\{command}")))
-}
-
-/// `\"{o}` becomes `\"o`, for the symbol accents only.
-///
-/// # Inputs
-/// - `chars`: the text being scanned.
-/// - `i`: the index where a match may start.
-///
-/// # Output
-/// Returns `Some((end, replacement))` with the index after the match and the replacement text, or `None` when there is no match at `i`.
-fn accentBracedLetter(chars: &[char], i: usize) -> Option<(usize, String)> {
-	let command = commandAt(chars, i).filter(|c| symbolAccents.contains(c))?;
-	let (end, letter) = accentArgument(chars, i + 2, false)?;
-	Some((end, format!("\\{command}{letter}")))
-}
-
-/// `\ss`, `\l{}` and the other letter commands, which take no argument.
-///
-/// # Inputs
-/// - `chars`: the text being scanned.
-/// - `i`: the index where a match may start.
-///
-/// # Output
-/// Returns `Some((end, replacement))` with the index after the match and the letter, or `None` when there is no match at `i`.
-fn letterCommand(chars: &[char], i: usize) -> Option<(usize, String)> {
-	let start = take(chars, i, '\\')?;
-	let endName = letterRunEnd(chars, start);
-	let name: String = chars[start..endName].iter().collect();
-	let (_, glyph) = letterCommands.iter().find(|(n, _)| *n == name)?;
-	let end = if startsWithAt(chars, endName, "{}") { endName + 2 } else { endName };
-	Some((end, glyph.to_string()))
-}
-
-/// `\textasciitilde`, with or without its `{}`, becomes `~`.
-/// Julia reads the bare command even when a letter follows (`\textasciitildea` gives `~a`), so there is no lookahead here.
-///
-/// # Inputs
-/// - `chars`: the text being scanned.
-/// - `i`: the index where a match may start.
-///
-/// # Output
-/// Returns `Some((end, replacement))` with the index after the match and the replacement `~`, or `None` when there is no match at `i`.
-fn tildeCommand(chars: &[char], i: usize) -> Option<(usize, String)> {
-	const commandName: &str = "textasciitilde";
-	let start = take(chars, i, '\\')?;
-	if !startsWithAt(chars, start, commandName) {
-		return None;
-	}
-	let endName = start + commandName.len();
-	let end = if startsWithAt(chars, endName, "{}") { endName + 2 } else { endName };
-	Some((end, "~".to_owned()))
-}
-
-/// Replaces the dashes and quotation marks of [`punctuation`], except the dashes in a DOI or URL.
-///
-/// The patterns are applied in the order of [`punctuation`], one pattern at a time.
-///
-/// # Inputs
-/// - `text`: the text to rewrite.
-///
-/// # Output
-/// Returns the text with the dashes and quotation marks replaced by their Unicode characters.
-fn replacePunctuation(text: &str) -> String {
-	punctuation.iter().fold(text.to_owned(), |text, &(pattern, glyph)| {
-		let glyph = glyph.to_string();
-		let dash = pattern.starts_with('-');
-		mapTokens(&text, |token| if dash && isLocator(token) { token.to_owned() } else { token.replace(pattern, &glyph) })
-	})
-}
-
-/// `\v{c}` becomes `č`, when the Unicode data has the letter.
-///
-/// # Inputs
-/// - `chars`: the text being scanned.
-/// - `i`: the index where a match may start.
-///
-/// # Output
-/// Returns `Some((end, replacement))` with the index after the match and the precomposed letter, or `None` when there is no match at `i`.
-fn accentBracedAny(chars: &[char], i: usize) -> Option<(usize, String)> {
-	let command = commandAt(chars, i)?;
-	let (end, letter) = accentArgument(chars, i + 2, false)?;
-	decodeAccent(command, letter).map(|glyph| (end, glyph.to_string()))
-}
-
-/// `\'a` becomes `á`, for an accent that is not braced. Letter-named accents need braces.
-///
-/// # Inputs
-/// - `chars`: the text being scanned.
-/// - `i`: the index where a match may start.
-///
-/// # Output
-/// Returns `Some((end, replacement))` with the index after the match and the precomposed letter, or `None` when there is no match at `i`.
-fn accentBareLetter(chars: &[char], i: usize) -> Option<(usize, String)> {
-	let command = commandAt(chars, i).filter(|c| !c.is_ascii_alphabetic())?;
-	let letter = asciiLetterAt(chars, i + 2)?;
-	decodeAccent(command, letter).map(|glyph| (i + 3, glyph.to_string()))
-}
-
-/// `{Š}` becomes `Š`: a group of one non-ASCII character loses its braces.
-///
-/// # Inputs
-/// - `chars`: the text being scanned.
-/// - `i`: the index where a match may start.
-///
-/// # Output
-/// Returns `Some((end, replacement))` with the index after the match and the character alone, or `None` when there is no match at `i`.
-fn groupAroundGlyph(chars: &[char], i: usize) -> Option<(usize, String)> {
-	let j = skipSpace(chars, take(chars, i, '{')?);
-	let glyph = chars.get(j).copied().filter(|c| !c.is_ascii())?;
-	let end = take(chars, skipSpace(chars, j + 1), '}')?;
-	Some((end, glyph.to_string()))
-}
-
-// ----------------------------------------------------------------------------------------------- //
-// `\ensuremath`, rewritten as TeX math.
-
+/// The command that [`_decodeEnsuremath`] rewrites, with its backslash.
 const ensureMathCommand: &str = "\\ensuremath";
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Deepest nesting of brace groups that is decoded.
 /// Deeper text is left as written, so that untrusted input cannot exhaust the stack.
 const maxNesting: usize = 128;
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Index of the `}` that closes the `{` at `open`, or `None` when the group is not closed.
 /// An escaped character, such as `\{`, never counts as a brace.
 ///
@@ -550,7 +352,7 @@ const maxNesting: usize = 128;
 ///
 /// # Output
 /// Returns `Some(close)` with the index of the matching closing brace, or `None` when the text ends before the group closes.
-fn matchingBrace(chars: &[char], open: usize) -> Option<usize> {
+fn findMatchingBrace(chars: &[char], open: usize) -> Option<usize> {
 	let mut depth = 0usize;
 	let mut i = open;
 	while i < chars.len() {
@@ -570,9 +372,12 @@ fn matchingBrace(chars: &[char], open: usize) -> Option<usize> {
 			_ => i += 1,
 		}
 	}
-	None
+	return None;
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Whether `\ensuremath` starts at `i` and is not the prefix of a longer command name.
 ///
 /// # Inputs
@@ -581,16 +386,19 @@ fn matchingBrace(chars: &[char], open: usize) -> Option<usize> {
 ///
 /// # Output
 /// Returns `true` when `\ensuremath` starts at `i` and the next character is not an ASCII letter, and `false` otherwise.
-fn startsEnsuremath(chars: &[char], i: usize) -> bool {
-	if !startsWithAt(chars, i, ensureMathCommand) {
+fn isEnsuremathStart(chars: &[char], i: usize) -> bool {
+	if ! hasPrefixAt(chars, i, ensureMathCommand) {
 		return false;
 	}
-	match chars.get(i + ensureMathCommand.len()) {
+	return match chars.get(i + ensureMathCommand.len()) {
 		None => true,
-		Some(c) => !c.is_ascii_alphabetic(),
-	}
+		Some(c) => ! c.is_ascii_alphabetic(),
+	};
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The argument of the `\ensuremath` at `i`, and the index after the whole invocation.
 /// The argument is a brace group, or else the one command that follows; spaces are allowed before it.
 ///
@@ -600,20 +408,21 @@ fn startsEnsuremath(chars: &[char], i: usize) -> bool {
 ///
 /// # Output
 /// Returns `Some((argument, next))` with the characters of the argument, without its braces for a group, and the index after the invocation, or `None` when there is no argument.
-fn ensuremathArgument(chars: &[char], i: usize) -> Option<(&[char], usize)> {
-	let k = skipSpaceAny(chars, i + ensureMathCommand.len());
-	match *chars.get(k)? {
+fn getEnsuremathArgument(chars: &[char], i: usize) -> Option<(&[char], usize)> {
+	let k = _skipSpaceAny(chars, i + ensureMathCommand.len());
+	return match *chars.get(k)? {
 		'{' => {
-			let close = matchingBrace(chars, k)?;
-			Some((&chars[k + 1..close], close + 1))
+			let close = findMatchingBrace(chars, k)?;
+			Some((&chars[k + 1 .. close], close + 1))
 		}
 		'\\' => {
-			let end = letterRunEnd(chars, k + 1);
-			(end > k + 1).then_some((&chars[k..end], end))
+			let end = findLetterRunEnd(chars, k + 1);
+			(end > k + 1).then_some((&chars[k .. end], end))
 		}
 		_ => None,
-	}
+	};
 }
+
 
 /// Index after the run of Unicode whitespace starting at `i`, as Julia's `isspace` reads it.
 ///
@@ -623,53 +432,53 @@ fn ensuremathArgument(chars: &[char], i: usize) -> Option<(&[char], usize)> {
 ///
 /// # Output
 /// Returns `i` itself when `chars[i]` is not whitespace, or the index of the first character after the run otherwise.
-fn skipSpaceAny(chars: &[char], mut i: usize) -> usize {
+fn _skipSpaceAny(chars: &[char], mut i: usize) -> usize {
 	while chars.get(i).is_some_and(|c| c.is_whitespace()) {
 		i += 1;
 	}
-	i
+	return i;
 }
 
-/// `chars` without its leading and trailing whitespace.
+
+// --------------------------------------------------------------------------------------------- //
+//                                           conversion                                          //
+// --------------------------------------------------------------------------------------------- //
+
+
+/// A matcher: at the given index it may claim a match, returning the index after the match and the replacement text.
+/// The index after a match is always greater than the index of the match.
+type Matcher = fn(&[char], usize) -> Option<(usize, String)>;
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Converts TeX commands in `input` to Unicode: accents, letter commands, dashes, quotation marks, `\&`, and `\ensuremath` wrappers.
+/// Grouping braces around a single non-ASCII character are removed, while other braces, math and unknown commands are kept.
+///
+/// Like `decodeBibtex`, the dashes inside a DOI or a URL are kept.
+/// The tolerance for grouping braces and whitespace follows the Julia code.
 ///
 /// # Inputs
-/// - `chars`: the text to trim.
+/// - `input`: the TeX text to convert.
 ///
 /// # Output
-/// Returns the slice between the first and the last non-whitespace character, which is empty when there is none.
-fn trimChars(chars: &[char]) -> &[char] {
-	let start = chars.iter().position(|c| !c.is_whitespace()).unwrap_or(chars.len());
-	let end = chars.iter().rposition(|c| !c.is_whitespace()).map_or(start, |p| p + 1);
-	&chars[start..end]
+/// Returns the converted text.
+pub fn decodeTex(input: &str) -> String {
+	let chars: Vec<char> = input.chars().collect();
+	let text = _decodeEnsuremath(&chars, false, 0);
+	let text = text.replace("\\&", "&");
+	let text = _rewriteStr(&text, _matchGroupAccentBracedLetter);
+	let text = _rewriteStr(&text, _matchGroupAccentLetter);
+	let text = _rewriteStr(&text, _matchGroupDotless);
+	let text = _rewriteStr(&text, _matchAccentBracedLetter);
+	let text = _rewriteStr(&text, _matchLetterCommand);
+	let text = _rewriteStr(&text, _matchTildeCommand);
+	let text = _replacePunctuation(&text);
+	let text = _rewriteStr(&text, _matchAccentBracedAny);
+	let text = _rewriteStr(&text, _matchAccentBareLetter);
+	return _rewriteStr(&text, _matchGroupAroundGlyph);
 }
 
-/// Whether a brace group's content is nothing but one `\ensuremath`, possibly in further groups.
-/// Such a group only existed to hold the macro together, so it is dropped with the macro.
-///
-/// # Inputs
-/// - `inner`: the characters inside a brace group, without the braces.
-///
-/// # Output
-/// Returns `true` when `inner` is one `\ensuremath` invocation, possibly inside further groups, and nothing else, and `false` otherwise.
-fn wrapsOnlyEnsuremath(inner: &[char]) -> bool {
-	let mut s = trimChars(inner);
-	loop {
-		if s.is_empty() {
-			return false;
-		}
-		if s[0] != '{' {
-			break;
-		}
-		match matchingBrace(s, 0) {
-			Some(close) if close + 1 == s.len() => s = trimChars(&s[1..close]),
-			_ => return false,
-		}
-	}
-	if !startsEnsuremath(s, 0) {
-		return false;
-	}
-	matches!(ensuremathArgument(s, 0), Some((_, next)) if next >= s.len())
-}
 
 /// Rewrites every `\ensuremath` into plain math: `\ensuremath{\beta}` becomes `$\beta$`.
 /// Inside math only the wrapper is removed.
@@ -682,9 +491,9 @@ fn wrapsOnlyEnsuremath(inner: &[char]) -> bool {
 ///
 /// # Output
 /// Returns the rewritten text, or `chars` unchanged when it does not mention `\ensuremath` or is nested too deeply.
-fn decodeEnsuremath(chars: &[char], inMath: bool, depth: usize) -> String {
-	let mentioned = (0..chars.len()).any(|i| startsWithAt(chars, i, ensureMathCommand));
-	if depth > maxNesting || !mentioned {
+fn _decodeEnsuremath(chars: &[char], inMath: bool, depth: usize) -> String {
+	let mentioned = (0 .. chars.len()).any(|i| hasPrefixAt(chars, i, ensureMathCommand));
+	if depth > maxNesting || ! mentioned {
 		return chars.iter().collect();
 	}
 	let mut out = String::with_capacity(chars.len());
@@ -692,7 +501,7 @@ fn decodeEnsuremath(chars: &[char], inMath: bool, depth: usize) -> String {
 	let mut i = 0;
 	while i < chars.len() {
 		let c = chars[i];
-		if c == '\\' && !startsEnsuremath(chars, i) {
+		if c == '\\' && ! isEnsuremathStart(chars, i) {
 			// Copy the escape with the character it escapes, so that `\$` is never a delimiter.
 			out.push(c);
 			if let Some(&escaped) = chars.get(i + 1) {
@@ -710,15 +519,15 @@ fn decodeEnsuremath(chars: &[char], inMath: bool, depth: usize) -> String {
 				out.push('$');
 				i += 1;
 			}
-			inMath = !inMath;
+			inMath = ! inMath;
 			continue;
 		}
 		if c == '{'
-			&& let Some(close) = matchingBrace(chars, i)
+			&& let Some(close) = findMatchingBrace(chars, i)
 		{
-			let inner = &chars[i + 1..close];
-			let decoded = decodeEnsuremath(inner, inMath, depth + 1);
-			if wrapsOnlyEnsuremath(inner) {
+			let inner = &chars[i + 1 .. close];
+			let decoded = _decodeEnsuremath(inner, inMath, depth + 1);
+			if _wrapsOnlyEnsuremath(inner) {
 				out.push_str(decoded.trim());
 			} else {
 				out.push('{');
@@ -728,21 +537,21 @@ fn decodeEnsuremath(chars: &[char], inMath: bool, depth: usize) -> String {
 			i = close + 1;
 			continue;
 		}
-		if !startsEnsuremath(chars, i) {
+		if ! isEnsuremathStart(chars, i) {
 			out.push(c);
 			i += 1;
 			continue;
 		}
-		match ensuremathArgument(chars, i) {
+		match getEnsuremathArgument(chars, i) {
 			None => {
 				// No argument to claim: the macro stays as it was written.
 				out.push_str(ensureMathCommand);
 				i += ensureMathCommand.len();
 			}
 			Some((argument, next)) => {
-				let argument = decodeEnsuremath(argument, true, depth + 1);
+				let argument = _decodeEnsuremath(argument, true, depth + 1);
 				let argument = argument.trim();
-				if !argument.is_empty() {
+				if ! argument.is_empty() {
 					if inMath {
 						out.push_str(argument);
 					} else {
@@ -755,39 +564,295 @@ fn decodeEnsuremath(chars: &[char], inMath: bool, depth: usize) -> String {
 			}
 		}
 	}
-	out
+	return out;
 }
 
-// ----------------------------------------------------------------------------------------------- //
-// Public functions.
 
-/// Converts TeX commands in `input` to Unicode: accents, letter commands, dashes, quotation marks, `\&`, and `\ensuremath` wrappers.
-/// Grouping braces around a single non-ASCII character are removed, while other braces, math and unknown commands are kept.
-///
-/// Like `decodeBibtex`, the dashes inside a DOI or a URL are kept.
-/// The tolerance for grouping braces and whitespace follows the Julia code.
+/// Whether a brace group's content is nothing but one `\ensuremath`, possibly in further groups.
+/// Such a group only existed to hold the macro together, so it is dropped with the macro.
 ///
 /// # Inputs
-/// - `input`: the TeX text to convert.
+/// - `inner`: the characters inside a brace group, without the braces.
 ///
 /// # Output
-/// Returns the converted text.
-pub fn decodeTex(input: &str) -> String {
-	let chars: Vec<char> = input.chars().collect();
-	let text = decodeEnsuremath(&chars, false, 0);
-	let text = text.replace("\\&", "&");
-	let text = rewriteStr(&text, groupAccentBracedLetter);
-	let text = rewriteStr(&text, groupAccentLetter);
-	let text = rewriteStr(&text, groupDotless);
-	let text = rewriteStr(&text, accentBracedLetter);
-	let text = rewriteStr(&text, letterCommand);
-	let text = rewriteStr(&text, tildeCommand);
-	let text = replacePunctuation(&text);
-	let text = rewriteStr(&text, accentBracedAny);
-	let text = rewriteStr(&text, accentBareLetter);
-	rewriteStr(&text, groupAroundGlyph)
+/// Returns `true` when `inner` is one `\ensuremath` invocation, possibly inside further groups, and nothing else, and `false` otherwise.
+fn _wrapsOnlyEnsuremath(inner: &[char]) -> bool {
+	let mut s = _trimChars(inner);
+	loop {
+		if s.is_empty() {
+			return false;
+		}
+		if s[0] != '{' {
+			break;
+		}
+		match findMatchingBrace(s, 0) {
+			Some(close) if close + 1 == s.len() => s = _trimChars(&s[1 .. close]),
+			_ => return false,
+		}
+	}
+	if ! isEnsuremathStart(s, 0) {
+		return false;
+	}
+	return matches!(getEnsuremathArgument(s, 0), Some((_, next)) if next >= s.len());
 }
 
+
+/// `chars` without its leading and trailing whitespace.
+///
+/// # Inputs
+/// - `chars`: the text to trim.
+///
+/// # Output
+/// Returns the slice between the first and the last non-whitespace character, which is empty when there is none.
+fn _trimChars(chars: &[char]) -> &[char] {
+	let start = chars.iter().position(|c| ! c.is_whitespace()).unwrap_or(chars.len());
+	let end = chars.iter().rposition(|c| ! c.is_whitespace()).map_or(start, |p| p + 1);
+	return &chars[start .. end];
+}
+
+
+/// [`_rewrite`] applied to a string.
+///
+/// # Inputs
+/// - `text`: the text to rewrite.
+/// - `matcher`: the matcher tried at each position.
+///
+/// # Output
+/// Returns the rewritten text as a string.
+fn _rewriteStr(text: &str, matcher: Matcher) -> String {
+	let chars: Vec<char> = text.chars().collect();
+	return _rewrite(&chars, matcher);
+}
+
+
+/// Rewrites `chars` from left to right.
+/// Where `matcher` claims a match, the replacement is output and scanning resumes after the match; elsewhere the character is copied.
+///
+/// # Inputs
+/// - `chars`: the text to rewrite.
+/// - `matcher`: the matcher tried at each position.
+///
+/// # Output
+/// Returns the rewritten text as a string.
+fn _rewrite(chars: &[char], matcher: Matcher) -> String {
+	let mut out = String::with_capacity(chars.len());
+	let mut i = 0;
+	while i < chars.len() {
+		match matcher(chars, i) {
+			Some((end, replacement)) => {
+				out.push_str(&replacement);
+				i = end;
+			}
+			None => {
+				out.push(chars[i]);
+				i += 1;
+			}
+		}
+	}
+	return out;
+}
+
+
+/// `{ \"{o} }` becomes `\"o`: a grouped accent whose letter is itself braced.
+///
+/// # Inputs
+/// - `chars`: the text being scanned.
+/// - `i`: the index where a match may start.
+///
+/// # Output
+/// Returns `Some((end, replacement))` with the index after the match and the replacement text, or `None` when there is no match at `i`.
+fn _matchGroupAccentBracedLetter(chars: &[char], i: usize) -> Option<(usize, String)> {
+	let j = skipSpace(chars, take(chars, i, '{')?);
+	let command = getCommandAt(chars, j).filter(|c| symbolAccents.contains(c))?;
+	let (end, letter) = readAccentArgument(chars, j + 2, false)?;
+	let end = take(chars, skipSpace(chars, end), '}')?;
+	return Some((end, format!("\\{command}{letter}")));
+}
+
+
+/// `{ \"o }` becomes `\"o`: a grouped accent with a bare letter.
+///
+/// # Inputs
+/// - `chars`: the text being scanned.
+/// - `i`: the index where a match may start.
+///
+/// # Output
+/// Returns `Some((end, replacement))` with the index after the match and the replacement text, or `None` when there is no match at `i`.
+fn _matchGroupAccentLetter(chars: &[char], i: usize) -> Option<(usize, String)> {
+	let j = skipSpace(chars, take(chars, i, '{')?);
+	let command = getCommandAt(chars, j).filter(|c| symbolAccents.contains(c))?;
+	let k = skipSpace(chars, j + 2);
+	let letter = getAsciiLetterAt(chars, k)?;
+	let end = take(chars, skipSpace(chars, k + 1), '}')?;
+	return Some((end, format!("\\{command}{letter}")));
+}
+
+
+/// `{\i}` becomes `\i`, and `{\j}` becomes `\j`.
+///
+/// # Inputs
+/// - `chars`: the text being scanned.
+/// - `i`: the index where a match may start.
+///
+/// # Output
+/// Returns `Some((end, replacement))` with the index after the match and the replacement text, or `None` when there is no match at `i`.
+fn _matchGroupDotless(chars: &[char], i: usize) -> Option<(usize, String)> {
+	let j = skipSpace(chars, take(chars, i, '{')?);
+	let command = getCommandAt(chars, j).filter(|c| matches!(*c, 'i' | 'j'))?;
+	let end = take(chars, skipSpace(chars, j + 2), '}')?;
+	return Some((end, format!("\\{command}")));
+}
+
+
+/// `\"{o}` becomes `\"o`, for the symbol accents only.
+///
+/// # Inputs
+/// - `chars`: the text being scanned.
+/// - `i`: the index where a match may start.
+///
+/// # Output
+/// Returns `Some((end, replacement))` with the index after the match and the replacement text, or `None` when there is no match at `i`.
+fn _matchAccentBracedLetter(chars: &[char], i: usize) -> Option<(usize, String)> {
+	let command = getCommandAt(chars, i).filter(|c| symbolAccents.contains(c))?;
+	let (end, letter) = readAccentArgument(chars, i + 2, false)?;
+	return Some((end, format!("\\{command}{letter}")));
+}
+
+
+/// `\ss`, `\l{}` and the other letter commands, which take no argument.
+///
+/// # Inputs
+/// - `chars`: the text being scanned.
+/// - `i`: the index where a match may start.
+///
+/// # Output
+/// Returns `Some((end, replacement))` with the index after the match and the letter, or `None` when there is no match at `i`.
+fn _matchLetterCommand(chars: &[char], i: usize) -> Option<(usize, String)> {
+	let start = take(chars, i, '\\')?;
+	let endName = findLetterRunEnd(chars, start);
+	let name: String = chars[start .. endName].iter().collect();
+	let (_, glyph) = letterCommands.iter().find(|(n, _)| *n == name)?;
+	let end = if hasPrefixAt(chars, endName, "{}") { endName + 2 } else { endName };
+	return Some((end, glyph.to_string()));
+}
+
+
+/// `\textasciitilde`, with or without its `{}`, becomes `~`.
+/// Julia reads the bare command even when a letter follows (`\textasciitildea` gives `~a`), so there is no lookahead here.
+///
+/// # Inputs
+/// - `chars`: the text being scanned.
+/// - `i`: the index where a match may start.
+///
+/// # Output
+/// Returns `Some((end, replacement))` with the index after the match and the replacement `~`, or `None` when there is no match at `i`.
+fn _matchTildeCommand(chars: &[char], i: usize) -> Option<(usize, String)> {
+	const commandName: &str = "textasciitilde";
+	let start = take(chars, i, '\\')?;
+	if ! hasPrefixAt(chars, start, commandName) {
+		return None;
+	}
+	let endName = start + commandName.len();
+	let end = if hasPrefixAt(chars, endName, "{}") { endName + 2 } else { endName };
+	return Some((end, "~".to_owned()));
+}
+
+
+/// Replaces the dashes and quotation marks of [`punctuation`], except the dashes in a DOI or URL.
+///
+/// The patterns are applied in the order of [`punctuation`], one pattern at a time.
+///
+/// # Inputs
+/// - `text`: the text to rewrite.
+///
+/// # Output
+/// Returns the text with the dashes and quotation marks replaced by their Unicode characters.
+fn _replacePunctuation(text: &str) -> String {
+	return punctuation.iter().fold(text.to_owned(), |text, &(pattern, glyph)| {
+		let glyph = glyph.to_string();
+		let dash = pattern.starts_with('-');
+		return _mapTokens(&text, |token| if dash && isLocator(token) { token.to_owned() } else { token.replace(pattern, &glyph) })
+	});
+}
+
+
+/// Applies `change` to each whitespace-delimited token and keeps the whitespace.
+///
+/// # Inputs
+/// - `text`: the text to rewrite.
+/// - `change`: the function that returns the new text of each token.
+///
+/// # Output
+/// Returns the text with every token replaced by `change`, and every whitespace character kept as it was.
+fn _mapTokens(text: &str, mut change: impl FnMut(&str) -> String) -> String {
+	let mut out = String::with_capacity(text.len());
+	let mut tokenStart: Option<usize> = None;
+	for (i, c) in text.char_indices() {
+		if c.is_whitespace() {
+			if let Some(start) = tokenStart.take() {
+				out.push_str(&change(&text[start .. i]));
+			}
+			out.push(c);
+		} else if tokenStart.is_none() {
+			tokenStart = Some(i);
+		}
+	}
+	if let Some(start) = tokenStart {
+		out.push_str(&change(&text[start ..]));
+	}
+	return out;
+}
+
+
+/// `\v{c}` becomes `č`, when the Unicode data has the letter.
+///
+/// # Inputs
+/// - `chars`: the text being scanned.
+/// - `i`: the index where a match may start.
+///
+/// # Output
+/// Returns `Some((end, replacement))` with the index after the match and the precomposed letter, or `None` when there is no match at `i`.
+fn _matchAccentBracedAny(chars: &[char], i: usize) -> Option<(usize, String)> {
+	let command = getCommandAt(chars, i)?;
+	let (end, letter) = readAccentArgument(chars, i + 2, false)?;
+	return decodeAccent(command, letter).map(|glyph| (end, glyph.to_string()));
+}
+
+
+/// `\'a` becomes `á`, for an accent that is not braced.
+/// Letter-named accents need braces.
+///
+/// # Inputs
+/// - `chars`: the text being scanned.
+/// - `i`: the index where a match may start.
+///
+/// # Output
+/// Returns `Some((end, replacement))` with the index after the match and the precomposed letter, or `None` when there is no match at `i`.
+fn _matchAccentBareLetter(chars: &[char], i: usize) -> Option<(usize, String)> {
+	let command = getCommandAt(chars, i).filter(|c| ! c.is_ascii_alphabetic())?;
+	let letter = getAsciiLetterAt(chars, i + 2)?;
+	return decodeAccent(command, letter).map(|glyph| (i + 3, glyph.to_string()));
+}
+
+
+/// `{Š}` becomes `Š`: a group of one non-ASCII character loses its braces.
+///
+/// # Inputs
+/// - `chars`: the text being scanned.
+/// - `i`: the index where a match may start.
+///
+/// # Output
+/// Returns `Some((end, replacement))` with the index after the match and the character alone, or `None` when there is no match at `i`.
+fn _matchGroupAroundGlyph(chars: &[char], i: usize) -> Option<(usize, String)> {
+	let j = skipSpace(chars, take(chars, i, '{')?);
+	let glyph = chars.get(j).copied().filter(|c| ! c.is_ascii())?;
+	let end = take(chars, skipSpace(chars, j + 1), '}')?;
+	return Some((end, glyph.to_string()));
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Converts Unicode characters in `input` to TeX, as `encodeTex` does.
 ///
 /// A `&` is escaped as `\&`, unless the run of backslashes before it is odd, which means that it is already escaped.
@@ -817,12 +882,39 @@ pub fn encodeTex(input: &str) -> String {
 		} else if ch.is_ascii() {
 			out.push(ch);
 		} else {
-			out.push_str(&encodeAccentFallback(ch));
+			out.push_str(&_encodeAccentFallback(ch));
 		}
 		backslashes = if ch == '\\' { backslashes + 1 } else { 0 };
 	}
-	out
+	return out;
 }
+
+
+/// The TeX accent that spells `ch` as an ASCII letter with one combining mark, as in `\v{t}`.
+///
+/// The symbol accents of [`symbolAccents`] are written without braces, as in `\'a`.
+///
+/// # Inputs
+/// - `ch`: the non-ASCII character to spell.
+///
+/// # Output
+/// Returns the TeX accent for `ch`, or `ch` itself as a string when the tables have no entry for it.
+fn _encodeAccentFallback(ch: char) -> String {
+	let found = combinations.iter().find_map(|(mark, pairs)| pairs.iter().find(|(_, glyph)| *glyph == ch).map(|&(base, _)| (base, *mark)));
+	let Some((base, mark)) = found else {
+		return ch.to_string();
+	};
+	let Some(command) = accentMarks.iter().find(|(_, m)| *m == mark).map(|&(c, _)| c) else {
+		return ch.to_string();
+	};
+	return if symbolAccents.contains(&command) { format!("\\{command}{base}") } else { format!("\\{command}{{{base}}}") };
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                              math                                             //
+// --------------------------------------------------------------------------------------------- //
+
 
 /// A math delimiter: `$..$`, `$$..$$`, `\(..\)` or `\[..\]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -833,19 +925,23 @@ enum Delimiter {
 	Bracket,
 }
 
+
 impl Delimiter {
 	/// Number of characters in the opening or the closing delimiter.
 	///
 	/// # Output
 	/// Returns `1` for [`Delimiter::Dollar`], and `2` for the other delimiters.
-	fn length(self) -> usize {
-		match self {
+	fn getLength(self) -> usize {
+		return match self {
 			Delimiter::Dollar => 1,
 			_ => 2,
-		}
+		};
 	}
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// What the other pieces of a concatenated value say about math in one of them.
 ///
 /// `open` is the delimiter left open by the pieces before, and `later` says which closing delimiters, by [`Delimiter`], the pieces after have outside every group.
@@ -855,6 +951,9 @@ pub(crate) struct MathContext {
 	later: [bool; 4],
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The math of one piece of TeX.
 /// The BibTeX reader and writer share it, so that they agree on what is math.
 ///
@@ -868,9 +967,15 @@ pub(crate) struct MathScan {
 	open: Option<Delimiter>,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The positions of closing delimiters, by brace group and [`Delimiter`].
 type Closers = HashMap<(usize, usize), Vec<usize>>;
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The brace group of each character (0 outside every group), and the positions of the closing delimiters of each group.
 ///
 /// # Inputs
@@ -878,7 +983,7 @@ type Closers = HashMap<(usize, usize), Vec<usize>>;
 ///
 /// # Output
 /// Returns the group of each character, and the [`Closers`] map from each group and [`Delimiter`] to the positions of its closing delimiters, in order.
-fn closingDelimiters(chars: &[char]) -> (Vec<usize>, Closers) {
+fn findClosingDelimiters(chars: &[char]) -> (Vec<usize>, Closers) {
 	let mut groups = vec![0; chars.len()];
 	let mut closers = Closers::new();
 	let mut stack = vec![0];
@@ -919,9 +1024,12 @@ fn closingDelimiters(chars: &[char]) -> (Vec<usize>, Closers) {
 		}
 		i += 1;
 	}
-	(groups, closers)
+	return (groups, closers);
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Finds the math of `chars`.
 /// An opening delimiter counts only if it is closed in the same brace group, or, outside every group, in a later piece; otherwise it is ordinary text.
 /// Delimiters in the verbatim arguments of commands do not count.
@@ -933,10 +1041,10 @@ fn closingDelimiters(chars: &[char]) -> (Vec<usize>, Closers) {
 /// # Output
 /// Returns the [`MathScan`] of `chars`, with the math flags, the unmatched `$` positions, and the delimiter left open.
 pub(crate) fn scanMath(chars: &[char], context: MathContext) -> MathScan {
-	let (groups, closers) = closingDelimiters(chars);
+	let (groups, closers) = findClosingDelimiters(chars);
 	let closer = |group: usize, kind: Delimiter, from: usize| {
 		let found = closers.get(&(group, kind as usize))?;
-		found.get(found.partition_point(|&p| p < from)).copied()
+		return found.get(found.partition_point(|&p| p < from)).copied()
 	};
 	let mut math = vec![false; chars.len()];
 	let mut unmatched = Vec::new();
@@ -944,13 +1052,13 @@ pub(crate) fn scanMath(chars: &[char], context: MathContext) -> MathScan {
 	let mut i = 0;
 	if let Some(kind) = context.open {
 		match closer(0, kind, 0) {
-			Some(end) => i = end + kind.length(),
+			Some(end) => i = end + kind.getLength(),
 			None => {
 				i = chars.len();
 				open = Some(kind);
 			}
 		}
-		math[..i].fill(true);
+		math[.. i].fill(true);
 	}
 	while i < chars.len() {
 		let next = chars.get(i + 1);
@@ -960,7 +1068,7 @@ pub(crate) fn scanMath(chars: &[char], context: MathContext) -> MathScan {
 			'\\' if next == Some(&'(') => Delimiter::Paren,
 			'\\' if next == Some(&'[') => Delimiter::Bracket,
 			'\\' => {
-				i = verbatimArgument(chars, i).map_or(i + 2, |argument| argument.end);
+				i = getVerbatimArgument(chars, i).map_or(i + 2, |argument| argument.end);
 				continue;
 			}
 			_ => {
@@ -968,32 +1076,36 @@ pub(crate) fn scanMath(chars: &[char], context: MathContext) -> MathScan {
 				continue;
 			}
 		};
-		let length = kind.length();
+		let length = kind.getLength();
 		if let Some(end) = closer(groups[i], kind, i + length) {
-			math[i..end + length].fill(true);
+			math[i .. end + length].fill(true);
 			i = end + length;
 		} else if groups[i] == 0 && context.later[kind as usize] {
-			math[i..].fill(true);
+			math[i ..].fill(true);
 			open = Some(kind);
 			break;
 		} else {
 			if chars[i] == '$' {
-				unmatched.extend(i..i + length);
+				unmatched.extend(i .. i + length);
 			}
 			i += length;
 		}
 	}
-	MathScan { math, unmatched, open }
+	return MathScan { math, unmatched, open };
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The context of each piece of a value joined by `#`, given its text pieces in order, so that math may open in one piece and close in another, as in `"$" # m # "$"`.
 ///
 /// # Inputs
 /// - `pieces`: the text pieces of the value, in order.
 ///
 /// # Output
-/// Returns one [`MathContext`] per piece. When there is fewer than two pieces, every context is the default.
-pub(crate) fn mathContexts(pieces: &[&str]) -> Vec<MathContext> {
+/// Returns one [`MathContext`] per piece.
+/// When there are fewer than two pieces, every context is the default.
+pub(crate) fn findMathContexts(pieces: &[&str]) -> Vec<MathContext> {
 	let mut contexts = vec![MathContext::default(); pieces.len()];
 	if pieces.len() < 2 {
 		return contexts;
@@ -1002,7 +1114,7 @@ pub(crate) fn mathContexts(pieces: &[&str]) -> Vec<MathContext> {
 	for (context, piece) in contexts.iter_mut().zip(pieces).rev() {
 		context.later = later;
 		let chars: Vec<char> = piece.chars().collect();
-		for (group, kind) in closingDelimiters(&chars).1.into_keys() {
+		for (group, kind) in findClosingDelimiters(&chars).1.into_keys() {
 			later[kind] |= group == 0;
 		}
 	}
@@ -1012,15 +1124,24 @@ pub(crate) fn mathContexts(pieces: &[&str]) -> Vec<MathContext> {
 		let chars: Vec<char> = piece.chars().collect();
 		open = scanMath(&chars, *context).open;
 	}
-	contexts
+	return contexts;
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Commands, besides those for citations, whose argument is not ordinary text.
 const verbatimCommands: &[&str] = &["url", "nolinkurl", "href", "path", "ensuremath", "doi", "label", "ref", "eqref", "pageref", "vref", "autoref", "nameref", "cref", "Cref"];
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The longest optional argument that is looked through, which keeps the scan linear.
 const maxOptional: usize = 1000;
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// For the command at `i` (a backslash), the argument that TeX does not read as ordinary text, braces included: a locator, a key, or math.
 /// An unclosed one runs to the end.
 /// Optional arguments before it are ordinary text and not part of it.
@@ -1031,12 +1152,12 @@ const maxOptional: usize = 1000;
 ///
 /// # Output
 /// Returns `Some(range)` with the range of the braced argument, braces included, or `None` when the command is not verbatim or has no braced argument.
-pub(crate) fn verbatimArgument(chars: &[char], i: usize) -> Option<std::ops::Range<usize>> {
+pub(crate) fn getVerbatimArgument(chars: &[char], i: usize) -> Option<std::ops::Range<usize>> {
 	let start = take(chars, i, '\\')?;
-	let endName = letterRunEnd(chars, start);
-	let name: String = chars[start..endName].iter().collect();
-	let cites = name.to_ascii_lowercase().contains("cite") && !matches!(name.as_str(), "citetext" | "defcitealias");
-	if !cites && !verbatimCommands.contains(&name.as_str()) {
+	let endName = findLetterRunEnd(chars, start);
+	let name: String = chars[start .. endName].iter().collect();
+	let cites = name.to_ascii_lowercase().contains("cite") && ! matches!(name.as_str(), "citetext" | "defcitealias");
+	if ! cites && ! verbatimCommands.contains(&name.as_str()) {
 		return None;
 	}
 	let mut j = skipSpace(chars, endName);
@@ -1045,13 +1166,13 @@ pub(crate) fn verbatimArgument(chars: &[char], i: usize) -> Option<std::ops::Ran
 	}
 	while chars.get(j) == Some(&'[') {
 		let mut depth = 0_usize;
-		let length = chars[j + 1..].iter().take(maxOptional).position(|&c| {
+		let length = chars[j + 1 ..].iter().take(maxOptional).position(|&c| {
 			match c {
 				'{' => depth += 1,
 				'}' => depth = depth.saturating_sub(1),
 				_ => {}
 			}
-			depth == 0 && matches!(c, '[' | ']')
+			return depth == 0 && matches!(c, '[' | ']');
 		})?;
 		j = skipSpace(chars, take(chars, j + 1 + length, ']')?);
 	}
@@ -1064,51 +1185,20 @@ pub(crate) fn verbatimArgument(chars: &[char], i: usize) -> Option<std::ops::Ran
 			'}' => {
 				depth -= 1;
 				if depth == 0 {
-					return Some(j..k + 1);
+					return Some(j .. k + 1);
 				}
 			}
 			_ => {}
 		}
 	}
-	Some(j..chars.len())
+	return Some(j .. chars.len());
 }
 
-/// A dotless `\i` or `\j` at `i`: the index after it, and the letter that takes the accent.
-///
-/// # Inputs
-/// - `chars`: the text being scanned.
-/// - `i`: the index of the backslash.
-///
-/// # Output
-/// Returns `Some((end, letter))` with the index after the command, including an empty `{}` after it, and the letter `i` or `j`, or `None` when there is no such command at `i`.
-fn dotless(chars: &[char], i: usize) -> Option<(usize, char)> {
-	let letter = commandAt(chars, i).filter(|c| matches!(c, 'i' | 'j'))?;
-	let end = i + 2;
-	if letterRunEnd(chars, i + 1) != end {
-		return None;
-	}
-	if startsWithAt(chars, end, "{}") { Some((end + 2, letter)) } else { Some((skipSpace(chars, end), letter)) }
-}
 
-/// [`accentArgument`], or `\i` or `\j`, bare or in braces.
-///
-/// # Inputs
-/// - `chars`: the text being scanned.
-/// - `i`: the index just after the accent command.
-/// - `bare`: whether a single letter without braces is accepted, as in [`accentArgument`].
-///
-/// # Output
-/// Returns `Some((end, letter))` with the index after the argument and the letter it holds, or `None` when there is no such argument.
-fn bibtexAccentArgument(chars: &[char], i: usize, bare: bool) -> Option<(usize, char)> {
-	accentArgument(chars, i, bare).or_else(|| {
-		let j = skipSpace(chars, i);
-		let Some(inside) = take(chars, j, '{') else {
-			return dotless(chars, j);
-		};
-		let (end, letter) = dotless(chars, skipSpace(chars, inside))?;
-		Some((take(chars, skipSpace(chars, end), '}')?, letter))
-	})
-}
+// --------------------------------------------------------------------------------------------- //
+//                                         bibtex decoder                                        //
+// --------------------------------------------------------------------------------------------- //
+
 
 /// The text of a limited command at `i` (a backslash) and the index after it, or `None` when the command is not one the BibTeX reader decodes.
 ///
@@ -1118,63 +1208,76 @@ fn bibtexAccentArgument(chars: &[char], i: usize, bare: bool) -> Option<(usize, 
 ///
 /// # Output
 /// Returns `Some((text, end))` with the decoded text and the index after the command, or `None` when the command is kept as written.
-fn limitedCommand(chars: &[char], i: usize) -> Option<(String, usize)> {
+fn decodeLimitedCommand(chars: &[char], i: usize) -> Option<(String, usize)> {
 	let next = *chars.get(i + 1)?;
 	if let '&' | '%' | '#' | '_' = next {
 		return Some((next.to_string(), i + 2));
 	}
 	if next == '.' || symbolAccents.contains(&next) {
-		let (end, letter) = bibtexAccentArgument(chars, i + 2, true)?;
+		let (end, letter) = _readBibtexAccentArgument(chars, i + 2, true)?;
 		return decodeAccent(next, letter).map(|glyph| (glyph.to_string(), end));
 	}
-	if !next.is_ascii_alphabetic() {
+	if ! next.is_ascii_alphabetic() {
 		return None;
 	}
-	let endName = letterRunEnd(chars, i + 1);
-	if endName == i + 2 && accentMark(next).is_some() {
-		let (end, letter) = bibtexAccentArgument(chars, i + 2, false)?;
+	let endName = findLetterRunEnd(chars, i + 1);
+	if endName == i + 2 && getAccentMark(next).is_some() {
+		let (end, letter) = _readBibtexAccentArgument(chars, i + 2, false)?;
 		return decodeAccent(next, letter).map(|glyph| (glyph.to_string(), end));
 	}
-	let name: String = chars[i + 1..endName].iter().collect();
+	let name: String = chars[i + 1 .. endName].iter().collect();
 	let (_, glyph) = letterCommands.iter().find(|(n, _)| *n == name)?;
-	let end = if startsWithAt(chars, endName, "{}") {
+	let end = if hasPrefixAt(chars, endName, "{}") {
 		endName + 2
 	} else {
 		// As in TeX, white space after a command word only ends it.
-		endName + chars[endName..].iter().take_while(|c| c.is_whitespace()).count()
+		endName + chars[endName ..].iter().take_while(|c| c.is_whitespace()).count()
 	};
-	Some((glyph.to_string(), end))
+	return Some((glyph.to_string(), end));
 }
 
-/// Decodes `{\command}` at `i` when the braces can go: the command gives one lower-case letter, which case changing leaves alone, and the group is not the argument of another command.
+
+/// [`readAccentArgument`], or `\i` or `\j`, bare or in braces.
 ///
 /// # Inputs
 /// - `chars`: the text being scanned.
-/// - `i`: the index of the opening brace.
+/// - `i`: the index just after the accent command.
+/// - `bare`: whether a single letter without braces is accepted, as in [`readAccentArgument`].
 ///
 /// # Output
-/// Returns `Some((text, end))` with the decoded letter and the index after the closing brace, or `None` when the braces must stay.
-fn loneLowercaseGroup(chars: &[char], i: usize) -> Option<(String, usize)> {
-	if chars.get(i + 1) != Some(&'\\') {
-		return None;
-	}
-	let (text, end) = limitedCommand(chars, i + 1)?;
-	if chars.get(end) != Some(&'}') || !text.chars().all(char::is_lowercase) {
-		return None;
-	}
-	let before = &chars[..i];
-	let last = before.iter().rposition(|c| !c.is_whitespace());
-	let argument = last.is_some_and(|j| {
-		let name = before[..=j].iter().rposition(|c| !c.is_ascii_alphabetic());
-		match before[j] {
-			'}' | ']' => true,
-			c if c.is_ascii_alphabetic() => name.is_some_and(|k| before[k] == '\\'),
-			_ => j > 0 && before[j - 1] == '\\',
-		}
+/// Returns `Some((end, letter))` with the index after the argument and the letter it holds, or `None` when there is no such argument.
+fn _readBibtexAccentArgument(chars: &[char], i: usize, bare: bool) -> Option<(usize, char)> {
+	return readAccentArgument(chars, i, bare).or_else(|| {
+		let j = skipSpace(chars, i);
+		let Some(inside) = take(chars, j, '{') else {
+			return _readDotless(chars, j);
+		};
+		let (end, letter) = _readDotless(chars, skipSpace(chars, inside))?;
+		return Some((take(chars, skipSpace(chars, end), '}')?, letter));
 	});
-	(!argument).then_some((text, end + 1))
 }
 
+
+/// A dotless `\i` or `\j` at `i`: the index after it, and the letter that takes the accent.
+///
+/// # Inputs
+/// - `chars`: the text being scanned.
+/// - `i`: the index of the backslash.
+///
+/// # Output
+/// Returns `Some((end, letter))` with the index after the command, including an empty `{}` after it, and the letter `i` or `j`, or `None` when there is no such command at `i`.
+fn _readDotless(chars: &[char], i: usize) -> Option<(usize, char)> {
+	let letter = getCommandAt(chars, i).filter(|c| matches!(c, 'i' | 'j'))?;
+	let end = i + 2;
+	if findLetterRunEnd(chars, i + 1) != end {
+		return None;
+	}
+	return if hasPrefixAt(chars, end, "{}") { Some((end + 2, letter)) } else { Some((skipSpace(chars, end), letter)) };
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Decodes the TeX of a BibTeX field for the reader.
 /// It decodes accent and letter commands, `\&`, `\%`, `\#`, `\_`, and `--` and `---`, and nothing else.
 ///
@@ -1189,9 +1292,12 @@ fn loneLowercaseGroup(chars: &[char], i: usize) -> Option<(String, usize)> {
 /// # Output
 /// Returns the field text with the commands listed above decoded and everything else kept as written.
 pub fn decodeBibtex(input: &str) -> String {
-	decodeBibtexIn(input, MathContext::default())
+	return decodeBibtexIn(input, MathContext::default());
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// [`decodeBibtex`] for one piece of a concatenated value.
 ///
 /// # Inputs
@@ -1204,28 +1310,28 @@ pub(crate) fn decodeBibtexIn(input: &str, context: MathContext) -> String {
 	let chars: Vec<char> = input.chars().collect();
 	let mut out = String::with_capacity(input.len());
 	let math = scanMath(&chars, context).math;
-	let mut verbatim = 0..0;
+	let mut verbatim = 0 .. 0;
 	// The end of the last token examined for a DOI or URL, and the verdict: examining a token once keeps the time linear.
 	let mut token = (0, false);
 	let mut i = 0;
 	while i < chars.len() {
 		let c = chars[i];
-		if i == verbatim.start && !verbatim.is_empty() {
+		if i == verbatim.start && ! verbatim.is_empty() {
 			out.extend(&chars[verbatim.clone()]);
 			i = verbatim.end;
 		} else if math[i] {
 			out.push(c);
 			i += 1;
 		} else if c == '{'
-			&& let Some((text, end)) = loneLowercaseGroup(&chars, i)
+			&& let Some((text, end)) = _decodeLoneLowercaseGroup(&chars, i)
 		{
 			out.push_str(&text);
 			i = end;
 		} else if c == '\\' {
-			if let Some(argument) = verbatimArgument(&chars, i) {
+			if let Some(argument) = getVerbatimArgument(&chars, i) {
 				verbatim = argument;
 			}
-			match limitedCommand(&chars, i) {
+			match decodeLimitedCommand(&chars, i) {
 				Some((text, end)) => {
 					out.push_str(&text);
 					i = end;
@@ -1241,13 +1347,13 @@ pub(crate) fn decodeBibtexIn(input: &str, context: MathContext) -> String {
 			}
 		} else if c == '-' {
 			if i >= token.0 {
-				let end = chars[i..].iter().position(|c| c.is_whitespace()).map_or(chars.len(), |p| p + i);
-				token = (end, inLocator(&chars, i));
+				let end = chars[i ..].iter().position(|c| c.is_whitespace()).map_or(chars.len(), |p| p + i);
+				token = (end, _isInLocator(&chars, i));
 			}
-			if !token.1 && startsWithAt(&chars, i, "---") {
+			if ! token.1 && hasPrefixAt(&chars, i, "---") {
 				out.push('—');
 				i += 3;
-			} else if !token.1 && startsWithAt(&chars, i, "--") {
+			} else if ! token.1 && hasPrefixAt(&chars, i, "--") {
 				out.push('–');
 				i += 2;
 			} else {
@@ -1259,12 +1365,71 @@ pub(crate) fn decodeBibtexIn(input: &str, context: MathContext) -> String {
 			i += 1;
 		}
 	}
-	out
+	return out;
 }
+
+
+/// Whether the token that contains `chars[i]` is a DOI or a URL.
+///
+/// The token runs from the whitespace before `i` to the whitespace after it, and is tested by [`isLocator`].
+///
+/// # Inputs
+/// - `chars`: the text being scanned.
+/// - `i`: the index of a character inside the token.
+///
+/// # Output
+/// Returns `true` when the token is a DOI or a URL, and `false` otherwise.
+fn _isInLocator(chars: &[char], i: usize) -> bool {
+	let start = chars[.. i].iter().rposition(|c| c.is_whitespace()).map_or(0, |p| p + 1);
+	let end = chars[i ..].iter().position(|c| c.is_whitespace()).map_or(chars.len(), |p| p + i);
+	return isLocator(&chars[start .. end].iter().collect::<String>());
+}
+
+
+/// Decodes `{\command}` at `i` when the braces can go: the command gives one lower-case letter, which case changing leaves alone, and the group is not the argument of another command.
+///
+/// # Inputs
+/// - `chars`: the text being scanned.
+/// - `i`: the index of the opening brace.
+///
+/// # Output
+/// Returns `Some((text, end))` with the decoded letter and the index after the closing brace, or `None` when the braces must stay.
+fn _decodeLoneLowercaseGroup(chars: &[char], i: usize) -> Option<(String, usize)> {
+	if chars.get(i + 1) != Some(&'\\') {
+		return None;
+	}
+	let (text, end) = decodeLimitedCommand(chars, i + 1)?;
+	if chars.get(end) != Some(&'}') || ! text.chars().all(char::is_lowercase) {
+		return None;
+	}
+	let before = &chars[.. i];
+	let last = before.iter().rposition(|c| ! c.is_whitespace());
+	let argument = last.is_some_and(|j| {
+		let name = before[..= j].iter().rposition(|c| ! c.is_ascii_alphabetic());
+		return match before[j] {
+			'}' | ']' => true,
+			c if c.is_ascii_alphabetic() => name.is_some_and(|k| before[k] == '\\'),
+			_ => j > 0 && before[j - 1] == '\\',
+		};
+	});
+	return (! argument).then_some((text, end + 1));
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                             tests                                             //
+// --------------------------------------------------------------------------------------------- //
+
 
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                           conversion                                          //
+// --------------------------------------------------------------------------------------------- //
+
 
 	/// Inputs with the results of `decodeTex` in `../Zettel.jl` (`src/encoding.jl`), obtained by running that source in Julia 1.13.6.
 	#[test]
@@ -1327,6 +1492,12 @@ mod tests {
 		assert_eq!(encodeTex("\\&"), "\\&");
 		assert_eq!(encodeTex("\\\\&"), "\\\\\\&");
 	}
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                         bibtex decoder                                        //
+// --------------------------------------------------------------------------------------------- //
+
 
 	/// The limited decoder keeps braces and math, which `decodeTex` does not.
 	/// Its expectations are written from `model.md` section 3.8.
@@ -1394,3 +1565,6 @@ mod tests {
 		assert!(decoded.contains("\\ensuremath"));
 	}
 }
+
+
+// --------------------------------------------------------------------------------------------- //

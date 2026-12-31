@@ -4,46 +4,72 @@
 
 use crate::{ModelError, NameList, Person, PersonalName, Severity};
 
+
+// --------------------------------------------------------------------------------------------- //
+//                                       errors and options                                      //
+// --------------------------------------------------------------------------------------------- //
+
+
 /// Why a string is not one name.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum NameError {
+	/// The name has more than two commas.
 	#[error("a name has at most two commas")]
 	TooManyCommas,
+	/// The parts do not make a valid name.
 	#[error(transparent)]
 	Model(#[from] ModelError),
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// How [`parseNameList`] treats what it reads.
 ///
-/// With `permissive`, a name that cannot be parsed is kept as a literal name instead of failing. With `warnAmbiguous`, a name for which [`isAmbiguous`] holds is reported as `name.ambiguous`. This suits JSON and YAML strings; in BibTeX, `First von Last` is an ordinary form.
+/// With `permissive`, a name that cannot be parsed is kept as a literal name instead of failing.
+/// With `warnAmbiguous`, a name for which [`isAmbiguous`] holds is reported as `name.ambiguous`.
+/// This suits JSON and YAML strings; in BibTeX, `First von Last` is an ordinary form.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct NameOptions {
 	pub permissive: bool,
 	pub warnAmbiguous: bool,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//                                           name lists                                          //
+// --------------------------------------------------------------------------------------------- //
+
+
 /// Reads the value of the name field `field`, with names separated by `and`.
 ///
 /// Every problem is passed to `report` as severity, diagnostic code, and message.
 ///
 /// # Inputs
-/// - `field`: name of the field being read. In a collaboration field, a name without a comma is kept whole (see [`isCollaborationField`]).
-/// - `line`: text of the field. A blank text gives an empty list.
+/// - `field`: name of the field being read.
+///   In a collaboration field, a name without a comma is kept whole (see [`isCollaborationField`]).
+/// - `line`: text of the field.
+///   A blank text gives an empty list.
 /// - `options`: how problems and ambiguous names are treated (see [`NameOptions`]).
 /// - `report`: receives each problem as severity, diagnostic code, and message.
 ///
 /// # Output
-/// Returns `Some` with the names read, in order. `None` means that a name could not be read. `name.othersNotLast` is reported as an error, but the list is still returned.
+/// Returns `Some` with the names read, in order.
+/// `None` means that a name could not be read.
+/// `name.othersNotLast` is reported as an error, but the list is still returned.
 pub fn parseNameList(field: &str, line: &str, options: NameOptions, mut report: impl FnMut(Severity, &'static str, String)) -> Option<NameList> {
 	let mut names = NameListBuilder::default();
-	if !line.trim().is_empty() {
+	if ! line.trim().is_empty() {
 		for part in splitNames(line) {
 			names.read(field, part, options, &mut report)?;
 		}
 	}
-	Some(names.finish())
+	return Some(names.finish());
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Removes the commas and white space that end `name`, which BibTeX drops.
 ///
 /// # Inputs
@@ -52,9 +78,12 @@ pub fn parseNameList(field: &str, line: &str, options: NameOptions, mut report: 
 /// # Output
 /// Returns the part of `name` before those trailing commas and white space.
 pub(crate) fn trimTrailingCommas(name: &str) -> &str {
-	name.trim_end_matches(|c: char| c == ',' || c.is_whitespace())
+	return name.trim_end_matches(|c: char| c == ',' || c.is_whitespace());
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// [`parseNameList`] for BibTeX input: as BibTeX does, it drops the commas that end a name, with a warning.
 ///
 /// # Inputs
@@ -64,10 +93,12 @@ pub(crate) fn trimTrailingCommas(name: &str) -> &str {
 /// - `report`: receives each problem as severity, diagnostic code, and message.
 ///
 /// # Output
-/// Returns `Some` with the names read, in order. `None` means that a name could not be read. `name.othersNotLast` is reported as an error, but the list is still returned.
+/// Returns `Some` with the names read, in order.
+/// `None` means that a name could not be read.
+/// `name.othersNotLast` is reported as an error, but the list is still returned.
 pub(crate) fn parseBibtexNameList(field: &str, line: &str, options: NameOptions, mut report: impl FnMut(Severity, &'static str, String)) -> Option<NameList> {
 	let mut names = NameListBuilder::default();
-	if !line.trim().is_empty() {
+	if ! line.trim().is_empty() {
 		for part in splitNames(line) {
 			let name = trimTrailingCommas(part);
 			if name != part {
@@ -77,9 +108,12 @@ pub(crate) fn parseBibtexNameList(field: &str, line: &str, options: NameOptions,
 			names.read(field, name, options, &mut report)?;
 		}
 	}
-	Some(names.finish())
+	return Some(names.finish());
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// A name list under construction.
 ///
 /// `people` holds the persons read so far, in order, and `truncated` is set once `others` has been read.
@@ -88,6 +122,7 @@ pub(crate) struct NameListBuilder {
 	people: Vec<Person>,
 	truncated: bool,
 }
+
 
 impl NameListBuilder {
 	/// Appends a person to the list, reporting an error if the list is already truncated.
@@ -104,7 +139,7 @@ impl NameListBuilder {
 	///
 	/// # Inputs
 	/// - `report`: receives any problem as severity, diagnostic code, and message.
-	pub(crate) fn others(&mut self, report: &mut impl FnMut(Severity, &'static str, String)) {
+	pub(crate) fn markTruncated(&mut self, report: &mut impl FnMut(Severity, &'static str, String)) {
 		self.checkOpen(report);
 		self.truncated = true;
 	}
@@ -120,7 +155,8 @@ impl NameListBuilder {
 		}
 	}
 
-	/// Reads one item of a name array. It is one name even if it holds `and`, which then makes it a literal name.
+	/// Reads one item of a name array.
+	/// It is one name even if it holds `and`, which then makes it a literal name.
 	///
 	/// An item that holds a bare `and` is kept as a literal name, with a warning.
 	///
@@ -134,16 +170,19 @@ impl NameListBuilder {
 	/// Returns `Some(())` when the item was stored, or `None` when an error was reported and nothing was stored.
 	pub(crate) fn readItem(&mut self, field: &str, text: &str, options: NameOptions, report: &mut impl FnMut(Severity, &'static str, String)) -> Option<()> {
 		let text = text.trim();
-		if !hasBareAnd(text) {
+		if ! hasBareAnd(text) {
 			return self.read(field, text, options, report);
 		}
 		report(Severity::Warning, "name.separatorInItem", format!("{text:?} holds `and` outside braces: it is kept as one literal name"));
-		self.pushLiteral(text, report)
+		return self.pushLiteral(text, report);
 	}
 
 	/// Reads one name string of the field `field`.
 	///
-	/// An empty name is skipped with a warning, and `others` marks the list as truncated. Otherwise the name is parsed with [`parseName`]. A name that cannot be parsed is an error, unless `permissive` is set, in which case it is kept as a literal name with a warning. With `warnAmbiguous`, a name for which [`isAmbiguous`] holds also gets a warning.
+	/// An empty name is skipped with a warning, and `others` marks the list as truncated.
+	/// Otherwise the name is parsed with [`parseName`].
+	/// A name that cannot be parsed is an error, unless `permissive` is set, in which case it is kept as a literal name with a warning.
+	/// With `warnAmbiguous`, a name for which [`isAmbiguous`] holds also gets a warning.
 	///
 	/// # Inputs
 	/// - `field`: name of the field being read.
@@ -159,7 +198,7 @@ impl NameListBuilder {
 			let message = "an empty name is skipped".to_owned();
 			report(Severity::Warning, "name.empty", message);
 		} else if text == "others" {
-			self.others(report);
+			self.markTruncated(report);
 		} else {
 			if options.warnAmbiguous && isAmbiguous(field, text) {
 				report(Severity::Warning, "name.ambiguous", format!("{text:?} has no comma: it is read as `First von Last`"));
@@ -169,9 +208,9 @@ impl NameListBuilder {
 				Err(error) => {
 					let (code, message) = match error {
 						NameError::TooManyCommas => ("name.tooManyCommas", format!("{text:?} has more than two commas")),
-						NameError::Model(error) => (error.code(), format!("{text:?}: {error}")),
+						NameError::Model(error) => (error.getCode(), format!("{text:?}: {error}")),
 					};
-					if !options.permissive {
+					if ! options.permissive {
 						report(Severity::Error, code, message);
 						return None;
 					}
@@ -180,7 +219,7 @@ impl NameListBuilder {
 				}
 			}
 		}
-		Some(())
+		return Some(());
 	}
 
 	/// Stores `text` as a literal name, reporting an error if it cannot be one.
@@ -192,16 +231,16 @@ impl NameListBuilder {
 	/// # Output
 	/// Returns `Some(())` when the name was stored, or `None` when an error was reported.
 	fn pushLiteral(&mut self, text: &str, report: &mut impl FnMut(Severity, &'static str, String)) -> Option<()> {
-		match Person::literal(text) {
+		return match Person::buildLiteral(text) {
 			Ok(person) => {
 				self.push(person, report);
 				Some(())
 			}
 			Err(error) => {
-				report(Severity::Error, error.code(), error.to_string());
+				report(Severity::Error, error.getCode(), error.to_string());
 				None
 			}
-		}
+		};
 	}
 
 	/// Returns the name list built so far.
@@ -209,13 +248,17 @@ impl NameListBuilder {
 	/// # Output
 	/// Returns the [`NameList`] of the persons pushed, truncated if `others` was read.
 	pub(crate) fn finish(self) -> NameList {
-		NameList::new(self.people, self.truncated)
+		return NameList::new(self.people, self.truncated);
 	}
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Whether names without a comma in `field` are collaborations, to be kept whole.
 ///
-/// The comparison ignores ASCII case. The collaboration fields are `collaboration` and `collaborationauthor`.
+/// The comparison ignores ASCII case.
+/// The collaboration fields are `collaboration` and `collaborationauthor`.
 ///
 /// # Inputs
 /// - `field`: name of the field.
@@ -223,8 +266,14 @@ impl NameListBuilder {
 /// # Output
 /// Returns `true` for a collaboration field, and `false` otherwise.
 pub fn isCollaborationField(field: &str) -> bool {
-	["collaboration", "collaborationauthor"].iter().any(|name| field.eq_ignore_ascii_case(name))
+	return ["collaboration", "collaborationauthor"].iter().any(|name| field.eq_ignore_ascii_case(name));
 }
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                            scanning                                           //
+// --------------------------------------------------------------------------------------------- //
+
 
 /// Byte positions of the characters of `text` outside braces, each paired with its character.
 ///
@@ -235,9 +284,9 @@ pub fn isCollaborationField(field: &str) -> bool {
 ///
 /// # Output
 /// Returns an iterator of `(position, character)` pairs, in order.
-fn topLevel(text: &str) -> impl Iterator<Item = (usize, char)> {
+fn iterateTopLevel(text: &str) -> impl Iterator<Item = (usize, char)> {
 	let mut depth = 0_usize;
-	text.char_indices().filter(move |&(_, c)| {
+	return text.char_indices().filter(move |&(_, c)| {
 		match c {
 			'{' => depth += 1,
 			'}' => {
@@ -246,10 +295,13 @@ fn topLevel(text: &str) -> impl Iterator<Item = (usize, char)> {
 			}
 			_ => {}
 		}
-		depth == 0
-	})
+		return depth == 0;
+	});
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Splits a name list at the word `and`, in any case, between white space outside braces.
 ///
 /// The parts are trimmed; a part may be empty.
@@ -263,18 +315,23 @@ pub fn splitNames(line: &str) -> Vec<&str> {
 	let bytes = line.as_bytes();
 	let mut parts = Vec::new();
 	let mut start = 0;
-	for (i, c) in topLevel(line) {
-		let separator = i >= start && c.is_ascii_whitespace() && bytes.get(i + 1..i + 4).is_some_and(|w| w.eq_ignore_ascii_case(b"and")) && bytes.get(i + 4).is_some_and(u8::is_ascii_whitespace);
+	for (i, c) in iterateTopLevel(line) {
+		let isAnd = bytes.get(i + 1 .. i + 4).is_some_and(|w| w.eq_ignore_ascii_case(b"and"));
+		let isFollowedBySpace = bytes.get(i + 4).is_some_and(u8::is_ascii_whitespace);
+		let separator = i >= start && c.is_ascii_whitespace() && isAnd && isFollowedBySpace;
 		if separator {
-			parts.push(line[start..i].trim());
+			parts.push(line[start .. i].trim());
 			// The white space after `and` may also open the next separator.
 			start = i + 4;
 		}
 	}
-	parts.push(line[start..].trim());
-	parts
+	parts.push(line[start ..].trim());
+	return parts;
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Whether `text` holds the word `and` outside braces, at either end or between words.
 ///
 /// # Inputs
@@ -283,8 +340,33 @@ pub fn splitNames(line: &str) -> Vec<&str> {
 /// # Output
 /// Returns `true` when [`splitNames`] splits `text` into more than one part, once it is padded with a space at each end.
 fn hasBareAnd(text: &str) -> bool {
-	splitNames(&format!(" {text} ")).len() > 1
+	return splitNames(&format!(" {text} ")).len() > 1;
 }
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Returns the content of a name wholly enclosed in one pair of braces.
+/// A lone command group, such as `{\O}`, is a letter and not protection.
+///
+/// # Inputs
+/// - `text`: the name text.
+///
+/// # Output
+/// Returns the content between the braces, or `None` when `text` is not wholly enclosed in one pair of braces, or when that content is a lone command group.
+fn getBracedContent(text: &str) -> Option<&str> {
+	let inner = text.strip_prefix('{')?.strip_suffix('}')?;
+	let mut depth = 0_usize;
+	for c in inner.chars() {
+		match c {
+			'{' => depth += 1,
+			'}' => depth = depth.checked_sub(1)?,
+			_ => {}
+		}
+	}
+	return (depth == 0 && ! _isLoneCommand(inner)).then_some(inner);
+}
+
 
 /// Whether `inner` is a lone command, that is, a command followed by braced groups with nothing between them, or at most one character, as in `\O`, `\'E`, or `\v{S}`.
 ///
@@ -295,41 +377,24 @@ fn hasBareAnd(text: &str) -> bool {
 ///
 /// # Output
 /// Returns `true` for a lone command, and `false` otherwise, including when `inner` does not start with a backslash.
-fn isLoneCommand(inner: &str) -> bool {
+fn _isLoneCommand(inner: &str) -> bool {
 	let Some(rest) = inner.strip_prefix('\\') else {
 		return false;
 	};
-	let length = match rest.find(|c: char| !c.is_ascii_alphabetic()) {
+	let length = match rest.find(|c: char| ! c.is_ascii_alphabetic()) {
 		// A command of one character that is not a letter, such as `\'`.
 		Some(0) => rest.chars().next().map_or(0, char::len_utf8),
 		Some(length) => length,
 		None => rest.len(),
 	};
-	let argument = rest[length..].trim();
-	let group = argument.starts_with('{') && topLevel(argument).next().is_none() && argument.ends_with('}');
-	group || argument.chars().count() <= 1
+	let argument = rest[length ..].trim();
+	let group = argument.starts_with('{') && iterateTopLevel(argument).next().is_none() && argument.ends_with('}');
+	return group || argument.chars().count() <= 1;
 }
 
-/// Returns the content of a name wholly enclosed in one pair of braces. A lone command group, such as `{\O}`, is a letter and not protection.
-///
-/// # Inputs
-/// - `text`: the name text.
-///
-/// # Output
-/// Returns the content between the braces, or `None` when `text` is not wholly enclosed in one pair of braces, or when that content is a lone command group.
-fn braced(text: &str) -> Option<&str> {
-	let inner = text.strip_prefix('{')?.strip_suffix('}')?;
-	let mut depth = 0_usize;
-	for c in inner.chars() {
-		match c {
-			'{' => depth += 1,
-			'}' => depth = depth.checked_sub(1)?,
-			_ => {}
-		}
-	}
-	(depth == 0 && !isLoneCommand(inner)).then_some(inner)
-}
 
+// --------------------------------------------------------------------------------------------- //
+//
 /// Whether `text` has a comma outside braces.
 ///
 /// # Inputs
@@ -338,9 +403,12 @@ fn braced(text: &str) -> Option<&str> {
 /// # Output
 /// Returns `true` when a comma lies outside braces.
 fn hasComma(text: &str) -> bool {
-	topLevel(text).any(|(_, c)| c == ',')
+	return iterateTopLevel(text).any(|(_, c)| c == ',');
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Words separated by white space or ties outside braces, as byte ranges.
 ///
 /// # Inputs
@@ -348,10 +416,10 @@ fn hasComma(text: &str) -> bool {
 ///
 /// # Output
 /// Returns the `(start, end)` byte range of each word, in order, with `end` exclusive.
-fn words(text: &str) -> Vec<(usize, usize)> {
+fn splitWords(text: &str) -> Vec<(usize, usize)> {
 	let mut words = Vec::new();
 	let mut start = 0;
-	let separators = topLevel(text).filter(|&(_, c)| c.is_whitespace() || c == '~');
+	let separators = iterateTopLevel(text).filter(|&(_, c)| c.is_whitespace() || c == '~');
 	// A sentinel after the text closes the last word.
 	for (i, c) in separators.chain([(text.len(), ' ')]) {
 		if i > start {
@@ -359,12 +427,19 @@ fn words(text: &str) -> Vec<(usize, usize)> {
 		}
 		start = i + c.len_utf8();
 	}
-	words
+	return words;
 }
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                          single names                                         //
+// --------------------------------------------------------------------------------------------- //
+
 
 /// Whether the string of one name in `field` can be split in more than one reasonable way.
 ///
-/// It has several words, no comma, and no braces around it. A collaboration field keeps names whole, so no name is ambiguous there.
+/// It has several words, no comma, and no braces around it.
+/// A collaboration field keeps names whole, so no name is ambiguous there.
 ///
 /// # Inputs
 /// - `field`: name of the field.
@@ -374,8 +449,75 @@ fn words(text: &str) -> Vec<(usize, usize)> {
 /// Returns `true` when the name is ambiguous in this sense.
 pub fn isAmbiguous(field: &str, text: &str) -> bool {
 	let text = text.trim();
-	!isCollaborationField(field) && braced(text).is_none() && !hasComma(text) && words(text).len() > 1
+	return ! isCollaborationField(field) && getBracedContent(text).is_none() && ! hasComma(text) && splitWords(text).len() > 1;
 }
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Reads one name in one of BibTeX's forms, `First von Last`, `von Last, First`, or `von Last, Jr, First`.
+/// A name wholly in braces is literal, and so is a name without a comma when `collaboration` is set (see [`isCollaborationField`]).
+///
+/// Unlike BibTeX, words are not split at hyphens, so that `al-Khwarizmi` stays whole, and a trailing comma is not dropped here: `Van Beethoven,` is a family name of two words, as in the name strings of JSON and YAML.
+/// The BibTeX reader drops it first.
+/// A part that is an empty group, as in `Ford, III, {}`, is absent, and `{ }` is a space that does not split, as in `Van{ }Beethoven`.
+///
+/// # Inputs
+/// - `text`: the name text, which is trimmed first.
+/// - `collaboration`: whether the name is in a collaboration field.
+///
+/// # Output
+/// Returns the [`Person`] read.
+///
+/// # Errors
+/// Returns [`NameError::TooManyCommas`] when there are more than two commas, and [`NameError::Model`] when the parts do not make a valid name, such as a blank family name.
+pub fn parseName(text: &str, collaboration: bool) -> Result<Person, NameError> {
+	let text = text.trim();
+	if let Some(inner) = getBracedContent(text) {
+		return Person::buildLiteral(inner).map_err(NameError::Model);
+	}
+	if collaboration && ! hasComma(text) {
+		return Person::buildLiteral(text).map_err(NameError::Model);
+	}
+	let mut parts = Vec::new();
+	let mut start = 0;
+	for (i, _) in iterateTopLevel(text).filter(|&(_, c)| c == ',') {
+		parts.push(text[start .. i].trim());
+		start = i + 1;
+	}
+	parts.push(text[start ..].trim());
+
+	let (given, prefix, family, suffix) = match parts[..] {
+		[name] => {
+			let words = splitWords(name);
+			let span = |from: usize, to: usize| (from < to).then(|| &name[words[from].0 .. words[to - 1].1]);
+			let n = words.len();
+			let lower = |&(a, b): &(usize, usize)| _isLower(&name[a .. b]);
+			let beforeLast = &words[.. n.saturating_sub(1)];
+			// The von part runs from the first to the last lower-case word before the last word.
+			let (von, last) = match beforeLast.iter().position(lower) {
+				Some(first) => {
+					let end = beforeLast.iter().rposition(lower).unwrap_or(first);
+					(first, end + 1)
+				}
+				None => (n.saturating_sub(1), n.saturating_sub(1)),
+			};
+			(span(0, von), span(von, last), span(last, n), None)
+		}
+		[vonLast, .., given] if parts.len() <= 3 => {
+			let words = splitWords(vonLast);
+			let span = |from: usize, to: usize| (from < to).then(|| &vonLast[words[from].0 .. words[to - 1].1]);
+			let n = words.len();
+			let last = words[.. n.saturating_sub(1)].iter().rposition(|&(a, b)| _isLower(&vonLast[a .. b])).map_or(0, |i| i + 1);
+			let suffix = (parts.len() == 3).then(|| parts[1]);
+			(Some(given), span(0, last), span(last, n), suffix)
+		}
+		_ => return Err(NameError::TooManyCommas),
+	};
+	let owned = |part: Option<&str>| part.filter(|p| ! p.is_empty() && *p != "{}").map(_unjoin);
+	return Person::buildPersonal(owned(family).unwrap_or_default(), owned(given), owned(prefix), owned(suffix)).map_err(NameError::Model);
+}
+
 
 /// Whether BibTeX counts the word as lower case, which marks the "von" part: the first letter outside braces decides, or that of a `{\command ...}` group.
 ///
@@ -384,13 +526,13 @@ pub fn isAmbiguous(field: &str, text: &str) -> bool {
 ///
 /// # Output
 /// Returns `true` for lower case, and `false` otherwise, including for a word with no letter outside braces.
-fn isLower(word: &str) -> bool {
+fn _isLower(word: &str) -> bool {
 	let mut depth = 0_usize;
 	let chars = word.char_indices();
 	for (i, c) in chars {
 		match c {
-			'{' if depth == 0 && word[i + 1..].starts_with('\\') => {
-				return commandIsLower(&word[i + 2..]);
+			'{' if depth == 0 && word[i + 1 ..].starts_with('\\') => {
+				return _isCommandLower(&word[i + 2 ..]);
 			}
 			'{' => depth += 1,
 			'}' => depth = depth.saturating_sub(1),
@@ -398,8 +540,9 @@ fn isLower(word: &str) -> bool {
 			_ => {}
 		}
 	}
-	false
+	return false;
 }
+
 
 /// The case of the group that follows `{\`: that of the command if it stands for a letter, else of the first letter before the group closes.
 ///
@@ -408,11 +551,11 @@ fn isLower(word: &str) -> bool {
 ///
 /// # Output
 /// Returns `true` for lower case, and `false` otherwise.
-fn commandIsLower(group: &str) -> bool {
-	let length = group.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(group.len());
+fn _isCommandLower(group: &str) -> bool {
+	let length = group.find(|c: char| ! c.is_ascii_alphabetic()).unwrap_or(group.len());
 	let (command, argument) = group.split_at(length);
 	// Special letters take the case that their command gives.
-	match command {
+	return match command {
 		"i" | "j" | "oe" | "ae" | "aa" | "o" | "l" | "ss" => true,
 		"OE" | "AE" | "AA" | "O" | "L" => false,
 		_ => {
@@ -430,8 +573,9 @@ fn commandIsLower(group: &str) -> bool {
 			}
 			false
 		}
-	}
+	};
 }
+
 
 /// `{ }` outside braces joins the words of one part, for BibTeX as for us: it becomes a space.
 ///
@@ -440,7 +584,7 @@ fn commandIsLower(group: &str) -> bool {
 ///
 /// # Output
 /// Returns `part` with each `{ }` outside braces replaced by a space.
-fn unjoin(part: &str) -> String {
+fn _unjoin(part: &str) -> String {
 	let mut out = String::with_capacity(part.len());
 	let mut depth = 0_usize;
 	let mut rest = part;
@@ -458,74 +602,21 @@ fn unjoin(part: &str) -> String {
 			_ => {}
 		}
 		out.push(c);
-		rest = &rest[c.len_utf8()..];
+		rest = &rest[c.len_utf8() ..];
 	}
-	out
+	return out;
 }
 
-/// Reads one name in one of BibTeX's forms, `First von Last`, `von Last, First`, or `von Last, Jr, First`. A name wholly in braces is literal, and so is a name without a comma when `collaboration` is set (see [`isCollaborationField`]).
-///
-/// Unlike BibTeX, words are not split at hyphens, so that `al-Khwarizmi` stays whole, and a trailing comma is not dropped here: `Van Beethoven,` is a family name of two words, as in the name strings of JSON and YAML. The BibTeX reader drops it first. A part that is an empty group, as in `Ford, III, {}`, is absent, and `{ }` is a space that does not split, as in `Van{ }Beethoven`.
-///
-/// # Inputs
-/// - `text`: the name text, which is trimmed first.
-/// - `collaboration`: whether the name is in a collaboration field.
-///
-/// # Output
-/// Returns the [`Person`] read.
-///
-/// # Errors
-/// Returns [`NameError::TooManyCommas`] when there are more than two commas, and [`NameError::Model`] when the parts do not make a valid name, such as a blank family name.
-pub fn parseName(text: &str, collaboration: bool) -> Result<Person, NameError> {
-	let text = text.trim();
-	if let Some(inner) = braced(text) {
-		return Person::literal(inner).map_err(NameError::Model);
-	}
-	if collaboration && !hasComma(text) {
-		return Person::literal(text).map_err(NameError::Model);
-	}
-	let mut parts = Vec::new();
-	let mut start = 0;
-	for (i, _) in topLevel(text).filter(|&(_, c)| c == ',') {
-		parts.push(text[start..i].trim());
-		start = i + 1;
-	}
-	parts.push(text[start..].trim());
 
-	let (given, prefix, family, suffix) = match parts[..] {
-		[name] => {
-			let words = words(name);
-			let span = |from: usize, to: usize| (from < to).then(|| &name[words[from].0..words[to - 1].1]);
-			let n = words.len();
-			let lower = |&(a, b): &(usize, usize)| isLower(&name[a..b]);
-			let beforeLast = &words[..n.saturating_sub(1)];
-			// The von part runs from the first to the last lower-case word before the last word.
-			let (von, last) = match beforeLast.iter().position(lower) {
-				Some(first) => {
-					let end = beforeLast.iter().rposition(lower).unwrap_or(first);
-					(first, end + 1)
-				}
-				None => (n.saturating_sub(1), n.saturating_sub(1)),
-			};
-			(span(0, von), span(von, last), span(last, n), None)
-		}
-		[vonLast, .., given] if parts.len() <= 3 => {
-			let words = words(vonLast);
-			let span = |from: usize, to: usize| (from < to).then(|| &vonLast[words[from].0..words[to - 1].1]);
-			let n = words.len();
-			let last = words[..n.saturating_sub(1)].iter().rposition(|&(a, b)| isLower(&vonLast[a..b])).map_or(0, |i| i + 1);
-			let suffix = (parts.len() == 3).then(|| parts[1]);
-			(Some(given), span(0, last), span(last, n), suffix)
-		}
-		_ => return Err(NameError::TooManyCommas),
-	};
-	let owned = |part: Option<&str>| part.filter(|p| !p.is_empty() && *p != "{}").map(unjoin);
-	Person::personal(owned(family).unwrap_or_default(), owned(given), owned(prefix), owned(suffix)).map_err(NameError::Model)
-}
+// --------------------------------------------------------------------------------------------- //
+//                                            spelling                                           //
+// --------------------------------------------------------------------------------------------- //
+
 
 /// The `von Last, Jr, First` spelling of a personal name.
 ///
-/// The prefix is left out when it is empty, and so are the suffix and the given name when absent. A suffix without a given name is followed by a comma, so that it is read back as a suffix.
+/// The prefix is left out when it is empty, and so are the suffix and the given name when absent.
+/// A suffix without a given name is followed by a comma, so that it is read back as a suffix.
 ///
 /// # Inputs
 /// - `name`: the personal name to spell.
@@ -533,22 +624,26 @@ pub fn parseName(text: &str, collaboration: bool) -> Result<Person, NameError> {
 /// # Output
 /// Returns the spelling as text.
 fn joinParts(name: &PersonalName) -> String {
-	let mut text = match name.prefix() {
-		Some(prefix) if !prefix.is_empty() => format!("{prefix} {}", name.family()),
-		_ => name.family().to_owned(),
+	let mut text = match name.getPrefix() {
+		Some(prefix) if ! prefix.is_empty() => format!("{prefix} {}", name.getFamily()),
+		_ => name.getFamily().to_owned(),
 	};
-	let suffix = name.suffix().filter(|s| !s.is_empty());
-	let given = name.given().filter(|s| !s.is_empty());
+	let suffix = name.getSuffix().filter(|s| ! s.is_empty());
+	let given = name.getGiven().filter(|s| ! s.is_empty());
 	match (suffix, given) {
 		(Some(suffix), Some(given)) => text = format!("{text}, {suffix}, {given}"),
 		(Some(suffix), None) => text = format!("{text}, {suffix},"),
 		(None, Some(given)) => text = format!("{text}, {given}"),
 		(None, None) => {}
 	}
-	text
+	return text;
 }
 
-/// A spelling that [`parseName`] reads back as `person`, if there is one. A literal name is braced only if it would otherwise be read differently.
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// A spelling that [`parseName`] reads back as `person`, if there is one.
+/// A literal name is braced only if it would otherwise be read differently.
 ///
 /// # Inputs
 /// - `person`: the name to spell.
@@ -559,21 +654,28 @@ fn joinParts(name: &PersonalName) -> String {
 pub fn formatName(person: &Person, collaboration: bool) -> Option<String> {
 	let (candidates, expected) = match person {
 		Person::Literal(name) => {
-			let name = name.asStr();
+			let name = name.getStr();
 			([name.to_owned(), format!("{{{name}}}")], person.clone())
 		}
 		Person::Personal(name) => {
 			let text = joinParts(name);
-			let owned = |part: Option<&str>| part.filter(|p| !p.is_empty()).map(str::to_owned);
-			let expected = Person::personal(name.family(), owned(name.given()), owned(name.prefix()), owned(name.suffix())).ok()?;
+			let owned = |part: Option<&str>| part.filter(|p| ! p.is_empty()).map(str::to_owned);
+			let expected = Person::buildPersonal(name.getFamily(), owned(name.getGiven()), owned(name.getPrefix()), owned(name.getSuffix())).ok()?;
 			// A trailing comma keeps several words together as the family name.
 			([text.clone(), format!("{text},")], expected)
 		}
 	};
-	candidates.into_iter().find(|text| text.trim() == text && text != "others" && splitNames(text).len() == 1 && !hasBareAnd(text) && parseName(text, collaboration).is_ok_and(|read| read == expected))
+	return candidates.into_iter().find(|text| {
+		let isOneName = text.trim() == text && text != "others" && splitNames(text).len() == 1 && ! hasBareAnd(text);
+		return isOneName && parseName(text, collaboration).is_ok_and(|read| read == expected);
+	});
 }
 
-/// The plain spelling of a name, with braces around a literal one. It is what to write, if loss is allowed, when [`formatName`] finds no faithful spelling.
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// The plain spelling of a name, with braces around a literal one.
+/// It is what to write, if loss is allowed, when [`formatName`] finds no faithful spelling.
 ///
 /// # Inputs
 /// - `person`: the name to spell.
@@ -581,11 +683,17 @@ pub fn formatName(person: &Person, collaboration: bool) -> Option<String> {
 /// # Output
 /// Returns the spelling as text, without checking that it reads back.
 pub fn spellName(person: &Person) -> String {
-	match person {
-		Person::Literal(name) => format!("{{{}}}", name.asStr()),
+	return match person {
+		Person::Literal(name) => format!("{{{}}}", name.getStr()),
 		Person::Personal(name) => joinParts(name),
-	}
+	};
 }
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                             tests                                             //
+// --------------------------------------------------------------------------------------------- //
+
 
 #[cfg(test)]
 mod tests {
@@ -601,8 +709,8 @@ mod tests {
 	///
 	/// # Output
 	/// Returns the [`Person`].
-	fn person(family: &str, given: Option<&str>, prefix: Option<&str>, suffix: Option<&str>) -> Person {
-		Person::personal(family, given.map(str::to_owned), prefix.map(str::to_owned), suffix.map(str::to_owned)).unwrap()
+	fn makePerson(family: &str, given: Option<&str>, prefix: Option<&str>, suffix: Option<&str>) -> Person {
+		return Person::buildPersonal(family, given.map(str::to_owned), prefix.map(str::to_owned), suffix.map(str::to_owned)).unwrap();
 	}
 
 	/// Parses `text` as a name outside a collaboration field, panicking on error.
@@ -612,8 +720,8 @@ mod tests {
 	///
 	/// # Output
 	/// Returns the [`Person`] read.
-	fn name(text: &str) -> Person {
-		parseName(text, false).unwrap()
+	fn makeName(text: &str) -> Person {
+		return parseName(text, false).unwrap();
 	}
 
 	/// `von|Last|Jr|First`, as BibTeX's `format.name$` splits a name.
@@ -622,13 +730,20 @@ mod tests {
 	/// - `text`: the name text.
 	///
 	/// # Output
-	/// Returns the four parts joined by `|`, with empty strings for absent parts. It panics for a literal name.
-	fn parts(text: &str) -> String {
-		match name(text) {
-			Person::Personal(name) => [name.prefix(), Some(name.family()), name.suffix(), name.given()].map(Option::unwrap_or_default).join("|"),
-			Person::Literal(name) => panic!("literal {:?}", name.asStr()),
-		}
+	/// Returns the four parts joined by `|`, with empty strings for absent parts.
+	/// It panics for a literal name.
+	fn makeParts(text: &str) -> String {
+		return match makeName(text) {
+			Person::Personal(name) => [name.getPrefix(), Some(name.getFamily()), name.getSuffix(), name.getGiven()].map(Option::unwrap_or_default).join("|"),
+			Person::Literal(name) => panic!("literal {:?}", name.getStr()),
+		};
 	}
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                          single names                                         //
+// --------------------------------------------------------------------------------------------- //
+
 
 	/// The expected parts are those of BibTeX 0.99e (TeX Live 2026).
 	#[test]
@@ -655,7 +770,7 @@ mod tests {
 			("Maria 2nd van Berg", "2nd van|Berg||Maria"),
 			("Maria~van~Berg", "van|Berg||Maria"),
 		] {
-			assert_eq!(parts(text), expected, "{text}");
+			assert_eq!(makeParts(text), expected, "{text}");
 		}
 		assert_eq!(parseName("a, b, c, d", false), Err(NameError::TooManyCommas));
 	}
@@ -663,23 +778,29 @@ mod tests {
 	/// BibTeX splits at hyphens and drops a trailing comma; `parseName` does neither.
 	#[test]
 	fn deliberateDifferencesFromBibtex() {
-		assert_eq!(parts("Jean-Paul Sartre"), "|Sartre||Jean-Paul");
-		assert_eq!(parts("Muhammad al-Khwarizmi"), "|al-Khwarizmi||Muhammad");
-		assert_eq!(parts("Van Beethoven,"), "|Van Beethoven||");
-		assert_eq!(parts("Ford, III,"), "|Ford|III|");
+		assert_eq!(makeParts("Jean-Paul Sartre"), "|Sartre||Jean-Paul");
+		assert_eq!(makeParts("Muhammad al-Khwarizmi"), "|al-Khwarizmi||Muhammad");
+		assert_eq!(makeParts("Van Beethoven,"), "|Van Beethoven||");
+		assert_eq!(makeParts("Ford, III,"), "|Ford|III|");
 	}
 
 	#[test]
 	fn bracedNamesAreLiteral() {
-		let literal = |text: &str| Person::literal(text).unwrap();
-		assert_eq!(name("{Barnes and Noble}"), literal("Barnes and Noble"));
-		assert_eq!(name(r"{\'Ecole Polytechnique}"), literal(r"\'Ecole Polytechnique"));
+		let literal = |text: &str| Person::buildLiteral(text).unwrap();
+		assert_eq!(makeName("{Barnes and Noble}"), literal("Barnes and Noble"));
+		assert_eq!(makeName(r"{\'Ecole Polytechnique}"), literal(r"\'Ecole Polytechnique"));
 		// A lone command group is a letter, not protection.
 		for lone in [r"{\O}", r"{\'E}", r"{\'{E}}", r"{\v S}", r"{\v{S}}"] {
-			assert_eq!(name(lone), person(lone, None, None, None), "{lone}");
+			assert_eq!(makeName(lone), makePerson(lone, None, None, None), "{lone}");
 		}
 		assert_eq!(parseName("Pierre Auger", true), Ok(literal("Pierre Auger")));
 	}
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                            scanning                                           //
+// --------------------------------------------------------------------------------------------- //
+
 
 	#[test]
 	fn namesSplitAtAndOutsideBraces() {
@@ -691,9 +812,15 @@ mod tests {
 		}
 	}
 
+
+// --------------------------------------------------------------------------------------------- //
+//                                            spelling                                           //
+// --------------------------------------------------------------------------------------------- //
+
+
 	#[test]
 	fn writtenNamesReadBack() {
-		let people = [person("Waals", Some("J."), Some("van der"), None), person("Ford", Some("H."), None, Some("Jr.")), person("Ford", None, None, Some("III")), person("Van Beethoven", None, None, None), Person::literal("Pierre Auger Collaboration").unwrap(), Person::literal("Barnes and Noble").unwrap(), Person::literal("NASA").unwrap(), Person::literal("{CMS}").unwrap(), Person::literal(r"\'Ecole Polytechnique").unwrap()];
+		let people = [makePerson("Waals", Some("J."), Some("van der"), None), makePerson("Ford", Some("H."), None, Some("Jr.")), makePerson("Ford", None, None, Some("III")), makePerson("Van Beethoven", None, None, None), Person::buildLiteral("Pierre Auger Collaboration").unwrap(), Person::buildLiteral("Barnes and Noble").unwrap(), Person::buildLiteral("NASA").unwrap(), Person::buildLiteral("{CMS}").unwrap(), Person::buildLiteral(r"\'Ecole Polytechnique").unwrap()];
 		for collaboration in [false, true] {
 			for p in &people {
 				let text = formatName(p, collaboration).unwrap();
@@ -701,17 +828,23 @@ mod tests {
 			}
 		}
 		assert_eq!(formatName(&people[6], true).as_deref(), Some("NASA"), "braces only where needed");
-		let odd = person("Beethoven", Some("L."), Some("Van"), None);
+		let odd = makePerson("Beethoven", Some("L."), Some("Van"), None);
 		assert_eq!(formatName(&odd, false), None);
 		assert_eq!(spellName(&odd), "Van Beethoven, L.");
 	}
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                           name lists                                          //
+// --------------------------------------------------------------------------------------------- //
+
 
 	#[test]
 	fn nameListsReportProblems() {
 		let read = |line: &str, options| {
 			let mut codes = Vec::new();
 			let list = parseNameList("author", line, options, |_, code, _| codes.push(code));
-			(list, codes)
+			return (list, codes);
 		};
 		let line = "Jane Roe and others and a, b, c, d";
 		let (list, codes) = read(line, NameOptions::default());
@@ -723,3 +856,6 @@ mod tests {
 		assert_eq!(codes, ["name.ambiguous", "name.tooManyCommas", "name.othersNotLast"]);
 	}
 }
+
+
+// --------------------------------------------------------------------------------------------- //

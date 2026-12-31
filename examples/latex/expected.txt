@@ -1,0 +1,163 @@
+$ zettel aux paper.aux
+{
+  "aux": {
+    "bibdata": [
+      "refs"
+    ],
+    "biblatex": false,
+    "bibstyle": "unsrt",
+    "citations": [
+      "schroedinger1926a",
+      "einstein1905a",
+      "axford1977a",
+      "ginzburg1969a",
+      "isham1981a",
+      "nobody1900a"
+    ],
+    "citeAll": null,
+    "missingInputs": []
+  }
+}
+$ zettel bbl paper.aux
+warning[bbl.absent]: no entry has this key (entry nobody1900a)
+$ cat paper.bbl
+\begin{thebibliography}{6}
+
+\bibitem{schroedinger1926a}
+Schr\"odinger, E.. Quantisierung als Eigenwertproblem. \emph{Annalen der Physik}, 384(6):489--527, 1926.
+
+\bibitem{einstein1905a}
+Einstein, A.. Zur Elektrodynamik bewegter K\"orper. \emph{Annalen der Physik}, 322(10):891--921, 1905.
+
+\bibitem{axford1977a}
+Axford, W. I. and Leer, E. and Skadron, G.. The acceleration of cosmic rays by shock waves. In \emph{Proceedings of the 15th International Cosmic Ray Conference}, pp. 132--137, 1977.
+
+\bibitem{ginzburg1969a}
+Ginzburg, V. L. and Syrovatskii, S. I.. \emph{The origin of cosmic rays}. Pergamon Press, 1969.
+
+\bibitem{isham1981a}
+Quantum gravity 2: a second Oxford symposium. 1981.
+
+\bibitem{nobody1900a}
+Absent entry for nobody1900a.
+
+\end{thebibliography}
+$ zettel bbl-keys paper.bbl
+{
+  "keys": [
+    "schroedinger1926a",
+    "einstein1905a",
+    "axford1977a",
+    "ginzburg1969a",
+    "isham1981a",
+    "nobody1900a"
+  ]
+}
+$ zettel cited paper.bbl refs.bib -o cited.bib
+warning[cli.absent]: the cited key "nobody1900a" is in no library
+$ cat cited.bib
+@article{schroedinger1926a,
+	author = {Schrödinger, E.},
+	title = {Quantisierung als Eigenwertproblem},
+	doi = {10.1002/andp.19263840602},
+	number = {6},
+	pages = {489--527},
+	volume = {384},
+	adsurl = {https://ui.adsabs.harvard.edu/abs/1926AnP...384..489S},
+	journal = {Annalen der Physik},
+	month = {01},
+	year = {1926}
+}
+
+@article{einstein1905a,
+	author = {Einstein, A.},
+	title = {Zur Elektrodynamik bewegter Körper},
+	doi = {10.1002/andp.19053221004},
+	number = {10},
+	pages = {891--921},
+	volume = {322},
+	adsurl = {https://ui.adsabs.harvard.edu/abs/1905AnP...322..891E},
+	journal = {Annalen der Physik},
+	month = {01},
+	year = {1905}
+}
+
+@inproceedings{axford1977a,
+	author = {Axford, W. I. and Leer, E. and Skadron, G.},
+	booktitle = {Proceedings of the 15th International Cosmic Ray Conference},
+	title = {The acceleration of cosmic rays by shock waves},
+	pages = {132--137},
+	series = {International Cosmic Ray Conference},
+	volume = {11},
+	adsurl = {http://adsabs.harvard.edu/abs/1977ICRC...11..132A},
+	year = {1977}
+}
+
+@book{ginzburg1969a,
+	author = {Ginzburg, V. L. and Syrovatskii, S. I.},
+	title = {The origin of cosmic rays},
+	publisher = {Pergamon Press},
+	adsurl = {https://ui.adsabs.harvard.edu/abs/1969ocr..book.....G},
+	file = {ginzburg1969a.pdf},
+	groups = {Books},
+	year = {1969}
+}
+
+@proceedings{isham1981a,
+	title = {Quantum gravity 2: a second Oxford symposium},
+	editor = {Isham, C. J. and Penrose, Roger and Sciama, Dennis William},
+	isbn = {9780198519522},
+	organization = {Clarendon Press},
+	publisher = {Oxford University Press},
+	series = {Oxford science publications},
+	url = {https://cds.cern.ch/record/99451},
+	address = {Oxford},
+	booktitle = {Quantum gravity 2: a second Oxford symposium},
+	lccn = {lc83174840},
+	year = {1981}
+}
+$ zettel bbl paper.aux --style alpha -o alpha.bbl
+warning[bbl.absent]: no entry has this key (entry nobody1900a)
+$ cat alpha.bbl
+\begin{thebibliography}{6}
+
+\bibitem[isham1981a]{isham1981a}
+Quantum gravity 2: a second Oxford symposium. 1981.
+
+\bibitem[Axf77]{axford1977a}
+Axford, W. I. and Leer, E. and Skadron, G.. The acceleration of cosmic rays by shock waves. In \emph{Proceedings of the 15th International Cosmic Ray Conference}, pp. 132--137, 1977.
+
+\bibitem[Ein05]{einstein1905a}
+Einstein, A.. Zur Elektrodynamik bewegter K\"orper. \emph{Annalen der Physik}, 322(10):891--921, 1905.
+
+\bibitem[Gin69]{ginzburg1969a}
+Ginzburg, V. L. and Syrovatskii, S. I.. \emph{The origin of cosmic rays}. Pergamon Press, 1969.
+
+\bibitem[Sch26]{schroedinger1926a}
+Schr\"odinger, E.. Quantisierung als Eigenwertproblem. \emph{Annalen der Physik}, 384(6):489--527, 1926.
+
+\bibitem[nobody1900a]{nobody1900a}
+Absent entry for nobody1900a.
+
+\end{thebibliography}
+$ zettel bbl-keys alpha.bbl
+{
+  "keys": [
+    "isham1981a",
+    "axford1977a",
+    "einstein1905a",
+    "ginzburg1969a",
+    "schroedinger1926a",
+    "nobody1900a"
+  ]
+}
+$ zettel bbl revtex.aux -o -
+error[bbl.unknownStyle]: unknown style "apsrev4-2"; the styles are abntex2-alpha, abntex2-num, alpha, full, ieeestr, jhep, plain, revtex, unsrt
+exit 1
+$ zettel bbl revtex.aux --style revtex -o -
+\begin{thebibliography}{1}
+
+\bibitem{einstein1905a}
+Einstein, A.. Zur Elektrodynamik bewegter K\"orper. \emph{Annalen der Physik}, 322(10):891--921, 1905.
+
+\end{thebibliography}

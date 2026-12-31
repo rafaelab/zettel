@@ -5,10 +5,16 @@
 
 use std::io::{self, Write};
 
-use zettel_core::operations::execute::failureToJson;
+use zettel_core::operations::execute::encodeFailure;
 use zettel_core::{Diagnostic, Failure, Severity};
 
 use crate::cli::DiagnosticsMode;
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                      building diagnostics                                     //
+// --------------------------------------------------------------------------------------------- //
+
 
 /// A failure with one error diagnostic.
 ///
@@ -18,10 +24,13 @@ use crate::cli::DiagnosticsMode;
 ///
 /// # Output
 /// Returns a [Failure] that holds one error [Diagnostic] with `code` and `message`.
-pub fn failure(code: &'static str, message: impl Into<String>) -> Failure {
-	Failure::from(Diagnostic::new(code, Severity::Error, message))
+pub fn buildFailure(code: &'static str, message: impl Into<String>) -> Failure {
+	return Failure::from(Diagnostic::new(code, Severity::Error, message));
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// An invocation that the user got wrong (exit status 2).
 ///
 /// # Inputs
@@ -29,10 +38,13 @@ pub fn failure(code: &'static str, message: impl Into<String>) -> Failure {
 ///
 /// # Output
 /// Returns a [Failure] whose error has the code `cli.usage`.
-pub fn usage(message: impl Into<String>) -> Failure {
-	failure("cli.usage", message)
+pub fn buildUsageFailure(message: impl Into<String>) -> Failure {
+	return buildFailure("cli.usage", message);
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// A diagnostic of the given severity without a location.
 ///
 /// # Inputs
@@ -42,11 +54,18 @@ pub fn usage(message: impl Into<String>) -> Failure {
 ///
 /// # Output
 /// Returns the [Diagnostic], with no location.
-pub fn note(code: &'static str, severity: Severity, message: impl Into<String>) -> Diagnostic {
-	Diagnostic::new(code, severity, message)
+pub fn buildNote(code: &'static str, severity: Severity, message: impl Into<String>) -> Diagnostic {
+	return Diagnostic::new(code, severity, message);
 }
 
-/// Writes `diagnostics` to standard error. `source` names the file that their locations refer to, when there is one.
+
+// --------------------------------------------------------------------------------------------- //
+//                                            printing                                           //
+// --------------------------------------------------------------------------------------------- //
+
+
+/// Writes `diagnostics` to standard error.
+/// `source` names the file that their locations refer to, when there is one.
 ///
 /// # Inputs
 /// - `diagnostics`: the diagnostics to write, in order.
@@ -58,16 +77,17 @@ pub fn print(diagnostics: &[Diagnostic], mode: DiagnosticsMode, source: Option<&
 		DiagnosticsMode::Text => {
 			for d in diagnostics {
 				// A closed standard error cannot be reported anywhere.
-				let _ = writeln!(stderr, "{}", line(d, source));
+				let _ = writeln!(stderr, "{}", _formatLine(d, source));
 			}
 		}
 		DiagnosticsMode::Json => {
 			let failure = Failure { diagnostics: diagnostics.to_vec() };
-			let _ = stderr.write_all(&failureToJson(&failure));
+			let _ = stderr.write_all(&encodeFailure(&failure));
 			let _ = writeln!(stderr);
 		}
 	}
 }
+
 
 /// One line of text: the place, the severity and code, the message, and the entry or field, when there are any.
 ///
@@ -77,27 +97,30 @@ pub fn print(diagnostics: &[Diagnostic], mode: DiagnosticsMode, source: Option<&
 ///
 /// # Output
 /// Returns the line, with the place (`file:line:column`, or `line:column` without a file, or nothing without a location), the severity and code, the message, and then `entry` and `field` in parentheses when they are set.
-fn line(d: &Diagnostic, source: Option<&str>) -> String {
-	let severity = match d.severity() {
+fn _formatLine(d: &Diagnostic, source: Option<&str>) -> String {
+	let severity = match d.getSeverity() {
 		Severity::Info => "info",
 		Severity::Warning => "warning",
 		Severity::Error => "error",
 	};
-	let place = match (d.location(), source) {
-		(Some(at), Some(file)) => format!("{file}:{}:{}: ", at.line(), at.column()),
-		(Some(at), None) => format!("{}:{}: ", at.line(), at.column()),
+	let place = match (d.getLocation(), source) {
+		(Some(at), Some(file)) => format!("{file}:{}:{}: ", at.getLine(), at.getColumn()),
+		(Some(at), None) => format!("{}:{}: ", at.getLine(), at.getColumn()),
 		(None, _) => String::new(),
 	};
-	let mut text = format!("{place}{severity}[{}]: {}", d.code(), d.message());
+	let mut text = format!("{place}{severity}[{}]: {}", d.getCode(), d.getMessage());
 	let mut within = Vec::new();
-	if let Some(entry) = d.entry() {
+	if let Some(entry) = d.getEntry() {
 		within.push(format!("entry {entry}"));
 	}
-	if let Some(field) = d.field() {
+	if let Some(field) = d.getField() {
 		within.push(format!("field {field}"));
 	}
-	if !within.is_empty() {
+	if ! within.is_empty() {
 		text.push_str(&format!(" ({})", within.join(", ")));
 	}
-	text
+	return text;
 }
+
+
+// --------------------------------------------------------------------------------------------- //

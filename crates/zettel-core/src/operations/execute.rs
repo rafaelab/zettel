@@ -37,7 +37,8 @@
 //! | `parseBbl` | `bbl` (required); no input | none | `keys` |
 //! | `extractCited` | `bbl` (required) | the cited entries, in citation order | `matches`, `absent` |
 //!
-//! The first three write no bibliography and take no `output` member. No file is read: `aux` and `bbl` are file contents, and `files` gives those that `\@input` names.
+//! The first three write no bibliography and take no `output` member.
+//! No file is read: `aux` and `bbl` are file contents, and `files` gives those that `\@input` names.
 //!
 //! `search` and `get` keep the `@string` definitions, preambles, and comments, so that their output stands alone.
 //! Positions count from 0; `merge` counts through all inputs.
@@ -48,7 +49,7 @@
 //! Every other operation that writes BibTeX does not keep free text, and reading reports it.
 //!
 //! The response is `{"protocolVersion", "output", "report", "diagnostics"}`, where absent parts are left out and a diagnostic is `{"code", "severity", "message", "location", "entry", "field"}`.
-//! A request that produces no result gives a [`Failure`], written by [`failureToJson`] as `{"protocolVersion", "diagnostics"}`.
+//! A request that produces no result gives a [`Failure`], written by [`encodeFailure`] as `{"protocolVersion", "diagnostics"}`.
 //! Codes beginning with `request.` mean that the request itself is wrong.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -63,7 +64,7 @@ use super::merge::{ConflictPolicy, merge};
 use super::normalise::{NormaliseOptions, normalise};
 use super::rekey::{KeyOptions, generateKeys};
 use super::search::{SearchOptions, search};
-use super::shared::{KeyChange, Prefer, failure, info, references};
+use super::shared::{KeyChange, Prefer, buildFailure, buildInfo, getReferences};
 use super::sort::{SortOptions, sort};
 use super::validate::validate;
 use crate::formats::bibtex::reformat;
@@ -71,9 +72,18 @@ use crate::latex::{AuxData, Style, parseAux, parseBblKeys, renderBbl};
 use crate::model::Expansion;
 use crate::{Bibliography, Diagnostic, Entry, Failure, Format, LossPolicy, MacroMode, ParseOptions, Profile, RenderOptions, Severity, parse, render};
 
+
+// --------------------------------------------------------------------------------------------- //
+//                                       names in requests                                       //
+// --------------------------------------------------------------------------------------------- //
+
+
 /// The version of the protocol.
 pub const currentProtocolVersion: u32 = 1;
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Name of a [`Format`] in a request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -83,16 +93,20 @@ pub enum FormatName {
 	Yaml,
 }
 
+
 impl From<FormatName> for Format {
 	fn from(name: FormatName) -> Self {
-		match name {
+		return match name {
 			FormatName::Bibtex => Self::Bibtex,
 			FormatName::Json => Self::Json,
 			FormatName::Yaml => Self::Yaml,
-		}
+		};
 	}
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// A bibliography to read.
 ///
 /// `format` is the format of `data`, which holds the text itself.
@@ -103,6 +117,9 @@ pub struct Input {
 	pub data: String,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// How inputs are read.
 ///
 /// `permissive` repairs what can be repaired, as in [`ParseOptions`], and `nameFields` lists the name fields besides the standard ones.
@@ -113,6 +130,9 @@ pub struct ReadOptions {
 	pub nameFields: Vec<String>,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Name of a [`Profile`] in a request.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -122,6 +142,9 @@ pub enum ProfileName {
 	ZettelJl2,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Name of a [`MacroMode`] in a request.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -131,6 +154,9 @@ pub enum MacroName {
 	Expand,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The data losses that writing may incur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -140,18 +166,24 @@ pub enum AllowLoss {
 	Codes(BTreeSet<String>),
 }
 
+
+/// The string `all`, as a value of [`AllowLoss`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AllName {
 	All,
 }
 
+
 impl Default for AllowLoss {
 	fn default() -> Self {
-		Self::Codes(BTreeSet::new())
+		return Self::Codes(BTreeSet::new());
 	}
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// How the result is written.
 ///
 /// # Fields
@@ -170,13 +202,14 @@ pub struct WriteOptions {
 	pub texAccents: bool,
 }
 
+
 impl WriteOptions {
 	/// The [`RenderOptions`] that these options stand for.
 	///
 	/// # Output
 	/// Returns the profile, macro mode, loss policy, and TeX accent setting of `self`, with the names mapped to their [`Profile`], [`MacroMode`], and [`LossPolicy`] values.
-	fn renderOptions(&self) -> RenderOptions {
-		RenderOptions {
+	fn buildRenderOptions(&self) -> RenderOptions {
+		return RenderOptions {
 			profile: match self.profile {
 				ProfileName::Version1 => Profile::Version1,
 				ProfileName::ZettelJl2 => Profile::ZettelJl2,
@@ -190,15 +223,24 @@ impl WriteOptions {
 				AllowLoss::Codes(codes) => LossPolicy::Allow(codes.clone()),
 			},
 			texAccents: self.texAccents,
-		}
+		};
 	}
 }
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                  operations and their options                                 //
+// --------------------------------------------------------------------------------------------- //
+
 
 /// The options of an operation that has none.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NoOptions {}
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Which entry `get` returns: exactly one of the two.
 ///
 /// `key` is the citation key of the entry, and `position` is its index, counted from 0.
@@ -209,9 +251,13 @@ pub struct GetOptions {
 	pub position: Option<usize>,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Options of `merge`.
 ///
-/// `policy` is required and says how entries that compete for one place are resolved. `prefer` is optional.
+/// `policy` is required and says how entries that compete for one place are resolved.
+/// `prefer` is optional.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MergeOptions {
@@ -220,6 +266,9 @@ pub struct MergeOptions {
 	pub prefer: Option<Prefer>,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Options of `deduplicate`.
 ///
 /// # Fields
@@ -236,6 +285,9 @@ pub struct DeduplicateOptions {
 	pub threshold: Option<f64>,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Options of `parseAux`.
 ///
 /// `aux` is the text of the main `.aux` file, and `files` holds the files that it includes with `\@input`, by the name written there.
@@ -247,6 +299,9 @@ pub struct AuxOptions {
 	pub files: BTreeMap<String, String>,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// A bibliography style by name, `auto` for that of the `.aux` file, or one's own.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -255,6 +310,9 @@ pub enum StyleChoice {
 	Custom(Style),
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Options of `renderBbl`: those of `parseAux`, and the style, by default `auto`.
 ///
 /// # Fields
@@ -271,6 +329,9 @@ pub struct BblOptions {
 	pub style: Option<StyleChoice>,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Options of `parseBbl` and `extractCited`: the text of a `.bbl` file.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -278,6 +339,9 @@ pub struct BblKeyOptions {
 	pub bbl: String,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// What a request does.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "operation", content = "options", rename_all = "camelCase")]
@@ -299,6 +363,12 @@ pub enum Operation {
 	ExtractCited(BblKeyOptions),
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//                                            requests                                           //
+// --------------------------------------------------------------------------------------------- //
+
+
 /// A request to [`execute`].
 ///
 /// # Fields
@@ -317,6 +387,7 @@ pub struct Request {
 	pub parse: ReadOptions,
 	pub output: WriteOptions,
 }
+
 
 /// A request as written, where `options` may be absent.
 ///
@@ -341,19 +412,6 @@ struct RawRequest {
 	output: WriteOptions,
 }
 
-/// Deserialises `value` into a `T`.
-///
-/// # Inputs
-/// - `value`: the JSON value to read.
-///
-/// # Output
-/// Returns the deserialised value.
-///
-/// # Errors
-/// Returns the message of the `serde_json` error when `value` does not have the shape of `T`.
-fn fromValue<T: DeserializeOwned>(value: Value) -> Result<T, String> {
-	serde_json::from_value(value).map_err(|e| e.to_string())
-}
 
 impl TryFrom<RawRequest> for Request {
 	type Error = String;
@@ -361,9 +419,10 @@ impl TryFrom<RawRequest> for Request {
 	fn try_from(raw: RawRequest) -> Result<Self, String> {
 		let options = raw.options.unwrap_or_else(|| Value::Object(Map::new()));
 		let operation = Map::from_iter([("operation".to_owned(), Value::String(raw.operation)), ("options".to_owned(), options)]);
-		Ok(Self { protocolVersion: raw.protocolVersion, operation: fromValue(Value::Object(operation))?, inputs: raw.inputs, parse: raw.parse, output: raw.output })
+		return Ok(Self { protocolVersion: raw.protocolVersion, operation: _readValue(Value::Object(operation))?, inputs: raw.inputs, parse: raw.parse, output: raw.output });
 	}
 }
+
 
 impl Request {
 	/// A request of the current version with default options.
@@ -375,7 +434,7 @@ impl Request {
 	/// # Output
 	/// Returns a request with [`currentProtocolVersion`], default read and write options, and the given operation and inputs.
 	pub fn new(operation: Operation, inputs: Vec<Input>) -> Self {
-		Self { protocolVersion: currentProtocolVersion, operation, inputs, parse: ReadOptions::default(), output: WriteOptions::default() }
+		return Self { protocolVersion: currentProtocolVersion, operation, inputs, parse: ReadOptions::default(), output: WriteOptions::default() };
 	}
 
 	/// Reads a request from its JSON form.
@@ -388,10 +447,31 @@ impl Request {
 	///
 	/// # Errors
 	/// Returns a [`Failure`] with the code `request.invalid` when `json` is not a valid request.
-	pub fn fromJson(json: &[u8]) -> Result<Self, Failure> {
-		serde_json::from_slice(json).map_err(|e| failure("request.invalid", e.to_string()))
+	pub fn parseJson(json: &[u8]) -> Result<Self, Failure> {
+		return serde_json::from_slice(json).map_err(|e| buildFailure("request.invalid", e.to_string()));
 	}
 }
+
+
+/// Deserialises `value` into a `T`.
+///
+/// # Inputs
+/// - `value`: the JSON value to read.
+///
+/// # Output
+/// Returns the deserialised value.
+///
+/// # Errors
+/// Returns the message of the `serde_json` error when `value` does not have the shape of `T`.
+fn _readValue<T: DeserializeOwned>(value: Value) -> Result<T, String> {
+	return serde_json::from_value(value).map_err(|e| e.to_string());
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                           responses                                           //
+// --------------------------------------------------------------------------------------------- //
+
 
 /// An entry named in a report.
 ///
@@ -402,6 +482,9 @@ pub struct EntryRef {
 	pub key: String,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// What an operation found or did, besides its output.
 ///
 /// # Fields
@@ -438,6 +521,9 @@ pub struct Report {
 	pub absent: Option<Vec<String>>,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The result of [`execute`].
 ///
 /// # Fields
@@ -458,6 +544,19 @@ pub struct Response {
 	pub diagnostics: Vec<Diagnostic>,
 }
 
+
+impl Response {
+	/// The JSON form of the response.
+	///
+	/// # Output
+	/// Returns the response serialised as JSON bytes, or an empty vector if serialisation fails.
+	pub fn encodeJson(&self) -> Vec<u8> {
+		// Strings, numbers, and maps with string keys cannot fail to serialise.
+		return serde_json::to_vec(self).unwrap_or_default();
+	}
+}
+
+
 /// Whether `report` has nothing in it, so that it is left out of the JSON.
 ///
 /// # Inputs
@@ -466,21 +565,21 @@ pub struct Response {
 /// # Output
 /// Returns `true` when `report` equals [`Report::default`].
 fn isDefault(report: &Report) -> bool {
-	*report == Report::default()
+	return *report == Report::default();
 }
 
-impl Response {
-	/// The JSON form of the response.
-	///
-	/// # Output
-	/// Returns the response serialised as JSON bytes, or an empty vector if serialisation fails.
-	pub fn toJson(&self) -> Vec<u8> {
-		// Strings, numbers, and maps with string keys cannot fail to serialise.
-		serde_json::to_vec(self).unwrap_or_default()
-	}
-}
 
+// --------------------------------------------------------------------------------------------- //
+//
 /// The JSON form of a [`Diagnostic`], with its severity as a word.
+///
+/// # Fields
+/// - `code`: code of the diagnostic.
+/// - `severity`: `info`, `warning`, or `error`.
+/// - `message`: text of the diagnostic.
+/// - `location`: place in the input, left out when there is none.
+/// - `entry`: key of the entry concerned, left out when there is none.
+/// - `field`: name of the field concerned, left out when there is none.
 #[derive(Serialize)]
 struct DiagnosticView<'a> {
 	code: &'a str,
@@ -494,6 +593,7 @@ struct DiagnosticView<'a> {
 	field: Option<&'a str>,
 }
 
+
 /// The JSON form of a [`Location`](crate::Location), with its byte offset, line, and column.
 #[derive(Serialize)]
 struct LocationView {
@@ -502,6 +602,9 @@ struct LocationView {
 	column: usize,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Serialises `diagnostics` as a JSON array, each one as a [`DiagnosticView`].
 ///
 /// # Inputs
@@ -517,21 +620,24 @@ fn serializeDiagnostics<S: Serializer>(diagnostics: &[Diagnostic], serializer: S
 	let mut sequence = serializer.serialize_seq(Some(diagnostics.len()))?;
 	for d in diagnostics {
 		sequence.serialize_element(&DiagnosticView {
-			code: d.code(),
-			severity: match d.severity() {
+			code: d.getCode(),
+			severity: match d.getSeverity() {
 				Severity::Info => "info",
 				Severity::Warning => "warning",
 				Severity::Error => "error",
 			},
-			message: d.message(),
-			location: d.location().map(|l| LocationView { offset: l.offset(), line: l.line(), column: l.column() }),
-			entry: d.entry(),
-			field: d.field(),
+			message: d.getMessage(),
+			location: d.getLocation().map(|l| LocationView { offset: l.getOffset(), line: l.getLine(), column: l.getColumn() }),
+			entry: d.getEntry(),
+			field: d.getField(),
 		})?;
 	}
-	sequence.end()
+	return sequence.end();
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The JSON form of a failed request.
 ///
 /// # Inputs
@@ -539,7 +645,7 @@ fn serializeDiagnostics<S: Serializer>(diagnostics: &[Diagnostic], serializer: S
 ///
 /// # Output
 /// Returns the JSON bytes of `{"protocolVersion", "diagnostics"}`, or an empty vector if serialisation fails.
-pub fn failureToJson(failure: &Failure) -> Vec<u8> {
+pub fn encodeFailure(failure: &Failure) -> Vec<u8> {
 	/// The JSON layout of a failure: the protocol version and the diagnostics.
 	#[derive(Serialize)]
 	#[serde(rename_all = "camelCase")]
@@ -548,167 +654,82 @@ pub fn failureToJson(failure: &Failure) -> Vec<u8> {
 		#[serde(serialize_with = "serializeDiagnostics")]
 		diagnostics: &'a [Diagnostic],
 	}
-	serde_json::to_vec(&View { protocolVersion: currentProtocolVersion, diagnostics: &failure.diagnostics }).unwrap_or_default()
+	return serde_json::to_vec(&View { protocolVersion: currentProtocolVersion, diagnostics: &failure.diagnostics }).unwrap_or_default();
 }
 
-/// Key collisions are reported once, for the result, and not by every stage.
-///
-/// # Inputs
-/// - `d`: the diagnostic to test.
-///
-/// # Output
-/// Returns `true` when the code of `d` is `model.duplicateKey` or `model.keyCaseCollision`.
-fn isCollision(d: &Diagnostic) -> bool {
-	matches!(d.code(), "model.duplicateKey" | "model.keyCaseCollision")
-}
 
-/// `d` with the number of its input in the message.
-///
-/// # Inputs
-/// - `d`: the diagnostic to copy.
-/// - `number`: the one-based number of the input that `d` concerns.
-///
-/// # Output
-/// Returns a copy of `d` whose message starts with `input {number}: `, keeping its code, severity, location, entry, and field.
-fn inInput(d: &Diagnostic, number: usize) -> Diagnostic {
-	let message = format!("input {number}: {}", d.message());
-	let mut out = Diagnostic::new(d.code(), d.severity(), message);
-	if let Some(location) = d.location() {
-		out = out.at(location);
-	}
-	if let Some(entry) = d.entry() {
-		out = out.inEntry(entry);
-	}
-	if let Some(field) = d.field() {
-		out = out.inField(field);
-	}
-	out
-}
+// --------------------------------------------------------------------------------------------- //
+//                                           execution                                           //
+// --------------------------------------------------------------------------------------------- //
 
-/// The [`ParseOptions`] of the request's `parse` member.
-///
-/// # Inputs
-/// - `request`: the request whose read options are used.
-///
-/// # Output
-/// Returns the permissive flag and the name fields of `request.parse`.
-fn parseOptions(request: &Request) -> ParseOptions {
-	let mut options = ParseOptions { permissive: request.parse.permissive, ..ParseOptions::default() };
-	for name in &request.parse.nameFields {
-		options.nameFields.insert(name);
-	}
-	options
-}
 
-/// Reads every input of `request`, in order.
+/// Carries out one request.
+/// It reads and writes no file.
 ///
-/// Collision diagnostics are left out here, since the result reports them. When there are several inputs, each diagnostic message is prefixed with the number of its input.
+/// The request is checked first, then its inputs are read and the operation is carried out.
+/// A `render` of one BibTeX input to BibTeX reformats the input instead, as described in the module documentation.
 ///
 /// # Inputs
-/// - `request`: the request whose inputs are read.
-/// - `diagnostics`: receives the diagnostics of the inputs read, and those of a failed input.
+/// - `request`: the request to carry out.
 ///
 /// # Output
-/// Returns the bibliographies, one for each input, in the order of the inputs.
+/// Returns the [`Response`], with the output, report, and diagnostics of the operation.
 ///
 /// # Errors
-/// Returns a [`Failure`] at the first input that cannot be parsed. Its diagnostics are those collected so far, including those of that input.
-fn read(request: &Request, diagnostics: &mut Vec<Diagnostic>) -> Result<Vec<Bibliography>, Failure> {
-	let options = parseOptions(request);
-	let several = request.inputs.len() > 1;
-	let number = |list: Vec<Diagnostic>, i: usize| -> Vec<Diagnostic> {
-		let list = list.into_iter().filter(|d| !isCollision(d));
-		if several { list.map(|d| inInput(&d, i + 1)).collect() } else { list.collect() }
+/// Returns a [`Failure`] when the request is malformed, an input cannot be parsed, or the operation or the writing fails.
+/// The failure carries the diagnostics reported before it.
+pub fn execute(request: &Request) -> Result<Response, Failure> {
+	_checkRequest(request)?;
+	if let (Operation::Render(_), [input], Some(FormatName::Bibtex)) = (&request.operation, &request.inputs[..], request.output.format)
+		&& input.format == FormatName::Bibtex
+	{
+		let written = reformat(input.data.as_bytes(), &buildParseOptions(request), &request.output.buildRenderOptions())?;
+		return Ok(Response { protocolVersion: currentProtocolVersion, output: Some(String::from_utf8_lossy(&written.value).into_owned()), report: Report::default(), diagnostics: written.diagnostics });
+	}
+
+	let mut diagnostics = Vec::new();
+	let inputs = _readInputs(request, &mut diagnostics)?;
+
+	let format = request.output.format.unwrap_or(match request.operation {
+		Operation::Parse(_) => FormatName::Json,
+		// Operations without an input write no bibliography.
+		_ => request.inputs.first().map_or(FormatName::Bibtex, |i| i.format),
+	});
+	let mut report = Report::default();
+	// A failure carries what was reported before it.
+	let with = |mut earlier: Vec<Diagnostic>, failed: Failure| {
+		earlier.extend(failed.diagnostics);
+		return Failure { diagnostics: earlier };
 	};
-	let mut bibliographies = Vec::new();
-	for (i, input) in request.inputs.iter().enumerate() {
-		match parse(input.data.as_bytes(), input.format.into(), &options) {
-			Ok(parsed) => {
-				diagnostics.extend(number(parsed.diagnostics, i));
-				bibliographies.push(parsed.value);
-			}
-			Err(failed) => {
-				diagnostics.extend(number(failed.diagnostics, i));
-				return Err(Failure { diagnostics: std::mem::take(diagnostics) });
-			}
-		}
+	if matches!(request.operation, Operation::ParseAux(_) | Operation::RenderBbl(_) | Operation::ParseBbl(_)) {
+		let done = _operateLatex(&request.operation, &inputs, &mut report, &mut diagnostics);
+		return match done {
+			Ok(output) => Ok(Response { protocolVersion: currentProtocolVersion, output, report, diagnostics }),
+			Err(failed) => Err(with(diagnostics, failed)),
+		};
 	}
-	Ok(bibliographies)
-}
+	let result = match _operate(&request.operation, inputs, &mut report, &mut diagnostics) {
+		Ok(result) => result,
+		Err(failed) => return Err(with(diagnostics, failed)),
+	};
 
-/// `bibliography` with only the entries at `positions`.
-///
-/// Where an entry's `crossref` parent is left out of the result, an `search.parentOmitted` info diagnostic is pushed onto `diagnostics`.
-///
-/// # Inputs
-/// - `bibliography`: the bibliography to select from.
-/// - `positions`: the positions of the entries to keep, in the order wanted in the result.
-/// - `diagnostics`: receives the info diagnostics about omitted parents.
-///
-/// # Output
-/// Returns the bibliography with those entries, together with an [`EntryRef`] for each kept entry.
-fn subset(bibliography: &Bibliography, positions: &[usize], diagnostics: &mut Vec<Diagnostic>) -> (Bibliography, Vec<EntryRef>) {
-	let entries: Vec<Entry> = positions.iter().map(|&i| bibliography.entries()[i].clone()).collect();
-	let found: Vec<EntryRef> = positions.iter().zip(&entries).map(|(&position, e)| EntryRef { position, key: e.key().to_string() }).collect();
-	let keys: BTreeSet<String> = found.iter().map(|r| r.key.to_lowercase()).collect();
-	let mut total = Expansion::default();
-	for entry in &entries {
-		for parent in references(bibliography, entry, "crossref", &mut total) {
-			if !keys.contains(&parent.to_lowercase()) {
-				let message = format!("the `crossref` parent {parent:?} is not in the output");
-				diagnostics.push(info("search.parentOmitted", message).inEntry(entry.key().asStr()));
+	let output = match result {
+		Some(bibliography) => {
+			let written = render(&bibliography, format.into(), &request.output.buildRenderOptions());
+			match written {
+				Ok(written) => {
+					diagnostics.extend(written.diagnostics.into_iter().filter(|d| ! isCollision(d)));
+					diagnostics.extend(bibliography.findCollisions());
+					Some(String::from_utf8_lossy(&written.value).into_owned())
+				}
+				Err(failed) => return Err(with(diagnostics, failed)),
 			}
 		}
-	}
-	let mut out = bibliography.clone();
-	*out.entriesMut() = entries;
-	(out, found)
+		None => None,
+	};
+	return Ok(Response { protocolVersion: currentProtocolVersion, output, report, diagnostics });
 }
 
-/// The position of the one entry that `options` name.
-///
-/// # Inputs
-/// - `bibliography`: the bibliography to search.
-/// - `options`: the key or the position of the entry; exactly one must be given.
-///
-/// # Output
-/// Returns the position of the entry, counted from 0.
-///
-/// # Errors
-/// Returns a [`Failure`] with the code `get.notFound` when no entry has the key or the position is out of range, `get.notUnique` when the key names more than one entry, and `request.invalid` when both or neither of `key` and `position` are given.
-fn locate(bibliography: &Bibliography, options: &GetOptions) -> Result<usize, Failure> {
-	match (&options.key, options.position) {
-		(Some(key), None) => match bibliography.positions(key)[..] {
-			[i] => Ok(i),
-			[] => Err(failure("get.notFound", format!("no entry has the key {key:?}"))),
-			_ => Err(failure("get.notUnique", bibliography.get(key).err().map_or_else(String::new, |e| e.to_string()))),
-		},
-		(None, Some(i)) if i < bibliography.entries().len() => Ok(i),
-		(None, Some(i)) => Err(failure("get.notFound", format!("there is no entry at position {i}"))),
-		_ => Err(failure("request.invalid", "give exactly one of `key` and `position`")),
-	}
-}
-
-/// The version 1 document of `entries`, with the definitions of `context`.
-///
-/// # Inputs
-/// - `context`: the bibliography whose `@string` definitions and preambles are kept in the document.
-/// - `entries`: the entries to write.
-///
-/// # Output
-/// Returns `None` when `entries` is empty, and otherwise the JSON text of the version 1 document.
-///
-/// # Errors
-/// Returns the [`Failure`] of [`render`] when the JSON cannot be written.
-fn document(context: &Bibliography, entries: Vec<Entry>) -> Result<Option<String>, Failure> {
-	if entries.is_empty() {
-		return Ok(None);
-	}
-	let mut removed = context.clone();
-	*removed.entriesMut() = entries;
-	let written = render(&removed, Format::Json, &RenderOptions::default())?;
-	Ok(Some(String::from_utf8_lossy(&written.value).into_owned()))
-}
 
 /// Checks that `request` is well formed before it is carried out.
 ///
@@ -722,9 +743,9 @@ fn document(context: &Bibliography, entries: Vec<Entry>) -> Result<Option<String
 ///
 /// # Errors
 /// Returns a [`Failure`] with the code `request.unsupportedVersion`, `request.inputCount`, or `request.invalid`, according to the first check that fails.
-fn check(request: &Request) -> Result<(), Failure> {
+fn _checkRequest(request: &Request) -> Result<(), Failure> {
 	if request.protocolVersion != currentProtocolVersion {
-		return Err(failure("request.unsupportedVersion", format!("the protocol version is {currentProtocolVersion}")));
+		return Err(buildFailure("request.unsupportedVersion", format!("the protocol version is {currentProtocolVersion}")));
 	}
 	let count = request.inputs.len();
 	let (fits, expected) = match request.operation {
@@ -732,34 +753,37 @@ fn check(request: &Request) -> Result<(), Failure> {
 		Operation::ParseAux(_) | Operation::ParseBbl(_) => (count == 0, "no input"),
 		_ => (count == 1, "one input"),
 	};
-	if !fits {
-		return Err(failure("request.inputCount", format!("the operation takes {expected}, not {count}")));
+	if ! fits {
+		return Err(buildFailure("request.inputCount", format!("the operation takes {expected}, not {count}")));
 	}
 	let writesNoBibliography = matches!(request.operation, Operation::ParseAux(_) | Operation::RenderBbl(_) | Operation::ParseBbl(_));
 	if writesNoBibliography && request.output != WriteOptions::default() {
-		return Err(failure("request.invalid", "the operation writes no bibliography: leave `output` out"));
+		return Err(buildFailure("request.invalid", "the operation writes no bibliography: leave `output` out"));
 	}
 	if matches!(request.operation, Operation::Render(_)) && request.output.format.is_none() {
-		return Err(failure("request.invalid", "`render` needs `output.format`"));
+		return Err(buildFailure("request.invalid", "`render` needs `output.format`"));
 	}
 	let threshold = match &request.operation {
 		Operation::Duplicates(o) => Some(o.threshold),
 		Operation::Deduplicate(o) => o.threshold,
 		_ => None,
 	};
-	if threshold.is_some_and(|t| !(0.0..=1.0).contains(&t)) {
-		return Err(failure("request.invalid", "`threshold` is from 0 to 1"));
+	if threshold.is_some_and(|t| ! (0.0 ..= 1.0).contains(&t)) {
+		return Err(buildFailure("request.invalid", "`threshold` is from 0 to 1"));
 	}
-	Ok(())
+	return Ok(());
 }
+
 
 /// Carries out an operation on the bibliographies that it reads.
 ///
-/// Operations that write no bibliography, and those handled by [`latexOperation`], return `None`. The report and the diagnostics are updated in place.
+/// Operations that write no bibliography, and those handled by [`_operateLatex`], return `None`.
+/// The report and the diagnostics are updated in place.
 ///
 /// # Inputs
 /// - `operation`: the operation to carry out.
-/// - `inputs`: the bibliographies read from the request. The last one is the working bibliography, except for `merge`, which uses all of them.
+/// - `inputs`: the bibliographies read from the request.
+///   The last one is the working bibliography, except for `merge`, which uses all of them.
 /// - `report`: receives what the operation found or did.
 /// - `diagnostics`: receives the diagnostics raised by the operation.
 ///
@@ -767,20 +791,21 @@ fn check(request: &Request) -> Result<(), Failure> {
 /// Returns the bibliography to write, or `None` when the operation writes none.
 ///
 /// # Errors
-/// Returns the [`Failure`] of the operation when it cannot be carried out. The caller keeps the diagnostics reported before it.
-fn operate(operation: &Operation, mut inputs: Vec<Bibliography>, report: &mut Report, diagnostics: &mut Vec<Diagnostic>) -> Result<Option<Bibliography>, Failure> {
+/// Returns the [`Failure`] of the operation when it cannot be carried out.
+/// The caller keeps the diagnostics reported before it.
+fn _operate(operation: &Operation, mut inputs: Vec<Bibliography>, report: &mut Report, diagnostics: &mut Vec<Diagnostic>) -> Result<Option<Bibliography>, Failure> {
 	if let Operation::Merge(options) = operation {
 		let merged = merge(&inputs, options.policy, options.prefer)?;
 		diagnostics.extend(merged.diagnostics);
-		report.removed = document(&merged.bibliography, merged.removed)?;
+		report.removed = _writeDocument(&merged.bibliography, merged.removed)?;
 		report.renamed = merged.renamed;
 		return Ok(Some(merged.bibliography));
 	}
-	// `check` has made sure that there is one input.
+	// `_checkRequest` has made sure that there is one input.
 	let mut bibliography = inputs.pop().unwrap_or_default();
 	match operation {
 		Operation::Parse(_) | Operation::Render(_) | Operation::Merge(_) => {}
-		// `latexOperation` carries these out.
+		// `_operateLatex` carries these out.
 		Operation::ParseAux(_) | Operation::RenderBbl(_) | Operation::ParseBbl(_) => {
 			return Ok(None);
 		}
@@ -788,22 +813,22 @@ fn operate(operation: &Operation, mut inputs: Vec<Bibliography>, report: &mut Re
 			let mut positions = Vec::new();
 			let mut absent = Vec::new();
 			for key in parseBblKeys(&options.bbl)? {
-				match bibliography.positions(&key)[..] {
+				match bibliography.getPositions(&key)[..] {
 					[] => absent.push(key),
 					// As in `renderBbl`, the last of repeated keys is used.
 					[.., i] => positions.push(i),
 				}
 			}
-			let (out, found) = subset(&bibliography, &positions, diagnostics);
+			let (out, found) = _selectSubset(&bibliography, &positions, diagnostics);
 			report.matches = Some(found);
 			report.absent = Some(absent);
 			return Ok(Some(out));
 		}
 		Operation::Validate(_) => {
 			// `validate` reports these itself, with entry and field.
-			diagnostics.retain(|d| d.code() != "bibtex.undefinedMacro");
+			diagnostics.retain(|d| d.getCode() != "bibtex.undefinedMacro");
 			let found = validate(&bibliography);
-			report.valid = Some(found.iter().all(|d| d.severity() != Severity::Error));
+			report.valid = Some(found.iter().all(|d| d.getSeverity() != Severity::Error));
 			diagnostics.extend(found);
 			return Ok(None);
 		}
@@ -813,13 +838,13 @@ fn operate(operation: &Operation, mut inputs: Vec<Bibliography>, report: &mut Re
 		Operation::Sort(options) => diagnostics.extend(sort(&mut bibliography, options)),
 		Operation::Search(options) => {
 			let positions = search(&bibliography, options);
-			let (out, found) = subset(&bibliography, &positions, diagnostics);
+			let (out, found) = _selectSubset(&bibliography, &positions, diagnostics);
 			report.matches = Some(found);
 			return Ok(Some(out));
 		}
 		Operation::Get(options) => {
-			let position = locate(&bibliography, options)?;
-			let (out, found) = subset(&bibliography, &[position], diagnostics);
+			let position = _locateEntry(&bibliography, options)?;
+			let (out, found) = _selectSubset(&bibliography, &[position], diagnostics);
 			report.matches = Some(found);
 			return Ok(Some(out));
 		}
@@ -835,7 +860,7 @@ fn operate(operation: &Operation, mut inputs: Vec<Bibliography>, report: &mut Re
 			let done = deduplicate(&bibliography, &detect, options.policy, options.prefer)?;
 			diagnostics.extend(done.diagnostics);
 			report.groups = Some(done.groups);
-			report.removed = document(&bibliography, done.removed)?;
+			report.removed = _writeDocument(&bibliography, done.removed)?;
 			report.renamed = done.replaced;
 			bibliography = done.bibliography;
 		}
@@ -845,26 +870,95 @@ fn operate(operation: &Operation, mut inputs: Vec<Bibliography>, report: &mut Re
 			report.renamed = changes;
 		}
 	}
-	Ok(Some(bibliography))
+	return Ok(Some(bibliography));
 }
 
-/// Looks up the files that `\@input` names, by the name written there.
+
+/// `bibliography` with only the entries at `positions`.
+///
+/// Where an entry's `crossref` parent is left out of the result, an `search.parentOmitted` info diagnostic is pushed onto `diagnostics`.
 ///
 /// # Inputs
-/// - `files`: the files of the request, by name.
+/// - `bibliography`: the bibliography to select from.
+/// - `positions`: the positions of the entries to keep, in the order wanted in the result.
+/// - `diagnostics`: receives the info diagnostics about omitted parents.
 ///
 /// # Output
-/// Returns a function that gives a copy of the contents of a named file, or `None` when the name is not in `files`.
-fn resolver(files: &BTreeMap<String, String>) -> impl FnMut(&str) -> Option<String> {
-	|name| files.get(name).cloned()
+/// Returns the bibliography with those entries, together with an [`EntryRef`] for each kept entry.
+fn _selectSubset(bibliography: &Bibliography, positions: &[usize], diagnostics: &mut Vec<Diagnostic>) -> (Bibliography, Vec<EntryRef>) {
+	let entries: Vec<Entry> = positions.iter().map(|&i| bibliography.getEntries()[i].clone()).collect();
+	let found: Vec<EntryRef> = positions.iter().zip(&entries).map(|(&position, e)| EntryRef { position, key: e.getKey().to_string() }).collect();
+	let keys: BTreeSet<String> = found.iter().map(|r| r.key.to_lowercase()).collect();
+	let mut total = Expansion::default();
+	for entry in &entries {
+		for parent in getReferences(bibliography, entry, "crossref", &mut total) {
+			if ! keys.contains(&parent.to_lowercase()) {
+				let message = format!("the `crossref` parent {parent:?} is not in the output");
+				diagnostics.push(buildInfo("search.parentOmitted", message).attachEntry(entry.getKey().getStr()));
+			}
+		}
+	}
+	let mut out = bibliography.clone();
+	*out.getEntriesMut() = entries;
+	return (out, found);
 }
+
+
+/// The position of the one entry that `options` name.
+///
+/// # Inputs
+/// - `bibliography`: the bibliography to search.
+/// - `options`: the key or the position of the entry; exactly one must be given.
+///
+/// # Output
+/// Returns the position of the entry, counted from 0.
+///
+/// # Errors
+/// Returns a [`Failure`] with the code `get.notFound` when no entry has the key or the position is out of range, `get.notUnique` when the key names more than one entry, and `request.invalid` when both or neither of `key` and `position` are given.
+fn _locateEntry(bibliography: &Bibliography, options: &GetOptions) -> Result<usize, Failure> {
+	return match (&options.key, options.position) {
+		(Some(key), None) => match bibliography.getPositions(key)[..] {
+			[i] => Ok(i),
+			[] => Err(buildFailure("get.notFound", format!("no entry has the key {key:?}"))),
+			_ => Err(buildFailure("get.notUnique", bibliography.get(key).err().map_or_else(String::new, |e| e.to_string()))),
+		},
+		(None, Some(i)) if i < bibliography.getEntries().len() => Ok(i),
+		(None, Some(i)) => Err(buildFailure("get.notFound", format!("there is no entry at position {i}"))),
+		_ => Err(buildFailure("request.invalid", "give exactly one of `key` and `position`")),
+	};
+}
+
+
+/// The version 1 document of `entries`, with the definitions of `context`.
+///
+/// # Inputs
+/// - `context`: the bibliography whose `@string` definitions and preambles are kept in the document.
+/// - `entries`: the entries to write.
+///
+/// # Output
+/// Returns `None` when `entries` is empty, and otherwise the JSON text of the version 1 document.
+///
+/// # Errors
+/// Returns the [`Failure`] of [`render`] when the JSON cannot be written.
+fn _writeDocument(context: &Bibliography, entries: Vec<Entry>) -> Result<Option<String>, Failure> {
+	if entries.is_empty() {
+		return Ok(None);
+	}
+	let mut removed = context.clone();
+	*removed.getEntriesMut() = entries;
+	let written = render(&removed, Format::Json, &RenderOptions::default())?;
+	return Ok(Some(String::from_utf8_lossy(&written.value).into_owned()));
+}
+
 
 /// The operations whose result is not a bibliography.
 ///
-/// These are `parseAux`, `parseBbl`, and `renderBbl`. The report and the diagnostics are updated in place.
+/// These are `parseAux`, `parseBbl`, and `renderBbl`.
+/// The report and the diagnostics are updated in place.
 ///
 /// # Inputs
-/// - `operation`: the operation to carry out. Other operations are left alone.
+/// - `operation`: the operation to carry out.
+///   Other operations are left alone.
 /// - `inputs`: the bibliographies read from the request, used by `renderBbl`.
 /// - `report`: receives what the operation found or did.
 /// - `diagnostics`: receives the diagnostics raised by the operation.
@@ -874,17 +968,17 @@ fn resolver(files: &BTreeMap<String, String>) -> impl FnMut(&str) -> Option<Stri
 ///
 /// # Errors
 /// Returns the [`Failure`] of the operation when it cannot be carried out, including `bbl.unknownStyle` when the requested style is not known.
-fn latexOperation(operation: &Operation, inputs: &[Bibliography], report: &mut Report, diagnostics: &mut Vec<Diagnostic>) -> Result<Option<String>, Failure> {
+fn _operateLatex(operation: &Operation, inputs: &[Bibliography], report: &mut Report, diagnostics: &mut Vec<Diagnostic>) -> Result<Option<String>, Failure> {
 	match operation {
 		Operation::ParseAux(options) => {
-			let parsed = parseAux(&options.aux, resolver(&options.files))?;
+			let parsed = parseAux(&options.aux, _buildResolver(&options.files))?;
 			diagnostics.extend(parsed.diagnostics);
 			report.aux = Some(parsed.value);
 		}
 		Operation::ParseBbl(options) => report.keys = Some(parseBblKeys(&options.bbl)?),
 		Operation::RenderBbl(options) => {
-			let parsed = parseAux(&options.aux, resolver(&options.files))?;
-			diagnostics.extend(parsed.diagnostics.into_iter().filter(|d| d.code() != "aux.biblatex"));
+			let parsed = parseAux(&options.aux, _buildResolver(&options.files))?;
+			diagnostics.extend(parsed.diagnostics.into_iter().filter(|d| d.getCode() != "aux.biblatex"));
 			let aux = parsed.value;
 			let style = match &options.style {
 				Some(StyleChoice::Custom(style)) => *style,
@@ -894,11 +988,11 @@ fn latexOperation(operation: &Operation, inputs: &[Bibliography], report: &mut R
 						_ => "auto",
 					};
 					if name.eq_ignore_ascii_case("auto") {
-						name = aux.bibstyle.as_deref().filter(|s| !s.is_empty()).unwrap_or("plain");
+						name = aux.bibstyle.as_deref().filter(|s| ! s.is_empty()).unwrap_or("plain");
 					}
-					Style::named(name).ok_or_else(|| {
+					Style::findByName(name).ok_or_else(|| {
 						let message = format!("unknown style {name:?}; the styles are {}", Style::nameList.join(", "));
-						failure("bbl.unknownStyle", message)
+						return buildFailure("bbl.unknownStyle", message);
 					})?
 				}
 			};
@@ -911,72 +1005,124 @@ fn latexOperation(operation: &Operation, inputs: &[Bibliography], report: &mut R
 		}
 		_ => {}
 	}
-	Ok(None)
+	return Ok(None);
 }
 
-/// Carries out one request. It reads and writes no file.
-///
-/// The request is checked first, then its inputs are read and the operation is carried out. A `render` of one BibTeX input to BibTeX reformats the input instead, as described in the module documentation.
+
+/// Looks up the files that `\@input` names, by the name written there.
 ///
 /// # Inputs
-/// - `request`: the request to carry out.
+/// - `files`: the files of the request, by name.
 ///
 /// # Output
-/// Returns the [`Response`], with the output, report, and diagnostics of the operation.
+/// Returns a function that gives a copy of the contents of a named file, or `None` when the name is not in `files`.
+fn _buildResolver(files: &BTreeMap<String, String>) -> impl FnMut(&str) -> Option<String> {
+	return |name| files.get(name).cloned();
+}
+
+
+/// Reads every input of `request`, in order.
+///
+/// Collision diagnostics are left out here, since the result reports them.
+/// When there are several inputs, each diagnostic message is prefixed with the number of its input.
+///
+/// # Inputs
+/// - `request`: the request whose inputs are read.
+/// - `diagnostics`: receives the diagnostics of the inputs read, and those of a failed input.
+///
+/// # Output
+/// Returns the bibliographies, one for each input, in the order of the inputs.
 ///
 /// # Errors
-/// Returns a [`Failure`] when the request is malformed, an input cannot be parsed, or the operation or the writing fails. The failure carries the diagnostics reported before it.
-pub fn execute(request: &Request) -> Result<Response, Failure> {
-	check(request)?;
-	if let (Operation::Render(_), [input], Some(FormatName::Bibtex)) = (&request.operation, &request.inputs[..], request.output.format)
-		&& input.format == FormatName::Bibtex
-	{
-		let written = reformat(input.data.as_bytes(), &parseOptions(request), &request.output.renderOptions())?;
-		return Ok(Response { protocolVersion: currentProtocolVersion, output: Some(String::from_utf8_lossy(&written.value).into_owned()), report: Report::default(), diagnostics: written.diagnostics });
-	}
-
-	let mut diagnostics = Vec::new();
-	let inputs = read(request, &mut diagnostics)?;
-
-	let format = request.output.format.unwrap_or(match request.operation {
-		Operation::Parse(_) => FormatName::Json,
-		// Operations without an input write no bibliography.
-		_ => request.inputs.first().map_or(FormatName::Bibtex, |i| i.format),
-	});
-	let mut report = Report::default();
-	// A failure carries what was reported before it.
-	let with = |mut earlier: Vec<Diagnostic>, failed: Failure| {
-		earlier.extend(failed.diagnostics);
-		Failure { diagnostics: earlier }
+/// Returns a [`Failure`] at the first input that cannot be parsed.
+/// Its diagnostics are those collected so far, including those of that input.
+fn _readInputs(request: &Request, diagnostics: &mut Vec<Diagnostic>) -> Result<Vec<Bibliography>, Failure> {
+	let options = buildParseOptions(request);
+	let several = request.inputs.len() > 1;
+	let number = |list: Vec<Diagnostic>, i: usize| -> Vec<Diagnostic> {
+		let list = list.into_iter().filter(|d| ! isCollision(d));
+		return if several { list.map(|d| _prefixInput(&d, i + 1)).collect() } else { list.collect() };
 	};
-	if matches!(request.operation, Operation::ParseAux(_) | Operation::RenderBbl(_) | Operation::ParseBbl(_)) {
-		let done = latexOperation(&request.operation, &inputs, &mut report, &mut diagnostics);
-		return match done {
-			Ok(output) => Ok(Response { protocolVersion: currentProtocolVersion, output, report, diagnostics }),
-			Err(failed) => Err(with(diagnostics, failed)),
-		};
-	}
-	let result = match operate(&request.operation, inputs, &mut report, &mut diagnostics) {
-		Ok(result) => result,
-		Err(failed) => return Err(with(diagnostics, failed)),
-	};
-
-	let output = match result {
-		Some(bibliography) => {
-			let written = render(&bibliography, format.into(), &request.output.renderOptions());
-			match written {
-				Ok(written) => {
-					diagnostics.extend(written.diagnostics.into_iter().filter(|d| !isCollision(d)));
-					diagnostics.extend(bibliography.collisions());
-					Some(String::from_utf8_lossy(&written.value).into_owned())
-				}
-				Err(failed) => return Err(with(diagnostics, failed)),
+	let mut bibliographies = Vec::new();
+	for (i, input) in request.inputs.iter().enumerate() {
+		match parse(input.data.as_bytes(), input.format.into(), &options) {
+			Ok(parsed) => {
+				diagnostics.extend(number(parsed.diagnostics, i));
+				bibliographies.push(parsed.value);
+			}
+			Err(failed) => {
+				diagnostics.extend(number(failed.diagnostics, i));
+				return Err(Failure { diagnostics: std::mem::take(diagnostics) });
 			}
 		}
-		None => None,
-	};
-	Ok(Response { protocolVersion: currentProtocolVersion, output, report, diagnostics })
+	}
+	return Ok(bibliographies);
 }
+
+
+/// `d` with the number of its input in the message.
+///
+/// # Inputs
+/// - `d`: the diagnostic to copy.
+/// - `number`: the one-based number of the input that `d` concerns.
+///
+/// # Output
+/// Returns a copy of `d` whose message starts with `input {number}: `, keeping its code, severity, location, entry, and field.
+fn _prefixInput(d: &Diagnostic, number: usize) -> Diagnostic {
+	let message = format!("input {number}: {}", d.getMessage());
+	let mut out = Diagnostic::new(d.getCode(), d.getSeverity(), message);
+	if let Some(location) = d.getLocation() {
+		out = out.attachLocation(location);
+	}
+	if let Some(entry) = d.getEntry() {
+		out = out.attachEntry(entry);
+	}
+	if let Some(field) = d.getField() {
+		out = out.attachField(field);
+	}
+	return out;
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Key collisions are reported once, for the result, and not by every stage.
+///
+/// # Inputs
+/// - `d`: the diagnostic to test.
+///
+/// # Output
+/// Returns `true` when the code of `d` is `model.duplicateKey` or `model.keyCaseCollision`.
+fn isCollision(d: &Diagnostic) -> bool {
+	return matches!(d.getCode(), "model.duplicateKey" | "model.keyCaseCollision");
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// The [`ParseOptions`] of the request's `parse` member.
+///
+/// # Inputs
+/// - `request`: the request whose read options are used.
+///
+/// # Output
+/// Returns the permissive flag and the name fields of `request.parse`.
+fn buildParseOptions(request: &Request) -> ParseOptions {
+	let mut options = ParseOptions { permissive: request.parse.permissive, ..ParseOptions::default() };
+	for name in &request.parse.nameFields {
+		options.nameFields.insert(name);
+	}
+	return options;
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                             tests                                             //
+// --------------------------------------------------------------------------------------------- //
+
 
 #[cfg(test)]
 mod tests;
+
+
+// --------------------------------------------------------------------------------------------- //

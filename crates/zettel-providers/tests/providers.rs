@@ -1,11 +1,23 @@
-//! All responses here are synthetic: written by hand after the members that Zettel.jl reads, not recorded from Crossref or DataCite. No test uses the network.
+//! All responses here are synthetic: written by hand after the members that Zettel.jl reads, not recorded from Crossref or DataCite.
+//! No test uses the network.
 
 use std::cell::RefCell;
 
 use zettel_core::{Entry, FieldValue, Parsed, Person};
 use zettel_providers::*;
 
+
+// --------------------------------------------------------------------------------------------- //
+//                                             setup                                             //
+// --------------------------------------------------------------------------------------------- //
+
+
 /// Answers every request with the same status and body, and records the requests.
+///
+/// # Fields
+/// - `status`: the HTTP status of every answer.
+/// - `body`: the body of every answer.
+/// - `seen`: the requests received, in order.
 struct Canned {
 	status: u16,
 	body: &'static str,
@@ -14,38 +26,68 @@ struct Canned {
 
 impl Canned {
 	fn new(status: u16, body: &'static str) -> Self {
-		Self { status, body, seen: RefCell::default() }
+		return Self { status, body, seen: RefCell::default() };
 	}
 }
 
 impl Transport for Canned {
 	fn get(&self, request: &HttpRequest) -> Result<HttpResponse, TransportError> {
 		self.seen.borrow_mut().push(request.clone());
-		Ok(HttpResponse { status: self.status, body: self.body.as_bytes().to_vec() })
+		return Ok(HttpResponse { status: self.status, body: self.body.as_bytes().to_vec() });
 	}
 }
 
-fn text<'a>(entry: &'a Entry, name: &str) -> Option<&'a str> {
-	entry.get(name).and_then(FieldValue::asText)
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Gets the text field `name` of `entry`.
+fn getText<'a>(entry: &'a Entry, name: &str) -> Option<&'a str> {
+	return entry.get(name).and_then(FieldValue::getTextValue);
 }
 
-fn names<'a>(entry: &'a Entry, field: &str) -> &'a [Person] {
-	match entry.get(field) {
-		Some(FieldValue::Names(list)) => list.names(),
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Gets the persons of the name field `field`, which must exist.
+fn getNames<'a>(entry: &'a Entry, field: &str) -> &'a [Person] {
+	return match entry.get(field) {
+		Some(FieldValue::Names(list)) => list.getNames(),
 		other => panic!("{field} is not a name list: {other:?}"),
-	}
+	};
 }
 
-fn has(parsed: &Parsed<Entry>, code: &str, field: Option<&str>) -> bool {
-	parsed.diagnostics.iter().any(|d| d.code() == code && d.field() == field)
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Checks for a diagnostic with `code` on `field`.
+fn hasDiagnostic(parsed: &Parsed<Entry>, code: &str, field: Option<&str>) -> bool {
+	return parsed.diagnostics.iter().any(|d| d.getCode() == code && d.getField() == field);
 }
 
-fn family(person: &Person) -> (&str, Option<&str>) {
-	match person {
-		Person::Personal(name) => (name.family(), name.given()),
-		Person::Literal(name) => (name.asStr(), None),
-	}
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Gets the family and given names of a personal name, or the whole of a literal one.
+fn getFamily(person: &Person) -> (&str, Option<&str>) {
+	return match person {
+		Person::Personal(name) => (name.getFamily(), name.getGiven()),
+		Person::Literal(name) => (name.getStr(), None),
+	};
 }
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Request options with a user agent and a token.
+fn makeOptions() -> RequestOptions {
+	return RequestOptions { userAgent: Some("Test/0".to_owned()), plusToken: Some("secret".to_owned()) };
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                           requests                                            //
+// --------------------------------------------------------------------------------------------- //
+
 
 #[test]
 fn urlsAreEncoded() {
@@ -57,6 +99,7 @@ fn urlsAreEncoded() {
 	assert_eq!(cleanDoi("doi: 10.5555/X").unwrap(), "10.5555/X");
 }
 
+
 #[test]
 fn whatIsNotADoiIsRefused() {
 	for doi in ["", "10.5555", "10.5555/", "11.5555/x", "10./x", "10.5555/x\r\ny", "é", "https://example.org/10.5555/x"] {
@@ -64,22 +107,42 @@ fn whatIsNotADoiIsRefused() {
 	}
 }
 
+
 #[test]
-fn headersHoldNoContactAddressAndHideTheToken() {
+fn headersHoldNoContactAddress() {
 	let plain = buildRequest(Provider::Crossref, "10.5555/x", &RequestOptions::default()).unwrap();
 	assert_eq!(plain.headers, [("User-Agent", concat!("Zettel/", env!("CARGO_PKG_VERSION")).to_owned()), ("Accept", "application/json".to_owned())]);
-	assert!(!plain.url.contains('?'));
+	assert!(! plain.url.contains('?'));
+}
 
-	let options = RequestOptions { userAgent: Some("Test/0".to_owned()), plusToken: Some("secret".to_owned()) };
+
+#[test]
+fn theTokenIsSentToCrossrefAndHiddenByDebug() {
+	let options = makeOptions();
 	let crossref = buildRequest(Provider::Crossref, "10.5555/x", &options).unwrap();
 	assert!(crossref.headers.contains(&("Crossref-Plus-API-Token", "Bearer secret".to_owned())));
-	assert!(!format!("{crossref:?} {options:?}").contains("secret"));
-	let dataCite = buildRequest(Provider::DataCite, "10.5555/x", &options).unwrap();
-	assert_eq!(dataCite.headers.len(), 2);
+	assert!(! format!("{crossref:?} {options:?}").contains("secret"));
+}
 
+
+#[test]
+fn dataCiteGetsNoToken() {
+	let dataCite = buildRequest(Provider::DataCite, "10.5555/x", &makeOptions()).unwrap();
+	assert_eq!(dataCite.headers.len(), 2);
+}
+
+
+#[test]
+fn headerInjectionIsRefused() {
 	let injected = RequestOptions { userAgent: Some("a\r\nX: y".to_owned()), plusToken: None };
 	assert_eq!(buildRequest(Provider::Crossref, "10.5555/x", &injected), Err(ProviderError::InvalidHeader("User-Agent")));
 }
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                           crossref                                            //
+// --------------------------------------------------------------------------------------------- //
+
 
 const crossrefArticle: &str = r#"{"status": "ok", "message": {
 	"type": "journal-article",
@@ -97,50 +160,67 @@ const crossrefArticle: &str = r#"{"status": "ok", "message": {
 	"publisher": "Example Publisher"
 }}"#;
 
+
 #[test]
 fn crossrefArticleIsRead() {
 	let parsed = parseResponse(Provider::Crossref, crossrefArticle.as_bytes()).unwrap();
 	let entry = &parsed.value;
-	assert_eq!((entry.key().asStr(), entry.entryType().asStr()), ("VanExample2001", "article"));
-	let order: Vec<&str> = entry.fields().iter().map(|(name, _)| name).collect();
+	assert_eq!((entry.getKey().getStr(), entry.getEntryType().getStr()), ("VanExample2001", "article"));
+	let order: Vec<&str> = entry.getFields().iter().map(|(name, _)| name).collect();
 	assert_eq!(order, ["author", "title", "journal", "publisher", "year", "volume", "number", "eid", "doi", "url"]);
-	assert_eq!(text(entry, "title"), Some("A <i>synthetic</i> title & more"));
-	assert_eq!(text(entry, "doi"), Some("10.5555/synthetic&amp;1"));
-	let authors = names(entry, "author");
-	assert_eq!(family(&authors[0]), ("Van Example", Some("Ada B.")));
-	assert!(matches!(&authors[0], Person::Personal(name) if name.suffix() == Some("Jr.")));
-	assert!(matches!(&authors[1], Person::Literal(name) if name.asStr() == "Placeholder and Sample Collaboration"));
-	assert!(has(&parsed, "provider.markup", Some("title")));
-	assert!(has(&parsed, "provider.decodedReference", Some("title")));
-	assert!(has(&parsed, "provider.extraValues", Some("title")));
-	assert_eq!(text(entry, "eid"), Some("012345"));
-	assert!(parsed.diagnostics.iter().all(|d| d.entry() == Some("VanExample2001")));
+	assert_eq!(getText(entry, "title"), Some("A <i>synthetic</i> title & more"));
+	assert_eq!(getText(entry, "doi"), Some("10.5555/synthetic&amp;1"));
+	let authors = getNames(entry, "author");
+	assert_eq!(getFamily(&authors[0]), ("Van Example", Some("Ada B.")));
+	assert!(matches!(&authors[0], Person::Personal(name) if name.getSuffix() == Some("Jr.")));
+	assert!(matches!(&authors[1], Person::Literal(name) if name.getStr() == "Placeholder and Sample Collaboration"));
+	assert!(hasDiagnostic(&parsed, "provider.markup", Some("title")));
+	assert!(hasDiagnostic(&parsed, "provider.decodedReference", Some("title")));
+	assert!(hasDiagnostic(&parsed, "provider.extraValues", Some("title")));
+	assert_eq!(getText(entry, "eid"), Some("012345"));
+	assert!(parsed.diagnostics.iter().all(|d| d.getEntry() == Some("VanExample2001")));
 }
+
 
 #[test]
-fn crossrefContainersAndEditors() {
+fn crossrefContainersAndEditorsAreRead() {
 	let chapter = br#"{"message": {"type": "book-chapter", "container-title": ["A Book"], "editor": [{"family": "Editor", "given": "E."}]}}"#;
 	let parsed = parseResponse(Provider::Crossref, chapter).unwrap();
-	assert_eq!(text(&parsed.value, "booktitle"), Some("A Book"));
-	assert_eq!(parsed.value.key().asStr(), "Editor");
-	assert_eq!(names(&parsed.value, "editor").len(), 1);
-	assert!(!has(&parsed, "provider.missingField", Some("author")));
+	assert_eq!(getText(&parsed.value, "booktitle"), Some("A Book"));
+	assert_eq!(parsed.value.getKey().getStr(), "Editor");
+	assert_eq!(getNames(&parsed.value, "editor").len(), 1);
+	assert!(! hasDiagnostic(&parsed, "provider.missingField", Some("author")));
 
 	let book = br#"{"message": {"type": "book", "container-title": ["A Series"]}}"#;
-	assert_eq!(text(&parseResponse(Provider::Crossref, book).unwrap().value, "series"), Some("A Series"));
+	assert_eq!(getText(&parseResponse(Provider::Crossref, book).unwrap().value, "series"), Some("A Series"));
 }
+
 
 #[test]
 fn anEmptyCrossrefRecordIsReported() {
 	let parsed = parseResponse(Provider::Crossref, br#"{"message": {"type": "peer-review", "title": [], "author": [{}]}}"#).unwrap();
-	assert_eq!((parsed.value.key().asStr(), parsed.value.entryType().asStr()), ("Unknown", "misc"));
-	assert!(parsed.value.fields().isEmpty());
-	assert!(has(&parsed, "provider.unknownType", Some("type")));
-	assert!(has(&parsed, "provider.invalidName", Some("author")));
+	assert_eq!((parsed.value.getKey().getStr(), parsed.value.getEntryType().getStr()), ("Unknown", "misc"));
+	assert!(parsed.value.getFields().isEmpty());
+	assert!(hasDiagnostic(&parsed, "provider.unknownType", Some("type")));
+	assert!(hasDiagnostic(&parsed, "provider.invalidName", Some("author")));
 	for field in ["author", "title", "year", "doi"] {
-		assert!(has(&parsed, "provider.missingField", Some(field)), "{field}");
+		assert!(hasDiagnostic(&parsed, "provider.missingField", Some(field)), "{field}");
 	}
 }
+
+
+#[test]
+fn texCommandsAreReported() {
+	let body = br#"{"message": {"type": "journal-article", "title": ["A $x$ \\input{secret}"]}}"#;
+	let parsed = parseResponse(Provider::Crossref, body).unwrap();
+	assert!(parsed.diagnostics.iter().any(|d| d.getCode() == "provider.tex" && d.getField() == Some("title")));
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                           datacite                                            //
+// --------------------------------------------------------------------------------------------- //
+
 
 const dataCiteArticle: &str = r#"{"data": {"attributes": {
 	"types": {"resourceTypeGeneral": "JournalArticle"},
@@ -159,39 +239,52 @@ const dataCiteArticle: &str = r#"{"data": {"attributes": {
 	"subjects": [{"subject": "testing"}]
 }}}"#;
 
+
 #[test]
 fn dataCiteArticleIsRead() {
 	let parsed = parseResponse(Provider::DataCite, dataCiteArticle.as_bytes()).unwrap();
 	let entry = &parsed.value;
-	assert_eq!((entry.key().asStr(), entry.entryType().asStr()), ("Doe2024", "article"));
+	assert_eq!((entry.getKey().getStr(), entry.getEntryType().getStr()), ("Doe2024", "article"));
 	for (field, value) in [("title", "Sample DataCite entry"), ("journal", "Journal of Testing"), ("publisher", "Example Publisher"), ("year", "2024"), ("volume", "12"), ("number", "3"), ("pages", "10-19"), ("doi", "10.5555/example"), ("isbn", "placeholder-isbn")] {
-		assert_eq!(text(entry, field), Some(value), "{field}");
+		assert_eq!(getText(entry, field), Some(value), "{field}");
 	}
-	let authors = names(entry, "author");
-	assert!(matches!(&authors[1], Person::Literal(name) if name.asStr() == "Placeholder Consortium"));
-	assert_eq!(family(&authors[2]), ("Roe", Some("Richard")));
-	assert!(matches!(&authors[3], Person::Literal(name) if name.asStr() == "Sample Group"));
-	assert!(parsed.diagnostics.iter().any(|d| d.code() == "provider.dropped" && d.message().contains("subjects")));
+	let authors = getNames(entry, "author");
+	assert!(matches!(&authors[1], Person::Literal(name) if name.getStr() == "Placeholder Consortium"));
+	assert_eq!(getFamily(&authors[2]), ("Roe", Some("Richard")));
+	assert!(matches!(&authors[3], Person::Literal(name) if name.getStr() == "Sample Group"));
+	assert!(parsed.diagnostics.iter().any(|d| d.getCode() == "provider.dropped" && d.getMessage().contains("subjects")));
 }
+
 
 #[test]
 fn dataCiteYearFallsBackToTheIssueDate() {
 	let body = br#"{"data": {"attributes": {"creators": [{"name": "Solo, Sam"}], "dates": [{"date": "1999-01-01", "dateType": "Updated"}, {"date": "1998", "dateType": "Issued"}]}}}"#;
 	let parsed = parseResponse(Provider::DataCite, body).unwrap();
-	assert_eq!(parsed.value.key().asStr(), "Solo1998");
-	assert!(has(&parsed, "provider.yearFromDate", Some("year")));
+	assert_eq!(parsed.value.getKey().getStr(), "Solo1998");
+	assert!(hasDiagnostic(&parsed, "provider.yearFromDate", Some("year")));
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//                                      fetching and errors                                      //
+// --------------------------------------------------------------------------------------------- //
+
+
 #[test]
-fn fetchSendsOneRequestAndChecksTheAnswer() {
+fn fetchSendsOneRequestAndReportsAnotherDoi() {
 	let transport = Canned::new(200, crossrefArticle);
 	let parsed = fetch(&transport, Provider::Crossref, "10.5555/other", &RequestOptions::default()).unwrap();
-	assert!(has(&parsed, "provider.doiMismatch", Some("doi")));
+	assert!(hasDiagnostic(&parsed, "provider.doiMismatch", Some("doi")));
 	assert_eq!(transport.seen.borrow().len(), 1);
+}
 
+
+#[test]
+fn fetchRefusesAFailedStatus() {
 	let failing = Canned::new(404, "Resource not found.");
 	assert_eq!(fetch(&failing, Provider::DataCite, "10.5555/x", &RequestOptions::default()), Err(ProviderError::Status(404)));
 }
+
 
 #[test]
 fn malformedResponsesAreErrors() {
@@ -200,15 +293,12 @@ fn malformedResponsesAreErrors() {
 	assert_eq!(parseResponse(Provider::DataCite, br#"{"data": {}}"#), Err(ProviderError::MissingObject("data.attributes")));
 }
 
+
 #[test]
 fn providersAreNamed() {
 	assert_eq!(" DataCite ".parse(), Ok(Provider::DataCite));
-	assert!("ads".parse::<Provider>().is_err());
+	assert_eq!("ads".parse::<Provider>(), Err(ProviderError::UnknownProvider("ads".to_owned())));
 }
 
-#[test]
-fn texCommandsAreReported() {
-	let body = br#"{"message": {"type": "journal-article", "title": ["A $x$ \\input{secret}"]}}"#;
-	let parsed = parseResponse(Provider::Crossref, body).unwrap();
-	assert!(parsed.diagnostics.iter().any(|d| d.code() == "provider.tex" && d.field() == Some("title")));
-}
+
+// --------------------------------------------------------------------------------------------- //

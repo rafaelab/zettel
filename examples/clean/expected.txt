@@ -1,0 +1,128 @@
+$ zettel validate damaged.bib
+damaged.bib:34:3: error[bibtex.syntax]: expected `,` or the end of the entry
+damaged.bib:1:1: info[bibtex.lossFreeText]: text outside entries is not part of the bibliography
+damaged.bib:72:3: error[model.duplicateField]: field "year" is repeated: the first one is kept (entry isham1981a, field year)
+exit 1
+
+$ zettel --diagnostics json validate damaged.bib
+{"protocolVersion":1,"diagnostics":[{"code":"bibtex.syntax","severity":"error","message":"expected `,` or the end of the entry","location":{"offset":942,"line":34,"column":3}},{"code":"bibtex.lossFreeText","severity":"info","message":"text outside entries is not part of the bibliography","location":{"offset":0,"line":1,"column":1}},{"code":"model.duplicateField","severity":"error","message":"field \"year\" is repeated: the first one is kept","location":{"offset":2289,"line":72,"column":3},"entry":"isham1981a","field":"year"}]}
+exit 1
+
+$ zettel validate --permissive damaged.bib
+{
+  "valid": true
+}
+damaged.bib:34:3: warning[bibtex.syntax]: expected `,` or the end of the entry
+damaged.bib:1:1: info[bibtex.lossFreeText]: text outside entries is not part of the bibliography
+damaged.bib:72:3: warning[model.duplicateField]: field "year" is repeated: the first one is kept (entry isham1981a, field year)
+exit 0
+
+$ zettel --diagnostics json normalise --permissive --in-place --months abbreviation library.bib
+{"protocolVersion":1,"diagnostics":[{"code":"bibtex.syntax","severity":"warning","message":"expected `,` or the end of the entry","location":{"offset":942,"line":34,"column":3}},{"code":"bibtex.lossFreeText","severity":"info","message":"text outside entries is not part of the bibliography","location":{"offset":0,"line":1,"column":1}},{"code":"model.duplicateField","severity":"warning","message":"field \"year\" is repeated: the first one is kept","location":{"offset":2289,"line":72,"column":3},"entry":"isham1981a","field":"year"},{"code":"normalise.month","severity":"info","message":"\"1\" becomes \"jan\"","entry":"einstein1905a","field":"month"},{"code":"normalise.month","severity":"info","message":"\"January\" becomes \"jan\"","entry":"schroedinger1926a","field":"month"},{"code":"convert.inPlaceLoss","severity":"error","message":"nothing is written: --in-place would delete what was not read (see line 34, 72). Repair the file, write to another with -o, or accept the loss with --allow-loss bibtex.syntax,model.duplicateField"}]}
+exit 3
+
+library.bib is unchanged
+
+$ zettel validate library.bib
+{
+  "valid": true
+}
+library.bib:1:1: info[bibtex.lossFreeText]: text outside entries is not part of the bibliography
+exit 0
+
+$ zettel normalise --in-place --months abbreviation --field-order --drop-empty --tex-accents library.bib
+library.bib:1:1: info[bibtex.lossFreeText]: text outside entries is not part of the bibliography
+info[normalise.month]: "1" becomes "jan" (entry einstein1905a, field month)
+info[normalise.droppedEmpty]: the empty field is removed (entry einstein1905a, field note)
+info[normalise.fieldOrder]: fields are reordered (entry einstein1905a)
+info[normalise.month]: "January" becomes "jan" (entry schroedinger1926a, field month)
+info[normalise.droppedEmpty]: the empty field is removed (entry schroedinger1926a, field issn)
+info[normalise.fieldOrder]: fields are reordered (entry schroedinger1926a)
+info[normalise.fieldOrder]: fields are reordered (entry ginzburg1969a)
+info[normalise.fieldOrder]: fields are reordered (entry axford1977a)
+info[normalise.fieldOrder]: fields are reordered (entry finsler1918a)
+info[normalise.fieldOrder]: fields are reordered (entry isham1981a)
+exit 0
+
+$ cat library.bib
+@article{einstein1905a,
+	author = {Einstein, A.},
+	title = {Zur Elektrodynamik bewegter K{\"o}rper},
+	journal = {Annalen der Physik},
+	year = {1905},
+	month = jan,
+	volume = {322},
+	number = {10},
+	pages = {891--921},
+	doi = {10.1002/andp.19053221004},
+	adsurl = {https://ui.adsabs.harvard.edu/abs/1905AnP...322..891E}
+}
+
+@article{schroedinger1926a,
+	author = {Schr{\"o}dinger, E.},
+	title = {Quantisierung als Eigenwertproblem},
+	journal = {Annalen der Physik},
+	year = {1926},
+	month = jan,
+	volume = {384},
+	number = {6},
+	pages = {489--527},
+	doi = {10.1002/andp.19263840602},
+	adsurl = {https://ui.adsabs.harvard.edu/abs/1926AnP...384..489S}
+}
+
+@book{ginzburg1969a,
+	author = {Ginzburg, V. L. and Syrovatskii, S. I.},
+	title = {The origin of cosmic rays},
+	publisher = {Pergamon Press},
+	year = {1969},
+	adsurl = {https://ui.adsabs.harvard.edu/abs/1969ocr..book.....G},
+	file = {ginzburg1969a.pdf},
+	groups = {Books}
+}
+
+@inproceedings{axford1977a,
+	author = {Axford, W. I. and Leer, E. and Skadron, G.},
+	title = {The acceleration of cosmic rays by shock waves},
+	booktitle = {Proceedings of the 15th International Cosmic Ray Conference},
+	year = {1977},
+	volume = {11},
+	pages = {132--137},
+	adsurl = {http://adsabs.harvard.edu/abs/1977ICRC...11..132A},
+	series = {International Cosmic Ray Conference}
+}
+
+@phdthesis{finsler1918a,
+	author = {Finsler, Paul},
+	title = {\"Uber Kurven und Fl{\"a}chen in allgemeinen R{\"a}umen},
+	year = {1918},
+	type = {Dissertation},
+	address = {G{\"o}ttingen, Germany},
+	school = {Universit{\"a}t G{\"o}ttingen}
+}
+
+@proceedings{isham1981a,
+	editor = {Isham, C. J. and Penrose, Roger and Sciama, Dennis William},
+	title = {Quantum gravity 2: a second Oxford symposium},
+	booktitle = {Quantum gravity 2: a second Oxford symposium},
+	publisher = {Oxford University Press},
+	year = {1981},
+	url = {https://cds.cern.ch/record/99451},
+	isbn = {9780198519522},
+	organization = {Clarendon Press},
+	series = {Oxford science publications},
+	address = {Oxford},
+	lccn = {lc83174840}
+}
+
+$ zettel normalise --permissive --in-place --allow-loss bibtex.syntax,model.duplicateField --months number lossy.bib
+lossy.bib:34:3: warning[bibtex.syntax]: expected `,` or the end of the entry
+lossy.bib:1:1: info[bibtex.lossFreeText]: text outside entries is not part of the bibliography
+lossy.bib:72:3: warning[model.duplicateField]: field "year" is repeated: the first one is kept (entry isham1981a, field year)
+info[normalise.month]: "1" becomes "01" (entry einstein1905a, field month)
+info[normalise.month]: "January" becomes "01" (entry schroedinger1926a, field month)
+exit 0
+
+$ grep -c '^@' damaged.bib lossy.bib
+damaged.bib:6
+lossy.bib:5

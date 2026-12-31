@@ -3,13 +3,24 @@
 use super::{NameList, isBibtexName};
 use crate::ModelError;
 
+
+// --------------------------------------------------------------------------------------------- //
+//                                          expressions                                          //
+// --------------------------------------------------------------------------------------------- //
+
+
 /// One operand of a `#` concatenation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Piece {
+	/// A reference to a macro, by name.
 	Macro(String),
+	/// Literal text.
 	Text(String),
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// A concatenation that refers to at least one macro.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Expression(Vec<Piece>);
@@ -35,18 +46,24 @@ impl Expression {
 				hasMacro = true;
 			}
 		}
-		if hasMacro { Ok(Self(pieces)) } else { Err(ModelError::NoMacro) }
+		if ! hasMacro {
+			return Err(ModelError::NoMacro);
+		}
+		return Ok(Self(pieces));
 	}
 
-	/// The pieces, in order.
+	/// Returns the pieces, in order.
 	///
 	/// # Output
 	/// Returns the pieces as a slice.
 	pub fn pieces(&self) -> &[Piece] {
-		&self.0
+		return &self.0;
 	}
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Checks that `name` can name a macro.
 ///
 /// # Inputs
@@ -56,19 +73,30 @@ impl Expression {
 /// Returns [`ModelError::EmptyMacroName`] when `name` is empty, and [`ModelError::InvalidMacroName`] when BibTeX cannot read it as one identifier (see [`isBibtexName`]).
 pub(super) fn checkMacroName(name: &str) -> Result<(), ModelError> {
 	if name.is_empty() {
-		Err(ModelError::EmptyMacroName)
-	} else if !isBibtexName(name) {
-		Err(ModelError::InvalidMacroName(name.to_owned()))
-	} else {
-		Ok(())
+		return Err(ModelError::EmptyMacroName);
 	}
+	if ! isBibtexName(name) {
+		return Err(ModelError::InvalidMacroName(name.to_owned()));
+	}
+	return Ok(());
 }
 
-/// The value of a field. Text is Unicode with TeX markup.
+
+// --------------------------------------------------------------------------------------------- //
+//                                          field values                                         //
+// --------------------------------------------------------------------------------------------- //
+
+
+/// The value of a field.
+///
+/// Text is Unicode with TeX markup.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FieldValue {
+	/// Plain text.
 	Text(String),
+	/// A list of person names.
 	Names(NameList),
+	/// A concatenation that refers to a macro.
 	Expression(Expression),
 }
 
@@ -95,45 +123,51 @@ impl FieldValue {
 				Piece::Text(s) | Piece::Macro(s) => s,
 			})
 			.collect();
-		Ok(Self::Text(text))
+		return Ok(Self::Text(text));
 	}
 
 	/// Returns the text of a `Text` value.
 	///
 	/// # Output
 	/// Returns `Some` with the text of a `Text` value, and `None` for names and expressions.
-	pub fn asText(&self) -> Option<&str> {
-		match self {
+	pub fn getTextValue(&self) -> Option<&str> {
+		return match self {
 			Self::Text(s) => Some(s),
 			_ => None,
-		}
+		};
 	}
 }
 
 impl From<&str> for FieldValue {
 	fn from(text: &str) -> Self {
-		Self::Text(text.to_owned())
+		return Self::Text(text.to_owned());
 	}
 }
 
 impl From<String> for FieldValue {
 	fn from(text: String) -> Self {
-		Self::Text(text)
+		return Self::Text(text);
 	}
 }
 
 impl From<NameList> for FieldValue {
 	fn from(names: NameList) -> Self {
-		Self::Names(names)
+		return Self::Names(names);
 	}
 }
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                             tests                                             //
+// --------------------------------------------------------------------------------------------- //
+
 
 #[cfg(test)]
 mod tests {
 	use super::*;
 
 	#[test]
-	fn expressionNeedsANamedMacro() {
+	fn anExpressionNeedsANamedMacro() {
 		let text = vec![Piece::Text("a".into()), Piece::Text("b".into())];
 		assert_eq!(Expression::new(text.clone()), Err(ModelError::NoMacro));
 		assert_eq!(FieldValue::fromPieces(text), Ok("ab".into()));
@@ -142,3 +176,6 @@ mod tests {
 		assert!(matches!(FieldValue::fromPieces(vec![Piece::Macro("jn".into())]), Ok(FieldValue::Expression(_))));
 	}
 }
+
+
+// --------------------------------------------------------------------------------------------- //

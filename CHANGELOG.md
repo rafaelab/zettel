@@ -2,6 +2,10 @@
 
 ## [current]
 
+### Rust API
+
+- **Breaking:** functions and methods now start with a verb (`Entry::key` is `getKey`, `Request::fromJson` is `parseJson`, `profileOf` is `detectProfile`, and so on). The C ABI is unchanged.
+
 ### Core
 
 - Added the data model and the readers and writers for BibTeX, JSON (version 1 and Zettel.jl 2.x layouts) and YAML, with TeX to Unicode conversion and name parsing.

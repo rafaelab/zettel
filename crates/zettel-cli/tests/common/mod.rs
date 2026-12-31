@@ -1,5 +1,7 @@
-//! Helpers of the black-box tests: a scratch directory per test, and the `zettel` binary run with arguments, standard input, and its working directory. Standard library only.
+//! Helpers of the black-box tests: a scratch directory per test, and the `zettel` binary run with arguments, standard input, and its working directory.
+//! Standard library only.
 
+// Each test binary compiles this module and uses only some of its helpers.
 #![allow(dead_code)]
 
 use std::fs;
@@ -7,50 +9,64 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+
+// --------------------------------------------------------------------------------------------- //
+//                                       scratch directory                                       //
+// --------------------------------------------------------------------------------------------- //
+
+
 /// A directory that is created for one test and removed when the test ends.
+///
+/// `path` is the directory.
 pub struct Scratch {
 	path: PathBuf,
 }
 
+
 impl Scratch {
+	/// Creates an empty directory for the test `name`.
 	pub fn new(name: &str) -> Self {
 		let path = std::env::temp_dir().join(format!("zettel-cli-tests-{}-{name}", std::process::id()));
 		let _ = fs::remove_dir_all(&path);
 		fs::create_dir_all(&path).expect("the scratch directory can be created");
-		Self { path }
+		return Self { path };
 	}
 
-	pub fn path(&self) -> &Path {
-		&self.path
+	/// Returns the directory.
+	pub fn getPath(&self) -> &Path {
+		return &self.path;
 	}
 
 	/// Writes `contents` to `name` in the directory and returns the path (as a name).
 	pub fn write(&self, name: &str, contents: &str) -> String {
 		fs::write(self.path.join(name), contents).expect("the file can be written");
-		name.to_owned()
+		return name.to_owned();
 	}
 
 	/// Writes raw bytes to `name`.
 	pub fn writeBytes(&self, name: &str, contents: &[u8]) -> String {
 		fs::write(self.path.join(name), contents).expect("the file can be written");
-		name.to_owned()
+		return name.to_owned();
 	}
 
+	/// Reads `name` in the directory as text.
 	pub fn read(&self, name: &str) -> String {
-		fs::read_to_string(self.path.join(name)).expect("the file can be read")
+		return fs::read_to_string(self.path.join(name)).expect("the file can be read");
 	}
 
-	pub fn exists(&self, name: &str) -> bool {
-		self.path.join(name).exists()
+	/// Whether `name` exists in the directory.
+	pub fn hasFile(&self, name: &str) -> bool {
+		return self.path.join(name).exists();
 	}
 
 	/// The names of the files in the directory, sorted.
-	pub fn names(&self) -> Vec<String> {
+	pub fn listNames(&self) -> Vec<String> {
 		let mut names: Vec<String> = fs::read_dir(&self.path).expect("the directory can be read").map(|entry| entry.expect("an entry").file_name().to_string_lossy().into_owned()).collect();
 		names.sort();
-		names
+		return names;
 	}
 }
+
 
 impl Drop for Scratch {
 	fn drop(&mut self) {
@@ -58,22 +74,38 @@ impl Drop for Scratch {
 	}
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//                                       running the binary                                      //
+// --------------------------------------------------------------------------------------------- //
+
+
 /// The result of one run of the binary.
+///
+/// # Fields
+/// - `status`: the exit status.
+/// - `stdout`: standard output, as text.
+/// - `stderr`: standard error, as text.
 pub struct Run {
 	pub status: i32,
 	pub stdout: String,
 	pub stderr: String,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Runs `zettel` with `args` in `dir`, with no standard input.
-pub fn zettel(dir: &Path, args: &[&str]) -> Run {
-	run(dir, args, None)
+pub fn runZettel(dir: &Path, args: &[&str]) -> Run {
+	return run(dir, args, None);
 }
 
+
 /// Runs `zettel` with `args` in `dir`, with `stdin` as standard input.
-pub fn zettelWithStdin(dir: &Path, args: &[&str], stdin: &str) -> Run {
-	run(dir, args, Some(stdin))
+pub fn runZettelWithStdin(dir: &Path, args: &[&str], stdin: &str) -> Run {
+	return run(dir, args, Some(stdin));
 }
+
 
 fn run(dir: &Path, args: &[&str], stdin: Option<&str>) -> Run {
 	let mut command = Command::new(env!("CARGO_BIN_EXE_zettel"));
@@ -84,13 +116,22 @@ fn run(dir: &Path, args: &[&str], stdin: Option<&str>) -> Run {
 		pipe.write_all(text.as_bytes()).expect("standard input is written");
 	}
 	let output = child.wait_with_output().expect("the binary finishes");
-	Run { status: output.status.code().expect("the binary exits normally"), stdout: String::from_utf8_lossy(&output.stdout).into_owned(), stderr: String::from_utf8_lossy(&output.stderr).into_owned() }
+	return Run { status: output.status.code().expect("the binary exits normally"), stdout: String::from_utf8_lossy(&output.stdout).into_owned(), stderr: String::from_utf8_lossy(&output.stderr).into_owned() };
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Asserts the exit status, showing standard error when it differs.
 pub fn expectStatus(run: &Run, status: i32) {
 	assert_eq!(run.status, status, "exit status; stderr was:\n{}\nstdout was:\n{}", run.stderr, run.stdout);
 }
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                          sample data                                          //
+// --------------------------------------------------------------------------------------------- //
+
 
 /// A two-entry BibTeX library: one article with an author list, one book.
 pub const sampleLibrary: &str = "\
@@ -108,3 +149,6 @@ pub const sampleLibrary: &str = "\
 \tyear = {2020}
 }
 ";
+
+
+// --------------------------------------------------------------------------------------------- //

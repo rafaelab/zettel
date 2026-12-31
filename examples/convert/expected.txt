@@ -1,0 +1,216 @@
+## BibTeX to BibTeX (reformat)
+Classic works; the macro annphys is added for this example.
+
+@string{annphys = "Annalen der Physik"}
+
+@article{einstein1905a,
+	author = {Einstein, A.},
+	title = {Zur Elektrodynamik bewegter Körper},
+	doi = {10.1002/andp.19053221004},
+	number = {10},
+	pages = {891--921},
+	volume = {322},
+	adsurl = {https://ui.adsabs.harvard.edu/abs/1905AnP...322..891E},
+	journal = annphys,
+	month = {01},
+	year = {1905}
+}
+
+@phdthesis{finsler1918a,
+	author = {Finsler, Paul},
+	title = {Über Kurven und Flächen in allgemeinen Räumen},
+	type = {Dissertation},
+	address = {Göttingen, Germany},
+	school = {Universität Göttingen},
+	year = {1918}
+}
+## BibTeX to JSON
+refs.bib:1:1: info[bibtex.lossFreeText]: text outside entries is not part of the bibliography
+{
+	"schemaVersion": 1,
+	"strings": [
+		{
+			"name": "annphys",
+			"value": "Annalen der Physik"
+		}
+	],
+	"entries": [
+		{
+			"key": "einstein1905a",
+			"type": "article",
+			"fields": {
+				"author": [
+					{
+						"family": "Einstein",
+						"given": "A."
+					}
+				],
+				"title": "Zur Elektrodynamik bewegter Körper",
+				"doi": "10.1002/andp.19053221004",
+				"number": "10",
+				"pages": "891–921",
+				"volume": "322",
+				"adsurl": "https://ui.adsabs.harvard.edu/abs/1905AnP...322..891E",
+				"journal": {
+					"concat": [
+						{
+							"macro": "annphys"
+						}
+					]
+				},
+				"month": "01",
+				"year": "1905"
+			}
+		},
+		{
+			"key": "finsler1918a",
+			"type": "phdthesis",
+			"fields": {
+				"author": [
+					{
+						"family": "Finsler",
+						"given": "Paul"
+					}
+				],
+				"title": "Über Kurven und Flächen in allgemeinen Räumen",
+				"type": "Dissertation",
+				"address": "Göttingen, Germany",
+				"school": "Universität Göttingen",
+				"year": "1918"
+			}
+		}
+	]
+}
+## JSON to YAML
+schemaVersion: 1
+strings:
+- name: "annphys"
+  value: "Annalen der Physik"
+entries:
+- key: "einstein1905a"
+  type: "article"
+  fields:
+    author:
+    - family: "Einstein"
+      given: "A."
+    title: "Zur Elektrodynamik bewegter Körper"
+    doi: "10.1002/andp.19053221004"
+    number: "10"
+    pages: "891–921"
+    volume: "322"
+    adsurl: "https://ui.adsabs.harvard.edu/abs/1905AnP...322..891E"
+    journal:
+      concat:
+      - macro: "annphys"
+    month: "01"
+    year: "1905"
+- key: "finsler1918a"
+  type: "phdthesis"
+  fields:
+    author:
+    - family: "Finsler"
+      given: "Paul"
+    title: "Über Kurven und Flächen in allgemeinen Räumen"
+    type: "Dissertation"
+    address: "Göttingen, Germany"
+    school: "Universität Göttingen"
+    year: "1918"
+## YAML to BibTeX with TeX accents
+@string{annphys = "Annalen der Physik"}
+
+@article{einstein1905a,
+	author = {Einstein, A.},
+	title = {Zur Elektrodynamik bewegter K{\"o}rper},
+	doi = {10.1002/andp.19053221004},
+	number = {10},
+	pages = {891--921},
+	volume = {322},
+	adsurl = {https://ui.adsabs.harvard.edu/abs/1905AnP...322..891E},
+	journal = annphys,
+	month = {01},
+	year = {1905}
+}
+
+@phdthesis{finsler1918a,
+	author = {Finsler, Paul},
+	title = {\"Uber Kurven und Fl{\"a}chen in allgemeinen R{\"a}umen},
+	type = {Dissertation},
+	address = {G{\"o}ttingen, Germany},
+	school = {Universit{\"a}t G{\"o}ttingen},
+	year = {1918}
+}
+## Standard input needs --from
+@preamble{"\providecommand{\exampleonly}{}"}
+
+@article{schroedinger1926a,
+	author = {Schrödinger, E.},
+	title = {Quantisierung als Eigenwertproblem},
+	doi = {10.1002/andp.19263840602},
+	number = {6},
+	pages = {489--527},
+	volume = {384},
+	adsurl = {https://ui.adsabs.harvard.edu/abs/1926AnP...384..489S},
+	journal = {Annalen der Physik},
+	month = {01},
+	year = {1926}
+}
+info[convert.lossMacros]: macros are expanded and `strings` is omitted
+## zetteljl2 profile: blocked
+error[convert.lossMacros]: macros are expanded and `strings` is omitted
+error[convert.lossPreambles]: Zettel.jl files cannot hold `@preamble`
+exit 3
+no output file written
+## Accepting only one of the two losses is not enough
+warning[convert.lossMacros]: macros are expanded and `strings` is omitted
+error[convert.lossPreambles]: Zettel.jl files cannot hold `@preamble`
+exit 3
+## Accepting both
+warning[convert.lossMacros]: macros are expanded and `strings` is omitted
+warning[convert.lossPreambles]: Zettel.jl files cannot hold `@preamble`
+[
+	{
+		"key": "schroedinger1926a",
+		"type": "article",
+		"fields": {
+			"author": [
+				"Schrödinger, E."
+			],
+			"title": "Quantisierung als Eigenwertproblem",
+			"doi": "10.1002/andp.19263840602",
+			"number": "6",
+			"pages": "489–527",
+			"volume": "384",
+			"adsurl": "https://ui.adsabs.harvard.edu/abs/1926AnP...384..489S",
+			"journal": "Annalen der Physik",
+			"month": "01",
+			"year": "1926"
+		}
+	}
+]
+## --macros expand makes the macro loss intentional
+- key: "einstein1905a"
+  type: "article"
+  fields:
+    author:
+    - "Einstein, A."
+    title: "Zur Elektrodynamik bewegter Körper"
+    doi: "10.1002/andp.19053221004"
+    number: "10"
+    pages: "891–921"
+    volume: "322"
+    adsurl: "https://ui.adsabs.harvard.edu/abs/1905AnP...322..891E"
+    journal: "Annalen der Physik"
+    month: "01"
+    year: "1905"
+- key: "finsler1918a"
+  type: "phdthesis"
+  fields:
+    author:
+    - "Finsler, Paul"
+    title: "Über Kurven und Flächen in allgemeinen Räumen"
+    type: "Dissertation"
+    address: "Göttingen, Germany"
+    school: "Universität Göttingen"
+    year: "1918"
+refs.bib:1:1: info[bibtex.lossFreeText]: text outside entries is not part of the bibliography
+info[convert.lossMacros]: macros are expanded and `strings` is omitted

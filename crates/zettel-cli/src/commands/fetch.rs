@@ -5,10 +5,14 @@ use zettel_core::{Bibliography, Failure, Format, RenderOptions, Severity, render
 use zettel_providers::{RequestOptions, Transport};
 
 use super::Session;
-use super::job::{Destination, bibliographyDestination, refuseInPlace, writeOptions, writeTo};
+use super::job::{Destination, getBibliographyDestination, refuseInPlace, writeOptions, writeTo};
 use crate::cli::FetchArgs;
 
-/// Handles `fetch`. Without `--to` or an output name with a known extension, the output is BibTeX.
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Handles `fetch`.
+/// Without `--to` or an output name with a known extension, the output is BibTeX.
 ///
 /// An existing output file is replaced, not appended to.
 ///
@@ -25,7 +29,7 @@ use crate::cli::FetchArgs;
 pub fn fetch(args: &FetchArgs, transport: &dyn Transport, session: &mut Session) -> Result<(), Failure> {
 	refuseInPlace(&args.write)?;
 	let (destination, format) = match &args.write.output {
-		Some(_) => bibliographyDestination(&args.write, &[])?,
+		Some(_) => getBibliographyDestination(&args.write, &[])?,
 		None => (Destination::Stdout, args.write.to.unwrap_or(FormatName::Bibtex)),
 	};
 
@@ -41,13 +45,19 @@ pub fn fetch(args: &FetchArgs, transport: &dyn Transport, session: &mut Session)
 	request.output = writeOptions(&args.write, format);
 
 	let response = execute(&request)?;
-	let failed = response.diagnostics.iter().any(|d| d.severity() == Severity::Error);
+	let failed = response.diagnostics.iter().any(|d| d.getSeverity() == Severity::Error);
 	session.diagnostics.extend(response.diagnostics);
 	if failed {
 		return Ok(());
 	}
-	writeTo(&destination, response.output.unwrap_or_default().as_bytes())
+	return writeTo(&destination, response.output.unwrap_or_default().as_bytes());
 }
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                             tests                                             //
+// --------------------------------------------------------------------------------------------- //
+
 
 #[cfg(test)]
 mod tests {
@@ -65,7 +75,7 @@ mod tests {
 	impl Transport for Recorded {
 		fn get(&self, _: &HttpRequest) -> Result<HttpResponse, TransportError> {
 			let body = br#"{"message": {"type": "journal-article", "DOI": "10.5555/x", "title": ["T"], "article-number": "012345", "author": [{"family": "Doe"}], "issued": {"date-parts": [[2001]]}}}"#;
-			Ok(HttpResponse { status: 200, body: body.to_vec() })
+			return Ok(HttpResponse { status: 200, body: body.to_vec() });
 		}
 	}
 
@@ -80,3 +90,6 @@ mod tests {
 		assert!(written.contains("@article{Doe2001,") && written.contains("012345") && written.contains("eid"), "{written}");
 	}
 }
+
+
+// --------------------------------------------------------------------------------------------- //

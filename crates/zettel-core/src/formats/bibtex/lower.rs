@@ -7,22 +7,35 @@ use super::parser::{BlockKind, PartKind, RawEntry, Value};
 use super::{SourceDocument, isTexField, monthNames};
 use crate::model::{isBibtexName, isReservedType, repairBibtexName};
 use crate::names::{NameOptions, parseBibtexNameList};
-use crate::tex::{decodeBibtex, decodeBibtexIn, mathContexts};
+use crate::tex::{decodeBibtex, decodeBibtexIn, findMathContexts};
 use crate::{Bibliography, CitationKey, Diagnostic, Entry, EntryType, Failure, FieldValue, ModelError, NameList, ParseOptions, Parsed, Person, Piece, Severity, StringDefinition};
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                             limits                                            //
+// --------------------------------------------------------------------------------------------- //
+
 
 /// Bounds on what the model stores as a list and searches linearly.
 const maxFields: usize = 10_000;
 /// The most `@string` definitions that are read; the rest are ignored.
 const maxDefinitions: usize = 1 << 16;
 
+
+// --------------------------------------------------------------------------------------------- //
+//                                        lowered document                                       //
+// --------------------------------------------------------------------------------------------- //
+
+
 /// A bibliography together with the blocks it was read from.
 ///
 /// # Fields
 /// - `bibliography`: the model, holding the entries, definitions, preambles, and comments that were read.
-/// - `entries`: one item for each of `bibliography.entries()`, in the same order. The same holds for the next three members and the corresponding lists of the bibliography.
-/// - `strings`: the index into [`SourceDocument::blocks`] of each `@string` definition held by the bibliography.
-/// - `preambles`: the index into [`SourceDocument::blocks`] of each `@preamble` held by the bibliography.
-/// - `comments`: the index into [`SourceDocument::blocks`] of each `@comment` held by the bibliography.
+/// - `entries`: one item for each of `bibliography.getEntries()`, in the same order.
+///   The same holds for the next three members and the corresponding lists of the bibliography.
+/// - `strings`: the index into [`SourceDocument::getBlocks`] of each `@string` definition held by the bibliography.
+/// - `preambles`: the index into [`SourceDocument::getBlocks`] of each `@preamble` held by the bibliography.
+/// - `comments`: the index into [`SourceDocument::getBlocks`] of each `@comment` held by the bibliography.
 /// - `renamed`: definitions whose name in the model differs from that in the file, in file order.
 /// - `document`: identifies the text of the document, so that editing can refuse another one.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,19 +49,29 @@ pub struct Lowered {
 	pub(super) document: u64,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Where an entry was read from.
 ///
-/// `block` is the index into [`SourceDocument::blocks`]. `fields` holds, for each field of the entry in order, its index into [`RawEntry::fields`](super::RawEntry::fields). Ignored repeats have no index.
+/// `block` is the index into [`SourceDocument::getBlocks`].
+/// `fields` holds, for each field of the entry in order, its index into [`RawEntry::fields`](super::RawEntry::fields).
+/// Ignored repeats have no index.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EntrySource {
 	pub block: usize,
 	pub fields: Vec<usize>,
 }
 
-/// An `@string` definition that the model calls something else. From the block after it up to the next renamed definition of `from`, references spelt `from` in the file (ignoring ASCII case) are the macro `to` of the model.
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// An `@string` definition that the model calls something else.
+///
+/// From the block after it up to the next renamed definition of `from`, references spelt `from` in the file (ignoring ASCII case) are the macro `to` of the model.
 ///
 /// # Fields
-/// - `block`: index of the definition into [`SourceDocument::blocks`].
+/// - `block`: index of the definition into [`SourceDocument::getBlocks`].
 /// - `from`: the name of the macro as written in the file.
 /// - `to`: the name of the macro in the model.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,6 +81,9 @@ pub struct Renamed {
 	pub to: String,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Hashes the text of a document, to tell whether editing is given the same text.
 ///
 /// # Inputs
@@ -68,8 +94,14 @@ pub struct Renamed {
 pub(super) fn fingerprint(text: &str) -> u64 {
 	let mut hasher = DefaultHasher::new();
 	text.hash(&mut hasher);
-	hasher.finish()
+	return hasher.finish();
 }
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                         lowering state                                        //
+// --------------------------------------------------------------------------------------------- //
+
 
 /// Where a value stands, which decides how its text is treated.
 ///
@@ -81,6 +113,9 @@ enum Place {
 	Preamble,
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The macro names, all in ASCII lower case except the values of `current`.
 ///
 /// # Fields
@@ -108,7 +143,7 @@ impl Macros {
 	///
 	/// # Output
 	/// Returns the first name of the form `base_n`, with `n` from the next suffix for `base`, that is not already taken.
-	fn fresh(&mut self, base: &str) -> String {
+	fn buildFreshName(&mut self, base: &str) -> String {
 		let n = self.nextSuffix.entry(base.to_ascii_lowercase()).or_insert(2);
 		loop {
 			let name = format!("{base}_{n}");
@@ -120,7 +155,10 @@ impl Macros {
 	}
 }
 
-/// Whether `name` is the abbreviation of a month, such as `jan`, ignoring ASCII case.
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Checks whether `name` is the abbreviation of a month, such as `jan`, ignoring ASCII case.
 ///
 /// # Inputs
 /// - `name`: the name to test.
@@ -128,9 +166,12 @@ impl Macros {
 /// # Output
 /// Returns `true` if `name` is one of the month macros in `monthNames`.
 fn isMonth(name: &str) -> bool {
-	monthNames.iter().any(|m| m.eq_ignore_ascii_case(name))
+	return monthNames.iter().any(|m| m.eq_ignore_ascii_case(name));
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The state of one lowering, from the blocks of a document to the model.
 ///
 /// # Fields
@@ -138,7 +179,7 @@ fn isMonth(name: &str) -> bool {
 /// - `options`: the reading options.
 /// - `diagnostics`: the diagnostics found so far, in the order they were found.
 /// - `macros`: the macro names, and how each has been renamed.
-/// - `undecoded`: macros whose definitions are not TeX-decoded: see [`undecodedMacros`].
+/// - `undecoded`: macros whose definitions are not TeX-decoded: see [`_collectUndecodedMacros`].
 /// - `out`: the model being built, with the block of each item.
 struct Lowering<'a> {
 	document: &'a SourceDocument,
@@ -149,119 +190,6 @@ struct Lowering<'a> {
 	out: Lowered,
 }
 
-/// Lowers a document to the model, with the diagnostics of the reading before it.
-///
-/// The blocks are visited in file order, so a reference sees only the definitions above it.
-///
-/// # Inputs
-/// - `document`: the document to lower.
-/// - `options`: the reading options.
-/// - `diagnostics`: the diagnostics of the reading, which come first in the result.
-///
-/// # Output
-/// Returns the [`Lowered`] bibliography, with all the diagnostics.
-///
-/// # Errors
-/// Returns [Failure] with all the diagnostics if any of them has error severity.
-pub(super) fn lower(document: &SourceDocument, options: &ParseOptions, diagnostics: Vec<Diagnostic>) -> Result<Parsed<Lowered>, Failure> {
-	let mut lowering = Lowering { document, options, diagnostics, macros: Macros::default(), undecoded: undecodedMacros(document, options), out: Lowered { bibliography: Bibliography::new(), entries: Vec::new(), strings: Vec::new(), preambles: Vec::new(), comments: Vec::new(), renamed: Vec::new(), document: fingerprint(document.text()) } };
-	lowering.collectMacroNames();
-	for (index, block) in document.blocks().iter().enumerate() {
-		let at = block.span.start;
-		match &block.kind {
-			BlockKind::Free => lowering.freeText(at, &document.text()[block.span.clone()]),
-			BlockKind::Comment { body } => lowering.comment(index, at, body.clone()),
-			BlockKind::Preamble { value } => lowering.preamble(index, value),
-			BlockKind::String { name, value } => {
-				lowering.definition(index, name.start, &document.text()[name.clone()], value);
-			}
-			BlockKind::Entry(entry) => lowering.entry(index, entry),
-			BlockKind::Malformed => {}
-		}
-	}
-	let Lowering { mut diagnostics, out, .. } = lowering;
-	diagnostics.extend(out.bibliography.collisions());
-	if diagnostics.iter().any(|d| d.severity() == Severity::Error) { Err(Failure { diagnostics }) } else { Ok(Parsed { value: out, diagnostics }) }
-}
-
-/// Finds the macros that are used, directly or through other definitions, where TeX decoding would change their meaning.
-///
-/// These are the macros of a preamble, of a name field, or of a field that is not TeX-decoded. Decoding their definitions would change TeX code, how a name splits, or a URL.
-///
-/// # Inputs
-/// - `document`: the document to scan.
-/// - `options`: the reading options, which give the name fields.
-///
-/// # Output
-/// Returns the names of those macros, in ASCII lower case.
-fn undecodedMacros(document: &SourceDocument, options: &ParseOptions) -> HashSet<String> {
-	let text = document.text();
-	let mut found = HashSet::new();
-	let add = |value: &Value, found: &mut HashSet<String>| {
-		for part in value.parts.iter().filter(|p| p.kind == PartKind::Macro) {
-			found.insert(text[part.span.clone()].to_ascii_lowercase());
-		}
-	};
-	// References point backwards, so one pass in reverse follows the definitions.
-	for block in document.blocks().iter().rev() {
-		match &block.kind {
-			BlockKind::Preamble { value } => add(value, &mut found),
-			BlockKind::String { name, value } => {
-				if found.contains(&text[name.clone()].to_ascii_lowercase()) {
-					add(value, &mut found);
-				}
-			}
-			BlockKind::Entry(entry) => {
-				for field in &entry.fields {
-					let name = text[field.name.clone()].to_ascii_lowercase();
-					if options.nameFields.contains(&name) || !isTexField(&name) {
-						add(&field.value, &mut found);
-					}
-				}
-			}
-			_ => {}
-		}
-	}
-	found
-}
-
-/// Replaces each run of white space with one space, as in BibTeX.
-///
-/// # Inputs
-/// - `text`: the text to compress.
-///
-/// # Output
-/// Returns the text with every run of ASCII white space replaced by a single space.
-pub(super) fn compress(text: &str) -> String {
-	let mut out = String::with_capacity(text.len());
-	let mut space = false;
-	for c in text.chars() {
-		let isSpace = c.is_ascii_whitespace();
-		if !isSpace {
-			out.push(c);
-		} else if !space {
-			out.push(' ');
-		}
-		space = isSpace;
-	}
-	out
-}
-
-/// Decodes the TeX in each part of a name.
-///
-/// # Inputs
-/// - `person`: the name to decode.
-///
-/// # Output
-/// Returns the name with its parts decoded. If the decoded parts do not make a valid name, returns a copy of `person` as it was.
-pub(super) fn decodePerson(person: &Person) -> Person {
-	let decoded = match person {
-		Person::Literal(name) => Person::literal(decodeBibtex(name.asStr())),
-		Person::Personal(name) => Person::personal(decodeBibtex(name.family()), name.given().map(decodeBibtex), name.prefix().map(decodeBibtex), name.suffix().map(decodeBibtex)),
-	};
-	decoded.unwrap_or_else(|_| person.clone())
-}
-
 impl Lowering<'_> {
 	/// Records a diagnostic at the line and column of a byte offset.
 	///
@@ -269,7 +197,7 @@ impl Lowering<'_> {
 	/// - `diagnostic`: the diagnostic to record.
 	/// - `at`: the byte offset that the diagnostic refers to.
 	fn report(&mut self, diagnostic: Diagnostic, at: usize) {
-		self.diagnostics.push(diagnostic.at(self.document.location(at)));
+		self.diagnostics.push(diagnostic.attachLocation(self.document.getLocation(at)));
 	}
 
 	/// Builds the diagnostic for something that strict reading rejects and permissive reading repairs.
@@ -280,9 +208,9 @@ impl Lowering<'_> {
 	///
 	/// # Output
 	/// Returns a warning under permissive reading, and an error otherwise.
-	fn repair(&self, code: &'static str, message: String) -> Diagnostic {
+	fn buildRepair(&self, code: &'static str, message: String) -> Diagnostic {
 		let severity = if self.options.permissive { Severity::Warning } else { Severity::Error };
-		Diagnostic::new(code, severity, message)
+		return Diagnostic::new(code, severity, message);
 	}
 
 	/// Records a [`ModelError`] at a byte offset.
@@ -290,17 +218,18 @@ impl Lowering<'_> {
 	/// # Inputs
 	/// - `error`: the error from the model.
 	/// - `at`: the byte offset that the error refers to.
-	fn modelError(&mut self, error: ModelError, at: usize) {
+	fn reportModelError(&mut self, error: ModelError, at: usize) {
 		self.report(error.into(), at);
 	}
 
 	/// Collects every macro name in the document, and chooses a safe name for each one that the model cannot hold.
 	///
-	/// This fills `macros.taken`, and `macros.current` for the names that are replaced. Each replacement is reported as a diagnostic.
-	fn collectMacroNames(&mut self) {
-		let text = self.document.text();
+	/// This fills `macros.taken`, and `macros.current` for the names that are replaced.
+	/// Each replacement is reported as a diagnostic.
+	fn _collectMacroNames(&mut self) {
+		let text = self.document.getText();
 		let mut names: Vec<(usize, &str)> = Vec::new();
-		for block in self.document.blocks() {
+		for block in self.document.getBlocks() {
 			let values: Vec<&Value> = match &block.kind {
 				BlockKind::Preamble { value } => vec![value],
 				BlockKind::String { name, value } => {
@@ -323,11 +252,11 @@ impl Lowering<'_> {
 				continue;
 			}
 			let mut safe = repairBibtexName(name, "macro");
-			if !self.macros.taken.insert(safe.to_ascii_lowercase()) {
-				safe = self.macros.fresh(&safe);
+			if ! self.macros.taken.insert(safe.to_ascii_lowercase()) {
+				safe = self.macros.buildFreshName(&safe);
 			}
 			let message = format!("{name:?} is not a macro name; permissive reading uses {safe:?}");
-			let diagnostic = self.repair("model.invalidMacroName", message);
+			let diagnostic = self.buildRepair("model.invalidMacroName", message);
 			self.report(diagnostic, at);
 			self.macros.current.insert(folded, safe);
 		}
@@ -335,7 +264,8 @@ impl Lowering<'_> {
 
 	/// Turns the operands of a value into pieces, with each macro given its model name.
 	///
-	/// The text is not yet compressed or decoded. A reference to an undefined macro is recorded as used, except (for a non-month) in a definition; month names are recorded everywhere and give no warning.
+	/// The text is not yet compressed or decoded.
+	/// A reference to an undefined macro is recorded as used, except (for a non-month) in a definition; month names are recorded everywhere and give no warning.
 	///
 	/// # Inputs
 	/// - `value`: the value to convert.
@@ -343,20 +273,20 @@ impl Lowering<'_> {
 	///
 	/// # Output
 	/// Returns one [`Piece`] for each operand, in order.
-	fn pieces(&mut self, value: &Value, place: Place) -> Vec<Piece> {
-		let text = self.document.text();
-		value
+	fn buildPieces(&mut self, value: &Value, place: Place) -> Vec<Piece> {
+		let text = self.document.getText();
+		return value
 			.parts
 			.iter()
 			.map(|part| {
-				let content = &text[part.content()];
+				let content = &text[part.getContent()];
 				if part.kind != PartKind::Macro {
 					return Piece::Text(content.to_owned());
 				}
 				let folded = content.to_ascii_lowercase();
 				let current = self.macros.current.get(&folded);
 				let name = current.map_or(content, String::as_str).to_owned();
-				if !self.macros.defined.contains(&folded) {
+				if ! self.macros.defined.contains(&folded) {
 					if isMonth(&folded) {
 						self.macros.used.insert(folded);
 					} else {
@@ -369,27 +299,31 @@ impl Lowering<'_> {
 						self.report(diagnostic, part.span.start);
 					}
 				}
-				Piece::Macro(name)
+				return Piece::Macro(name);
 			})
-			.collect()
+			.collect();
 	}
 
 	/// Builds the value of a field or definition that holds text.
 	///
-	/// Outside preambles, white space is compressed. The text of a field is also trimmed at its ends, since BibTeX trims fields but not definitions. A value with no macro is joined into one piece first, so that white space is compressed across its parts. Empty text pieces are dropped when a macro is present.
+	/// Outside preambles, white space is compressed.
+	/// The text of a field is also trimmed at its ends, since BibTeX trims fields but not definitions.
+	/// A value with no macro is joined into one piece first, so that white space is compressed across its parts.
+	/// Empty text pieces are dropped when a macro is present.
 	///
 	/// # Inputs
-	/// - `pieces`: the pieces of the value, from [`Lowering::pieces`].
+	/// - `pieces`: the pieces of the value, from [`Lowering::buildPieces`].
 	/// - `place`: where the value stands.
 	/// - `decode`: whether the text pieces are TeX-decoded.
 	/// - `at`: the byte offset of the value, for diagnostics.
 	///
 	/// # Output
-	/// Returns the [`FieldValue`], or `None` if the model cannot hold it. In that case the error is recorded.
-	fn textValue(&mut self, mut pieces: Vec<Piece>, place: Place, decode: bool, at: usize) -> Option<FieldValue> {
+	/// Returns the [`FieldValue`], or `None` if the model cannot hold it.
+	/// In that case the error is recorded.
+	fn buildTextValue(&mut self, mut pieces: Vec<Piece>, place: Place, decode: bool, at: usize) -> Option<FieldValue> {
 		let hasMacro = pieces.iter().any(|p| matches!(p, Piece::Macro(_)));
 		if place != Place::Preamble {
-			if !hasMacro {
+			if ! hasMacro {
 				// Join first, so that white space is compressed across the parts.
 				let joined: String = pieces
 					.iter()
@@ -417,28 +351,29 @@ impl Lowering<'_> {
 				decodePieces(&mut pieces);
 			}
 			if hasMacro {
-				pieces.retain(|p| !matches!(p, Piece::Text(s) if s.is_empty()));
+				pieces.retain(|p| ! matches!(p, Piece::Text(s) if s.is_empty()));
 			}
 		}
 		match FieldValue::fromPieces(pieces) {
-			Ok(value) => Some(value),
+			Ok(value) => return Some(value),
 			Err(error) => {
-				self.modelError(error, at);
-				None
+				self.reportModelError(error, at);
+				return None;
 			}
 		}
 	}
 
 	/// Reports the text outside entries, which the model does not hold.
 	///
-	/// Nothing is reported for white space or a byte-order mark alone. Otherwise the report is an information diagnostic at the first character that is not white space.
+	/// Nothing is reported for white space or a byte-order mark alone.
+	/// Otherwise the report is an information diagnostic at the first character that is not white space.
 	///
 	/// # Inputs
 	/// - `at`: the byte offset where `text` starts.
 	/// - `text`: the free text of the block.
-	fn freeText(&mut self, at: usize, text: &str) {
+	fn _reportFreeText(&mut self, at: usize, text: &str) {
 		let trimmed = text.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
-		if !trimmed.is_empty() {
+		if ! trimmed.is_empty() {
 			let message = "text outside entries is not part of the bibliography".to_owned();
 			let diagnostic = Diagnostic::new("bibtex.lossFreeText", Severity::Info, message);
 			self.report(diagnostic, at + (text.len() - trimmed.len()));
@@ -450,68 +385,70 @@ impl Lowering<'_> {
 	/// A `@comment` without a balanced group has no body, and is not recorded.
 	///
 	/// # Inputs
-	/// - `index`: index of the block in [`SourceDocument::blocks`].
+	/// - `index`: index of the block in [`SourceDocument::getBlocks`].
 	/// - `at`: the byte offset of the block.
 	/// - `body`: the byte range of the group's content, or `None` if there is no balanced group.
-	fn comment(&mut self, index: usize, at: usize, body: Option<std::ops::Range<usize>>) {
+	fn _lowerComment(&mut self, index: usize, at: usize, body: Option<std::ops::Range<usize>>) {
 		let Some(body) = body else { return };
-		let body = self.document.text()[body].to_owned();
+		let body = self.document.getText()[body].to_owned();
 		if body.contains('@') && body.contains('{') {
 			let message = "`@comment` holds what may be an entry; it is not read, though classic \
-                           BibTeX would read it";
+							BibTeX would read it";
 			let diagnostic = Diagnostic::new("bibtex.commentedEntry", Severity::Info, message);
 			self.report(diagnostic, at);
 		}
-		self.out.bibliography.commentsMut().push(body);
+		self.out.bibliography.getCommentsMut().push(body);
 		self.out.comments.push(index);
 	}
 
 	/// Adds a `@preamble` to the bibliography.
 	///
 	/// # Inputs
-	/// - `index`: index of the block in [`SourceDocument::blocks`].
+	/// - `index`: index of the block in [`SourceDocument::getBlocks`].
 	/// - `value`: the value of the preamble.
-	fn preamble(&mut self, index: usize, value: &Value) {
-		let at = value.span().start;
-		let pieces = self.pieces(value, Place::Preamble);
-		if let Some(value) = self.textValue(pieces, Place::Preamble, false, at) {
+	fn _lowerPreamble(&mut self, index: usize, value: &Value) {
+		let at = value.getSpan().start;
+		let pieces = self.buildPieces(value, Place::Preamble);
+		if let Some(value) = self.buildTextValue(pieces, Place::Preamble, false, at) {
 			match self.out.bibliography.pushPreamble(value) {
 				Ok(()) => self.out.preambles.push(index),
-				Err(error) => self.modelError(error, at),
+				Err(error) => self.reportModelError(error, at),
 			}
 		}
 	}
 
 	/// Adds an `@string` definition to the bibliography, renaming it if the name already has a meaning.
 	///
-	/// The value is read before the name is given its meaning, so a reference to the same name inside the value refers to the old one. A definition whose name is already defined, or already used, gets a fresh name, which is reported with a warning. Past [`maxDefinitions`] definitions, the rest is ignored with a diagnostic.
+	/// The value is read before the name is given its meaning, so a reference to the same name inside the value refers to the old one.
+	/// A definition whose name is already defined, or already used, gets a fresh name, which is reported with a warning.
+	/// Past [`maxDefinitions`] definitions, the rest is ignored with a diagnostic.
 	///
 	/// # Inputs
-	/// - `index`: index of the block in [`SourceDocument::blocks`].
+	/// - `index`: index of the block in [`SourceDocument::getBlocks`].
 	/// - `at`: the byte offset of the macro name.
 	/// - `spelt`: the macro name as written in the file.
 	/// - `value`: the value of the definition.
-	fn definition(&mut self, index: usize, at: usize, spelt: &str, value: &Value) {
+	fn _lowerDefinition(&mut self, index: usize, at: usize, spelt: &str, value: &Value) {
 		if self.out.strings.len() >= maxDefinitions {
 			let message = format!("more than {maxDefinitions} `@string` definitions");
-			let diagnostic = self.repair("bibtex.limit", message + ": the rest is ignored");
+			let diagnostic = self.buildRepair("bibtex.limit", message + ": the rest is ignored");
 			self.report(diagnostic, at);
 			return;
 		}
 		let folded = spelt.to_ascii_lowercase();
 		// The value is read first: a reference to this name in it means the old one.
-		let pieces = self.pieces(value, Place::Definition);
-		let decode = !self.undecoded.contains(&folded);
-		let value = self.textValue(pieces, Place::Definition, decode, value.span().start);
+		let pieces = self.buildPieces(value, Place::Definition);
+		let decode = ! self.undecoded.contains(&folded);
+		let value = self.buildTextValue(pieces, Place::Definition, decode, value.getSpan().start);
 
 		let current = self.macros.current.get(&folded);
 		let mut name = current.map_or(spelt, String::as_str).to_owned();
 		if self.macros.defined.contains(&folded) || self.macros.used.contains(&folded) {
 			let base = if isBibtexName(spelt) { spelt.to_owned() } else { name };
-			name = self.macros.fresh(&base);
+			name = self.macros.buildFreshName(&base);
 			let message = format!(
 				"macro {spelt:?} already has a meaning above: this definition and the later \
-                 references are renamed {name:?}"
+					references are renamed {name:?}"
 			);
 			let diagnostic = Diagnostic::new("bibtex.redefinedMacro", Severity::Warning, message);
 			self.report(diagnostic, at);
@@ -524,23 +461,26 @@ impl Lowering<'_> {
 		let Some(value) = value else { return };
 		match StringDefinition::new(name, value).and_then(|d| self.out.bibliography.pushString(d)) {
 			Ok(()) => self.out.strings.push(index),
-			Err(error) => self.modelError(error, at),
+			Err(error) => self.reportModelError(error, at),
 		}
 	}
 
 	/// Adds an entry to the bibliography, with the fields that the model keeps.
 	///
-	/// An entry whose key or type the model rejects is dropped, unless permissive reading repairs it. An invalid field name is repaired, and a repeated field keeps its first value. A field whose value the model rejects is dropped. Only the fields kept are recorded in the [`EntrySource`].
+	/// An entry whose key or type the model rejects is dropped, unless permissive reading repairs it.
+	/// An invalid field name is repaired, and a repeated field keeps its first value.
+	/// A field whose value the model rejects is dropped.
+	/// Only the fields kept are recorded in the [`EntrySource`].
 	///
 	/// # Inputs
-	/// - `index`: index of the block in [`SourceDocument::blocks`].
+	/// - `index`: index of the block in [`SourceDocument::getBlocks`].
 	/// - `raw`: the entry as written.
-	fn entry(&mut self, index: usize, raw: &RawEntry) {
-		let text = self.document.text();
-		let Some(key) = self.key(&text[raw.key.clone()], raw.key.start) else {
+	fn _lowerEntry(&mut self, index: usize, raw: &RawEntry) {
+		let text = self.document.getText();
+		let Some(key) = self._buildKey(&text[raw.key.clone()], raw.key.start) else {
 			return;
 		};
-		let entryType = self.entryType(&text[raw.entryType.clone()], raw.entryType.start);
+		let entryType = self._buildEntryType(&text[raw.entryType.clone()], raw.entryType.start);
 		let Some(entryType) = entryType else { return };
 		let mut entry = Entry::new(key.clone(), entryType);
 		let mut sources = Vec::new();
@@ -554,11 +494,11 @@ impl Lowering<'_> {
 			let start = self.diagnostics.len();
 			if added.len() >= maxFields {
 				let message = format!("more than {maxFields} fields: the rest is ignored");
-				let diagnostic = self.repair("bibtex.limit", message);
-				self.report(diagnostic.inEntry(key.asStr()), at);
+				let diagnostic = self.buildRepair("bibtex.limit", message);
+				self.report(diagnostic.attachEntry(key.getStr()), at);
 				break;
 			}
-			if !isBibtexName(&name) {
+			if ! isBibtexName(&name) {
 				let base = repairBibtexName(&name, "field");
 				let mut safe = base.clone();
 				let mut n = 1;
@@ -568,22 +508,22 @@ impl Lowering<'_> {
 				}
 				names.insert(safe.clone());
 				let message = format!("{spelt:?} is not a field name; it is read as {safe:?}");
-				let diagnostic = self.repair("model.invalidFieldName", message);
-				self.report(diagnostic.inEntry(key.asStr()), at);
+				let diagnostic = self.buildRepair("model.invalidFieldName", message);
+				self.report(diagnostic.attachEntry(key.getStr()), at);
 				name = safe;
 			}
 			if added.contains(&name) {
 				// BibTeX, too, keeps the first.
 				let message = format!("field {name:?} is repeated: the first one is kept");
-				let diagnostic = self.repair("model.duplicateField", message);
-				self.report(diagnostic.inEntry(key.asStr()).inField(name), at);
+				let diagnostic = self.buildRepair("model.duplicateField", message);
+				self.report(diagnostic.attachEntry(key.getStr()).attachField(name), at);
 				continue;
 			}
-			let value = self.fieldValue(&name, &field.value);
+			let value = self._buildFieldValue(&name, &field.value);
 			// Name the entry and field in what was reported about the value.
 			for diagnostic in &mut self.diagnostics[start..] {
-				if diagnostic.entry().is_none() {
-					*diagnostic = diagnostic.clone().inEntry(key.asStr()).inField(name.as_str());
+				if diagnostic.getEntry().is_none() {
+					*diagnostic = diagnostic.clone().attachEntry(key.getStr()).attachField(name.as_str());
 				}
 			}
 			let Some(value) = value else { continue };
@@ -592,7 +532,7 @@ impl Lowering<'_> {
 					added.insert(name);
 					sources.push(i);
 				}
-				Err(error) => self.modelError(error, at),
+				Err(error) => self.reportModelError(error, at),
 			}
 		}
 		self.out.bibliography.push(entry);
@@ -601,7 +541,9 @@ impl Lowering<'_> {
 
 	/// Builds the citation key of an entry.
 	///
-	/// Under strict reading, a key the model rejects is an error. Under permissive reading, each white space, `,`, `{`, `}`, and byte-order mark in it becomes `_`, and an empty key becomes `entry` followed by the number of entries so far. The replacement is reported as a warning.
+	/// Under strict reading, a key the model rejects is an error.
+	/// Under permissive reading, each white space, `,`, `{`, `}`, and byte-order mark in it becomes `_`, and an empty key becomes `entry` followed by the number of entries so far.
+	/// The replacement is reported as a warning.
 	///
 	/// # Inputs
 	/// - `text`: the key as written.
@@ -609,13 +551,13 @@ impl Lowering<'_> {
 	///
 	/// # Output
 	/// Returns the [`CitationKey`], or `None` if the key is rejected, or if the replacement is still not a valid key.
-	fn key(&mut self, text: &str, at: usize) -> Option<CitationKey> {
+	fn _buildKey(&mut self, text: &str, at: usize) -> Option<CitationKey> {
 		let error = match CitationKey::new(text) {
 			Ok(key) => return Some(key),
 			Err(error) => error,
 		};
-		if !self.options.permissive {
-			self.modelError(error, at);
+		if ! self.options.permissive {
+			self.reportModelError(error, at);
 			return None;
 		}
 		let forbidden = |c: char| c.is_whitespace() || matches!(c, ',' | '{' | '}' | '\u{feff}');
@@ -624,14 +566,15 @@ impl Lowering<'_> {
 			safe = format!("entry{}", self.out.entries.len());
 		}
 		let message = format!("the key {text:?} is replaced by {safe:?}");
-		let diagnostic = Diagnostic::new(error.code(), Severity::Warning, message);
-		self.report(diagnostic.inEntry(safe.as_str()), at);
-		CitationKey::new(safe).ok()
+		let diagnostic = Diagnostic::new(error.getCode(), Severity::Warning, message);
+		self.report(diagnostic.attachEntry(safe.as_str()), at);
+		return CitationKey::new(safe).ok();
 	}
 
 	/// Builds the type of an entry, ignoring ASCII case.
 	///
-	/// Under strict reading, a type the model rejects is an error. Under permissive reading, the type is repaired, with `_` appended if it is a reserved name, and the replacement is reported as a warning.
+	/// Under strict reading, a type the model rejects is an error.
+	/// Under permissive reading, the type is repaired, with `_` appended if it is a reserved name, and the replacement is reported as a warning.
 	///
 	/// # Inputs
 	/// - `spelt`: the entry type as written, without `@`.
@@ -639,14 +582,14 @@ impl Lowering<'_> {
 	///
 	/// # Output
 	/// Returns the [`EntryType`], or `None` if the type is rejected, or if the repaired type is still not valid.
-	fn entryType(&mut self, spelt: &str, at: usize) -> Option<EntryType> {
+	fn _buildEntryType(&mut self, spelt: &str, at: usize) -> Option<EntryType> {
 		let name = spelt.to_ascii_lowercase();
 		let error = match EntryType::new(name.as_str()) {
 			Ok(kind) => return Some(kind),
 			Err(error) => error,
 		};
-		if !self.options.permissive {
-			self.modelError(error, at);
+		if ! self.options.permissive {
+			self.reportModelError(error, at);
 			return None;
 		}
 		let mut safe = repairBibtexName(&name, "misc");
@@ -654,41 +597,43 @@ impl Lowering<'_> {
 			safe.push('_');
 		}
 		let message = format!("entry type {spelt:?} is replaced by {safe:?}");
-		self.report(Diagnostic::new(error.code(), Severity::Warning, message), at);
-		EntryType::new(safe).ok()
+		self.report(Diagnostic::new(error.getCode(), Severity::Warning, message), at);
+		return EntryType::new(safe).ok();
 	}
 
 	/// Builds the value of a field.
 	///
-	/// In the `month` field, a bare month abbreviation not defined above is stored as text, so that it is written bare again. Name fields are split before they are decoded, since braces affect the split.
+	/// In the `month` field, a bare month abbreviation not defined above is stored as text, so that it is written bare again.
+	/// Name fields are split before they are decoded, since braces affect the split.
 	///
 	/// # Inputs
 	/// - `name`: the field name, in ASCII lower case.
 	/// - `value`: the value as written.
 	///
 	/// # Output
-	/// Returns the [`FieldValue`], or `None` if the model cannot hold it. The problem is recorded.
-	fn fieldValue(&mut self, name: &str, value: &Value) -> Option<FieldValue> {
-		let at = value.span().start;
+	/// Returns the [`FieldValue`], or `None` if the model cannot hold it.
+	/// The problem is recorded.
+	fn _buildFieldValue(&mut self, name: &str, value: &Value) -> Option<FieldValue> {
+		let at = value.getSpan().start;
 		// A bare month abbreviation is stored as text, and written bare again.
 		if name == "month"
 			&& let [part] = &value.parts[..]
 			&& part.kind == PartKind::Macro
 		{
-			let month = self.document.text()[part.span.clone()].to_ascii_lowercase();
-			if isMonth(&month) && !self.macros.defined.contains(&month) {
+			let month = self.document.getText()[part.span.clone()].to_ascii_lowercase();
+			if isMonth(&month) && ! self.macros.defined.contains(&month) {
 				self.macros.used.insert(month.clone());
 				return Some(FieldValue::Text(month));
 			}
 		}
-		let pieces = self.pieces(value, Place::Field);
-		if !self.options.nameFields.contains(name) {
-			return self.textValue(pieces, Place::Field, isTexField(name), at);
+		let pieces = self.buildPieces(value, Place::Field);
+		if ! self.options.nameFields.hasName(name) {
+			return self.buildTextValue(pieces, Place::Field, isTexField(name), at);
 		}
 		// Name strings are split before they are decoded, since braces affect the split.
-		match self.textValue(pieces, Place::Field, false, at)? {
-			FieldValue::Text(line) => self.names(name, &line, at),
-			expression => Some(expression),
+		match self.buildTextValue(pieces, Place::Field, false, at)? {
+			FieldValue::Text(line) => return self._buildNameList(name, &line, at),
+			expression => return Some(expression),
 		}
 	}
 
@@ -700,25 +645,163 @@ impl Lowering<'_> {
 	/// - `at`: the byte offset of the value, for diagnostics.
 	///
 	/// # Output
-	/// Returns the [`NameList`] as a [`FieldValue`], or `None` if the name list cannot be parsed. The problems of parsing are recorded as diagnostics at `at`.
-	fn names(&mut self, field: &str, line: &str, at: usize) -> Option<FieldValue> {
+	/// Returns the [`NameList`] as a [`FieldValue`], or `None` if the name list cannot be parsed.
+	/// The problems of parsing are recorded as diagnostics at `at`.
+	fn _buildNameList(&mut self, field: &str, line: &str, at: usize) -> Option<FieldValue> {
 		let options = NameOptions { permissive: self.options.permissive, warnAmbiguous: false };
-		let location = self.document.location(at);
+		let location = self.document.getLocation(at);
 		let diagnostics = &mut self.diagnostics;
 		let list = parseBibtexNameList(field, line, options, |severity, code, message| {
-			diagnostics.push(Diagnostic::new(code, severity, message).at(location));
+			diagnostics.push(Diagnostic::new(code, severity, message).attachLocation(location));
 		})?;
-		let people = list.names().iter().map(decodePerson).collect();
-		Some(NameList::new(people, list.isTruncated()).into())
+		let people = list.getNames().iter().map(decodePerson).collect();
+		return Some(NameList::new(people, list.isTruncated()).into());
 	}
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//                                            lowering                                           //
+// --------------------------------------------------------------------------------------------- //
+
+
+/// Lowers a document to the model, with the diagnostics of the reading before it.
+///
+/// The blocks are visited in file order, so a reference sees only the definitions above it.
+///
+/// # Inputs
+/// - `document`: the document to lower.
+/// - `options`: the reading options.
+/// - `diagnostics`: the diagnostics of the reading, which come first in the result.
+///
+/// # Output
+/// Returns the [`Lowered`] bibliography, with all the diagnostics.
+///
+/// # Errors
+/// Returns [Failure] with all the diagnostics if any of them has error severity.
+pub(super) fn lower(document: &SourceDocument, options: &ParseOptions, diagnostics: Vec<Diagnostic>) -> Result<Parsed<Lowered>, Failure> {
+	let mut lowering = Lowering { document, options, diagnostics, macros: Macros::default(), undecoded: _collectUndecodedMacros(document, options), out: Lowered { bibliography: Bibliography::new(), entries: Vec::new(), strings: Vec::new(), preambles: Vec::new(), comments: Vec::new(), renamed: Vec::new(), document: fingerprint(document.getText()) } };
+	lowering._collectMacroNames();
+	for (index, block) in document.getBlocks().iter().enumerate() {
+		let at = block.span.start;
+		match &block.kind {
+			BlockKind::Free => lowering._reportFreeText(at, &document.getText()[block.span.clone()]),
+			BlockKind::Comment { body } => lowering._lowerComment(index, at, body.clone()),
+			BlockKind::Preamble { value } => lowering._lowerPreamble(index, value),
+			BlockKind::String { name, value } => {
+				lowering._lowerDefinition(index, name.start, &document.getText()[name.clone()], value);
+			}
+			BlockKind::Entry(entry) => lowering._lowerEntry(index, entry),
+			BlockKind::Malformed => {}
+		}
+	}
+	let Lowering { mut diagnostics, out, .. } = lowering;
+	diagnostics.extend(out.bibliography.findCollisions());
+	if diagnostics.iter().any(|d| d.getSeverity() == Severity::Error) {
+		return Err(Failure { diagnostics });
+	}
+	return Ok(Parsed { value: out, diagnostics });
+}
+
+/// Finds the macros that are used, directly or through other definitions, where TeX decoding would change their meaning.
+///
+/// These are the macros of a preamble, of a name field, or of a field that is not TeX-decoded.
+/// Decoding their definitions would change TeX code, how a name splits, or a URL.
+///
+/// # Inputs
+/// - `document`: the document to scan.
+/// - `options`: the reading options, which give the name fields.
+///
+/// # Output
+/// Returns the names of those macros, in ASCII lower case.
+fn _collectUndecodedMacros(document: &SourceDocument, options: &ParseOptions) -> HashSet<String> {
+	let text = document.getText();
+	let mut found = HashSet::new();
+	let add = |value: &Value, found: &mut HashSet<String>| {
+		for part in value.parts.iter().filter(|p| p.kind == PartKind::Macro) {
+			found.insert(text[part.span.clone()].to_ascii_lowercase());
+		}
+	};
+	// References point backwards, so one pass in reverse follows the definitions.
+	for block in document.getBlocks().iter().rev() {
+		match &block.kind {
+			BlockKind::Preamble { value } => add(value, &mut found),
+			BlockKind::String { name, value } => {
+				if found.contains(&text[name.clone()].to_ascii_lowercase()) {
+					add(value, &mut found);
+				}
+			}
+			BlockKind::Entry(entry) => {
+				for field in &entry.fields {
+					let name = text[field.name.clone()].to_ascii_lowercase();
+					if options.nameFields.hasName(&name) || ! isTexField(&name) {
+						add(&field.value, &mut found);
+					}
+				}
+			}
+			_ => {}
+		}
+	}
+	return found;
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                            decoding                                           //
+// --------------------------------------------------------------------------------------------- //
+
+
+/// Replaces each run of white space with one space, as in BibTeX.
+///
+/// # Inputs
+/// - `text`: the text to compress.
+///
+/// # Output
+/// Returns the text with every run of ASCII white space replaced by a single space.
+pub(super) fn compress(text: &str) -> String {
+	let mut out = String::with_capacity(text.len());
+	let mut space = false;
+	for c in text.chars() {
+		let isSpace = c.is_ascii_whitespace();
+		if ! isSpace {
+			out.push(c);
+		} else if ! space {
+			out.push(' ');
+		}
+		space = isSpace;
+	}
+	return out;
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Decodes the TeX in each part of a name.
+///
+/// # Inputs
+/// - `person`: the name to decode.
+///
+/// # Output
+/// Returns the name with its parts decoded.
+/// If the decoded parts do not make a valid name, returns a copy of `person` as it was.
+pub(super) fn decodePerson(person: &Person) -> Person {
+	let decoded = match person {
+		Person::Literal(name) => Person::buildLiteral(decodeBibtex(name.getStr())),
+		Person::Personal(name) => Person::buildPersonal(decodeBibtex(name.getFamily()), name.getGiven().map(decodeBibtex), name.getPrefix().map(decodeBibtex), name.getSuffix().map(decodeBibtex)),
+	};
+	return decoded.unwrap_or_else(|_| person.clone());
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Decodes the text pieces of one value, whose math may run from one piece to another.
 ///
 /// The math contexts are found across all the text pieces together, so a math span that starts in one piece and ends in another is decoded as math.
 ///
 /// # Inputs
-/// - `pieces`: the pieces of the value, which are decoded in place. Macros are left as they are.
+/// - `pieces`: the pieces of the value, which are decoded in place.
+///   Macros are left as they are.
 pub(super) fn decodePieces(pieces: &mut [Piece]) {
 	let texts: Vec<&str> = pieces
 		.iter()
@@ -727,7 +810,7 @@ pub(super) fn decodePieces(pieces: &mut [Piece]) {
 			Piece::Macro(_) => None,
 		})
 		.collect();
-	let mut contexts = mathContexts(&texts).into_iter();
+	let mut contexts = findMathContexts(&texts).into_iter();
 	for piece in pieces {
 		if let Piece::Text(text) = piece
 			&& let Some(context) = contexts.next()
@@ -736,3 +819,6 @@ pub(super) fn decodePieces(pieces: &mut [Piece]) {
 		}
 	}
 }
+
+
+// --------------------------------------------------------------------------------------------- //

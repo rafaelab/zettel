@@ -1,0 +1,108 @@
+== sort by year, newest first
+@proceedings{oxford2,
+@inproceedings{icrc1900a,
+@book{Ginzburg:1969,
+@article{wavemechanics,
+@phdthesis{finsler-thesis,
+@article{einstein1905a,
+== sort by author
+@inproceedings{icrc1900a,
+@article{einstein1905a,
+@phdthesis{finsler-thesis,
+@book{Ginzburg:1969,
+@article{wavemechanics,
+@proceedings{oxford2,
+== sort by type, then year
+@article{einstein1905a,
+@article{wavemechanics,
+@book{Ginzburg:1969,
+@inproceedings{icrc1900a,
+@phdthesis{finsler-thesis,
+@proceedings{oxford2,
+== search: two terms, both required
+@article{wavemechanics,
+== search: one field, diacritics ignored
+@article{wavemechanics,
+== search: entry type and field
+@article{einstein1905a,
+@article{wavemechanics,
+== search: one whole name
+@proceedings{oxford2,
+== search: nothing found is not an error
+exit 0
+== get by key
+@phdthesis{finsler-thesis,
+	author = {Finsler, Paul},
+	title = {Über Kurven und Flächen in allgemeinen Räumen},
+	type = {Dissertation},
+	address = {Göttingen, Germany},
+	school = {Universität Göttingen},
+	year = {1918}
+}
+== get: keep TeX accents
+@phdthesis{finsler-thesis,
+	author = {Finsler, Paul},
+	title = {\"Uber Kurven und Fl{\"a}chen in allgemeinen R{\"a}umen},
+	type = {Dissertation},
+	address = {G{\"o}ttingen, Germany},
+	school = {Universit{\"a}t G{\"o}ttingen},
+	year = {1918}
+}
+== get by position, as YAML
+schemaVersion: 1
+entries:
+- key: "einstein1905a"
+  type: "article"
+  fields:
+    author:
+    - family: "Einstein"
+      given: "A."
+    title: "Zur Elektrodynamik bewegter Körper"
+    doi: "10.1002/andp.19053221004"
+    number: "10"
+    pages: "891–921"
+    volume: "322"
+    adsurl: "https://ui.adsabs.harvard.edu/abs/1905AnP...322..891E"
+    journal: "Annalen der Physik"
+    month: "01"
+    year: "1905"
+== get: keys are case-sensitive
+error[get.notFound]: no entry has the key "ginzburg:1969"
+exit 1
+== keys: non-conforming (default)
+info[cli.renamed]: citations to "wavemechanics" should now use "schrodinger1926a" (entry at position 1)
+info[cli.renamed]: citations to "Ginzburg:1969" should now use "ginzburg1969a" (entry at position 2)
+info[cli.renamed]: citations to "finsler-thesis" should now use "finsler1918a" (entry at position 4)
+info[cli.renamed]: citations to "oxford2" should now use "entry1981a" (entry at position 5)
+@article{einstein1905a,
+@article{schrodinger1926a,
+@book{ginzburg1969a,
+@inproceedings{icrc1900a,
+@phdthesis{finsler1918a,
+@proceedings{entry1981a,
+== rename map
+wavemechanics -> schrodinger1926a
+Ginzburg:1969 -> ginzburg1969a
+finsler-thesis -> finsler1918a
+oxford2 -> entry1981a
+== keys: a second run renames nothing
+identical
+== keys: all
+info[cli.renamed]: citations to "wavemechanics" should now use "schrodinger1926a" (entry at position 1)
+info[cli.renamed]: citations to "Ginzburg:1969" should now use "ginzburg1969a" (entry at position 2)
+info[cli.renamed]: citations to "icrc1900a" should now use "axford1977a" (entry at position 3)
+info[cli.renamed]: citations to "finsler-thesis" should now use "finsler1918a" (entry at position 4)
+info[cli.renamed]: citations to "oxford2" should now use "entry1981a" (entry at position 5)
+@article{einstein1905a,
+@article{schrodinger1926a,
+@book{ginzburg1969a,
+@inproceedings{axford1977a,
+@phdthesis{finsler1918a,
+@proceedings{entry1981a,
+== keys: one entry, avoiding a key used elsewhere
+info[cli.renamed]: citations to "finsler-thesis" should now use "finsler1918b" (entry at position 4)
+== keys: one entry, chosen key
+info[cli.renamed]: citations to "oxford2" should now use "isham:qg2" (entry at position 5)
+== keys: a chosen key that is taken
+error[key.taken]: the key einstein1905a is in use
+exit 1

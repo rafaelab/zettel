@@ -1,4 +1,5 @@
-//! The subcommands. Each handler turns its arguments into one core request, or into a few of them for the `.aux` and `.bbl` files, and leaves the rest to `job`.
+//! The subcommands.
+//! Each handler turns its arguments into one core request, or into a few of them for the `.aux` and `.bbl` files, and leaves the rest to `job`.
 
 mod aux;
 mod bibliography;
@@ -10,14 +11,19 @@ use zettel_core::{Diagnostic, Failure};
 
 use crate::cli::{Cli, Command};
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// What a run has reported so far, and the file that its locations refer to.
 ///
+/// `diagnostics` holds what has been reported, in order.
 /// `source` is the single input file, when there is one, for the locations of diagnostics.
 #[derive(Debug, Default)]
 pub struct Session {
 	pub diagnostics: Vec<Diagnostic>,
 	pub source: Option<String>,
 }
+
 
 impl Session {
 	/// Records `diagnostic` in the session.
@@ -29,6 +35,9 @@ impl Session {
 	}
 }
 
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Carries out the subcommand of `cli`.
 ///
 /// # Inputs
@@ -41,7 +50,7 @@ impl Session {
 /// # Errors
 /// Returns the [Failure] of the handler when the subcommand fails.
 pub fn dispatch(cli: &Cli, session: &mut Session) -> Result<(), Failure> {
-	match &cli.command {
+	return match &cli.command {
 		Command::Convert(args) => bibliography::convert(args, session),
 		Command::Validate(args) => bibliography::validate(args, session),
 		Command::Normalise(args) => bibliography::normalise(args, session),
@@ -49,14 +58,17 @@ pub fn dispatch(cli: &Cli, session: &mut Session) -> Result<(), Failure> {
 		Command::Search(args) => bibliography::search(args, session),
 		Command::Get(args) => bibliography::get(args, session),
 		Command::Merge(args) => bibliography::merge(args, session),
-		Command::Duplicates(args) => bibliography::duplicates(args, session),
+		Command::Duplicates(args) => bibliography::runDuplicates(args, session),
 		Command::Deduplicate(args) => bibliography::deduplicate(args, session),
-		Command::Keys(args) => bibliography::keys(args, session),
-		Command::Aux(args) => aux::aux(args, session),
-		Command::Bbl(args) => aux::bbl(args, session),
-		Command::Cited(args) => aux::cited(args, session),
-		Command::BblKeys(args) => aux::bblKeys(args, session),
+		Command::Keys(args) => bibliography::runKeys(args, session),
+		Command::Aux(args) => aux::runAux(args, session),
+		Command::Bbl(args) => aux::runBbl(args, session),
+		Command::Cited(args) => aux::runCited(args, session),
+		Command::BblKeys(args) => aux::runBblKeys(args, session),
 		#[cfg(feature = "fetch")]
 		Command::Fetch(args) => fetch::fetch(args, &crate::transport::Http::new(), session),
-	}
+	};
 }
+
+
+// --------------------------------------------------------------------------------------------- //
