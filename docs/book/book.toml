@@ -10,6 +10,7 @@ create-missing = false
 
 [output.html]
 no-section-label = false
+site-url = "/zettel/"
 
 [output.html.fold]
 enable = false
