@@ -1,6 +1,19 @@
-//! BibTeX: lossless parser, lowering to the model, and writer.
+//! BibTeX: reading `.bib` files, and writing them.
 //!
-//! [`parseSource`] gives a [`SourceDocument`], the file as written; [`SourceDocument::lower`] gives the semantic model of it, with the block each item comes from.
+//! If you want the entries of a file, or want to write a bibliography as BibTeX, use [`parse`](crate::parse) and [`render`](crate::render), and skip this module.
+//!
+//! Come here to change a file while leaving the rest of it as its author wrote it.
+//! A `.bib` file holds more than the model does: the text between entries, the order of the blocks, the choice of braces or quotes.
+//! So reading happens in two steps, and you can stop after the first.
+//!
+//! 1. [`parseSource`] gives a [`SourceDocument`]: the file as written, divided into [`Block`]s.
+//! 2. [`SourceDocument::lower`] gives a [`Lowered`]: the model of that file, with the block that each item comes from.
+//!    "Lowering" means this translation from the text as written to what it means.
+//!
+//! To write, give a list of [`Edit`]s to [`SourceDocument::edit`], which changes those places and no others, or call [`SourceDocument::format`] to lay out the whole file anew.
+//!
+//! Reading order: [`SourceDocument`], [`Block`], [`Lowered`], [`Edit`].
+//! The rest of this page is the detail that you need when you write text into a file yourself.
 //!
 //! # Contract with the writer
 //!
@@ -94,7 +107,7 @@ pub(crate) fn isTexField(name: &str) -> bool {
 /// - `text`: the input, as written.
 /// - `blocks`: the blocks that cover `text`, contiguous and in order.
 /// - `lines`: offsets of the line starts, the first being `0`.
-/// - `chars`: the number of characters before every [`chunkSize`]th byte, so that locating an offset takes bounded time.
+/// - `chars`: the number of characters before every `chunkSize`th byte, so that locating an offset takes bounded time.
 #[derive(Debug, Clone)]
 pub struct SourceDocument {
 	text: String,

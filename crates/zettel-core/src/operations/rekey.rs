@@ -1,4 +1,10 @@
-//! Assigns generated citation keys to the entries of a bibliography.
+//! Giving generated citation keys to the entries of a bibliography.
+//!
+//! [`generateKeys`] changes the keys in place, rewrites the `crossref` and `xdata` fields that name them, and returns each old and new key.
+//! [`KeyOptions`] says which entries are concerned: by default, those whose key does not already have the generated form.
+//! The form of the keys is described in [`keys`](super::keys).
+//!
+//! Citations in your `.tex` files are not touched: update them from the returned list.
 
 use std::collections::{HashMap, HashSet};
 

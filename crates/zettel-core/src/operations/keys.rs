@@ -1,8 +1,11 @@
-//! Citation keys generated from an entry, ported from Zettel.jl `src/keys.jl`.
+//! Citation keys built from an entry, ported from Zettel.jl `src/keys.jl`.
 //!
-//! A generated key is a base token, a four-digit year and a letter from `a` to `z`, as in `fermi2024a`.
+//! A generated key is a base token, a four-digit year, and a letter from `a` to `z`, as in `fermi2024a`.
 //! The base is the collaboration token when the entry has a collaboration and no truthy `onbehalf` field; otherwise it is the surname of the first author.
 //! Keys are compared without regard to case, as BibTeX compares them, so `Fermi2024A` is taken by `fermi2024a`.
+//!
+//! This module deals with one key at a time: start at [`generateKey`], with the keys already in use in a [`KeySet`].
+//! To rename the entries of a whole bibliography, and the references between them, use [`rekey`](super::rekey).
 //!
 //! The crate does no file access, so the search for attachments (`matchingKeyFiles`) is not ported here.
 

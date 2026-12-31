@@ -1,5 +1,8 @@
-//! Lookup by key and text search.
+//! Searching the entries for text.
 //! Nothing is changed.
+//!
+//! [`search()`](search()) takes [`SearchOptions`], made of [`Term`]s and an optional entry type, and returns the positions of the entries that match all of them.
+//! To fetch one entry by its key, use [`Bibliography::get`](crate::Bibliography::get) instead.
 
 use serde::{Deserialize, Serialize};
 

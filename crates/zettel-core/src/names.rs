@@ -1,6 +1,15 @@
-//! Splitting and parsing of names, following BibTeX (docs/design/model.md section 3.3).
+//! Names: splitting a list of authors into persons, and each name into its parts (docs/design/model.md section 3.3).
 //!
-//! Parts keep their TeX spelling and braces: decoding is the business of the readers.
+//! BibTeX writes several authors in one field, separated by `and`, and accepts each name in more than one order (`Paul Finsler` or `Finsler, Paul`).
+//! This module reads them as BibTeX does, into family name, given name, prefix (such as "von"), and suffix (such as "Jr").
+//!
+//! The readers call it for you, so you need it only for names that come from elsewhere.
+//!
+//! - [`parseNameList`]: a whole field, giving a [`NameList`]. Start here.
+//! - [`splitNames`] and [`parseName`]: the two steps separately.
+//! - [`formatName`] and [`spellName`]: the way back, from a [`Person`] to text.
+//!
+//! Parts keep their TeX spelling and braces: turning TeX into letters is the business of the readers.
 
 use crate::{ModelError, NameList, Person, PersonalName, Severity};
 

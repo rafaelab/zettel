@@ -1,17 +1,23 @@
-//! DOI metadata from Crossref and DataCite, ported from `src/dataSources.jl` of Zettel.jl.
+//! Gets the description of a publication from its DOI, its permanent identifier, by asking Crossref or DataCite.
+//! The code is ported from `src/dataSources.jl` of Zettel.jl.
 //!
-//! The crate has no HTTP client and does no network access.
-//! It has three separate steps:
+//! The crate does not connect to the network itself, and contains no HTTP client.
+//! You supply the part that does, so the rest can be used and tested without a connection.
+//! The work has three steps:
 //!
-//! 1. [`buildRequest`] gives the URL and headers of the request;
-//! 2. a [`Transport`], supplied by the caller, sends it;
+//! 1. [`buildRequest`] gives the address (URL) and the headers of the request;
+//! 2. a [`Transport`], which the caller provides, sends it and returns the answer;
 //! 3. [`parseResponse`] turns the body of the answer into an [`Entry`].
 //!
-//! [`fetch`] runs the three in order.
-//! No contact address or other personal data is sent, and no environment variable is read.
+//! [`fetch`] runs the three in order, and is what most callers need.
+//! It also warns when the record names another DOI than the one asked for.
 //!
-//! Text is kept as the provider gives it, apart from trimming and the decoding of XML character references.
-//! Journal names, months, and field order are not normalised.
+//! No contact address or other personal data is added to a request, and the crate reads no environment variable.
+//! A caller may add a Crossref Plus token through [`RequestOptions`].
+//!
+//! Text is kept as the provider gives it, apart from trimming spaces and decoding XML character references such as `&amp;`.
+//! Journal names, months, and field order are therefore not made uniform; `zettel normalise` can tidy months and field order afterwards.
+//! The citation key of an entry is the first family name followed by the year, and it may clash with a key that you already have.
 
 #![forbid(unsafe_code)]
 

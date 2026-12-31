@@ -9,7 +9,9 @@
 
 ### Documentation
 
-- Added a guide to every command of `zettel` (`docs/cli.md`, also `zettel_core::cli`).
+- Added a guide in book form (`docs/book`, built with mdBook): getting started, the main ideas, one chapter per task, a reference, and chapters for programmers.
+- The book replaces `docs/cli.md` and the pages `zettel_core::cli` and `zettel_core::examples` of the Rust reference; the example `README.md` files are now short.
+- Rewrote the text of `zettel --help` in plain language.
 
 ### Fixes
 

@@ -1,5 +1,7 @@
-//! Explicit normalisation of months, journal macros, field order, and empty fields.
-//! Every change is reported.
+//! Tidying values that are written in different ways: months, journal abbreviations such as `\apj`, the order of fields, and empty fields.
+//!
+//! Nothing is normalised unless you ask for it.
+//! Choose in [`NormaliseOptions`] and call [`normalise()`](normalise()), which changes the bibliography in place and reports every change.
 
 use serde::{Deserialize, Serialize};
 

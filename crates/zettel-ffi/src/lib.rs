@@ -1,11 +1,20 @@
-//! C ABI of zettel: the five functions declared in `include/zettel.h`, which documents the contract for C callers.
+//! The C interface of zettel: it lets programs written in C, or in any language that can call C, use the same code as the `zettel` program.
 //!
-//! The crate only translates between C and `zettel-core`.
-//! All `unsafe` code is here, in the functions that read the caller's pointers and in [`zettelResultFree`].
+//! If you call the library, start with `include/zettel.h`, which declares the five functions and states the rules that a caller must follow.
+//! The guide has a complete program in its chapter on calling zettel from C.
+//! This page is for those who change the interface.
 //!
-//! - No panic crosses the boundary: every function catches it, and the work runs on a thread of its own, whose panics come back as values. Allocation failure aborts the process and cannot be caught.
-//! - Input is limited to [`maxInputLength`] bytes, and the work runs on a stack of `workerStack` bytes, so that the depth that `zettel-core` allows for nested input does not depend on the stack of the caller.
-//! - The library has no shared mutable state, so concurrent calls are safe.
+//! The crate holds no bibliography logic of its own.
+//! It turns the caller's pointers into Rust values, hands them to `zettel-core`, and turns the answer into buffers that C can read.
+//! Since the compiler cannot check what a C caller passes in, this needs `unsafe` code, that is, code whose correctness rests on rules that people must keep.
+//! It is all in the functions that read the caller's pointers and in those that release memory, such as [`zettelResultFree`].
+//!
+//! What a caller can rely on:
+//!
+//! - A failure inside the library comes back as a result, never as a Rust panic (an abrupt stop) crossing into C. The work runs on a thread of its own, whose panics come back as values. Running out of memory is the exception: it ends the process and cannot be caught.
+//! - An input may have at most [`maxInputLength`] bytes.
+//! - The work runs on a stack of `workerStack` bytes, so that how deeply nested an input may be does not depend on the stack of the caller.
+//! - The library has no shared mutable state, so several threads may call it at once.
 
 // Without unwinding, `catch_unwind` cannot hold a panic back from the caller.
 #[cfg(panic = "abort")]

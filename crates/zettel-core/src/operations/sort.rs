@@ -1,4 +1,8 @@
-//! Stable sorting of the entries.
+//! Putting the entries of a bibliography in order.
+//!
+//! [`sort()`](sort()) sorts in place by the criteria in [`SortOptions`], by default the citation key.
+//! The sort is stable: entries that compare as equal keep their order.
+//! An entry named by the `crossref` field of another stays after it, because classic BibTeX requires that.
 
 use std::cmp::Ordering;
 

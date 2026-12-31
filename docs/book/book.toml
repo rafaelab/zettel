@@ -1,0 +1,15 @@
+[book]
+title = "zettel: a guide"
+description = "Check, convert, tidy, and merge bibliographies"
+language = "en-GB"
+src = "src"
+
+[build]
+build-dir = "../../target/book"
+create-missing = false
+
+[output.html]
+no-section-label = false
+
+[output.html.fold]
+enable = false

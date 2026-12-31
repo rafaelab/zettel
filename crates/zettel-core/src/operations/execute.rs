@@ -1,4 +1,12 @@
-//! The request and response protocol behind `zettelExecute` and the CLI.
+//! One function for every operation: the request and response protocol behind the `zettel` program and the C function `zettelExecute`.
+//!
+//! Use it when the operation is chosen while your program runs, or when requests arrive as JSON.
+//! To call one operation from Rust, its own module (see [`operations`](super)) is more direct.
+//!
+//! Start at [`Request`]: build one with [`Request::new`], or read its JSON form with [`Request::parseJson`].
+//! Then call [`execute()`](execute()), which returns a [`Response`].
+//!
+//! # The request
 //!
 //! A request reads one bibliography, or several to merge, does one operation, and writes the result in the requested format.
 //! It is a JSON object:
@@ -37,7 +45,7 @@
 //! | `parseBbl` | `bbl` (required); no input | none | `keys` |
 //! | `extractCited` | `bbl` (required) | the cited entries, in citation order | `matches`, `absent` |
 //!
-//! The first three write no bibliography and take no `output` member.
+//! `parseAux`, `renderBbl`, and `parseBbl` write no bibliography and take no `output` member.
 //! No file is read: `aux` and `bbl` are file contents, and `files` gives those that `\@input` names.
 //!
 //! `search` and `get` keep the `@string` definitions, preambles, and comments, so that their output stands alone.
@@ -47,6 +55,8 @@
 //! BibTeX output is canonical.
 //! `render` of one BibTeX input to BibTeX reformats the file: `%` lines, other text outside commands, and `@comment` blocks are kept, the blocks stay in their order (except that a `crossref` parent moves after its children), and no loss of free text is reported; see [`SourceDocument::format`](crate::SourceDocument::format).
 //! Every other operation that writes BibTeX does not keep free text, and reading reports it.
+//!
+//! # The response
 //!
 //! The response is `{"protocolVersion", "output", "report", "diagnostics"}`, where absent parts are left out and a diagnostic is `{"code", "severity", "message", "location", "entry", "field"}`.
 //! A request that produces no result gives a [`Failure`], written by [`encodeFailure`] as `{"protocolVersion", "diagnostics"}`.

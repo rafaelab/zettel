@@ -1,7 +1,14 @@
-//! JSON reader and writer, and the version 1 layout (docs/design/model.md section 4).
+//! The JSON reader and writer (docs/design/model.md section 4).
 //!
-//! The layouts are defined on [`Node`], a format-neutral tree that keeps member order and repeated members.
-//! Another format reads by building a `Node` and calling [`parseNode`], and writes by emitting the result of [`encodeNode`].
+//! Use [`parse`](crate::parse) and [`render`](crate::render) with [`Format::Json`](crate::Format::Json).
+//! There is nothing else here to call.
+//!
+//! Two layouts are read, and either can be written, as [`Profile`] says.
+//!
+//! - Version 1, the default: an object with `schemaVersion` that holds the whole bibliography. `schemas/zettel-v1.schema.json` in the repository describes it.
+//! - The layout of Zettel.jl 2.x: a bare list of entries. It holds less than version 1.
+//!
+//! The layouts are defined on `Node`, an internal tree that does not depend on the format and that keeps member order and repeated members.
 
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashSet};

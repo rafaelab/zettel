@@ -1,4 +1,10 @@
-//! Detection of entries that describe one work, and, separately, their resolution.
+//! Entries that describe one work: finding them, and, separately, resolving them.
+//!
+//! 1. [`findDuplicates`] only reports. It returns each [`DuplicateGroup`] with the reasons for it. Start here, and look at the groups.
+//! 2. [`deduplicate()`](deduplicate()) resolves the groups as a [`DuplicatePolicy`] says, and returns a new bibliography together with what was removed.
+//!
+//! [`DetectOptions`] sets how alike two titles must be.
+//! The match is a judgement from the data, so it can be wrong in either direction: check what was removed.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 

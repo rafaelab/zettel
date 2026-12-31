@@ -1,4 +1,7 @@
-//! Concatenation of bibliographies, with a stated policy for keys that collide.
+//! Joining several bibliographies into one, with a stated policy for keys that collide.
+//!
+//! [`merge()`](merge()) takes the bibliographies and a [`ConflictPolicy`], which says what to do when different entries share a key, and returns a [`Merged`].
+//! It compares keys, not works: to find the same work under two keys, run [`deduplicate`](super::deduplicate) on the result.
 //!
 //! What an input means is kept: an `@string` name that another input defines differently, or uses without defining, is renamed.
 

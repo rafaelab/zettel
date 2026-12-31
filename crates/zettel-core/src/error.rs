@@ -1,4 +1,20 @@
-//! Errors and diagnostics.
+//! Errors and diagnostics: how the crate tells you that something is wrong.
+//!
+//! A [`Diagnostic`] is one report.
+//! It has a code that stays the same (such as `bibtex.syntax`), a [`Severity`], a message for people, and, where known, the [`Location`] in the input, the entry, and the field.
+//! Act on the code, and show the message.
+//!
+//! Functions that read, write, or operate hand reports back in one of two ways.
+//!
+//! - [`Parsed`]: there is a result, and `diagnostics` lists what was noticed while producing it.
+//! - [`Failure`]: there is no result, and `diagnostics` says why.
+//!
+//! [`ModelError`] is narrower: it is what you get when you build or change an entry in a way that the model does not allow, such as a key with a space in it.
+//!
+//! Reading order: [`Diagnostic`], then [`Parsed`] and [`Failure`], then [`ModelError`].
+//!
+//! Before you write over a file that was read, ask each diagnostic [`Diagnostic::isDiscardingInput`].
+//! A `true` answer means that part of the file is not in the model, and would be lost.
 
 use std::fmt;
 

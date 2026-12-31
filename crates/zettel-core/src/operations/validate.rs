@@ -1,5 +1,9 @@
-//! Checks of a bibliography.
+//! Checking a bibliography.
 //! Nothing is changed.
+//!
+//! [`validate()`](validate()) returns a list of [`Diagnostic`]s, such as repeated keys, braces that do not balance, or a `crossref` that names no entry.
+//! Those of severity [`Error`](crate::Severity::Error) are the ones that make a file invalid.
+//! It checks a bibliography that has been read: problems of the file text itself are reported by [`parse`](crate::parse).
 
 use std::collections::{HashMap, HashSet};
 

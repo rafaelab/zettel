@@ -1,7 +1,13 @@
-//! YAML reader and writer (docs/design/model.md section 4.4).
-//! YAML holds the tree of the JSON layouts: the reader builds a [`Node`] and hands it to [`parseNode`], and the writer emits the result of [`encodeNode`].
+//! The YAML reader and writer (docs/design/model.md section 4.4).
 //!
-//! Reading uses the parser of serde-saphyr (`serde_saphyr::granit_parser`) rather than its typed deserializer.
+//! Use [`parse`](crate::parse) and [`render`](crate::render) with [`Format::Yaml`](crate::Format::Yaml).
+//! There is nothing else here to call.
+//!
+//! YAML holds the same two layouts as JSON, described in [`json`](super::json).
+//! The reader builds the tree that the JSON code works on, and the writer emits it.
+//!
+//! Values keep the spelling that they have in the file.
+//! This is why reading uses the parser of serde-saphyr (`serde_saphyr::granit_parser`) rather than its typed deserializer.
 //! The typed deserializer resolves plain scalars with YAML 1.1 rules: `no` becomes `false`, `01` becomes `1.0`, and `1.10` becomes `1.1`.
 //! It also loses the source text, which the model needs, because a plain scalar in a string position is its literal text.
 //! Writing uses serde-saphyr's serializer, which double-quotes strings.

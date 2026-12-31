@@ -20,14 +20,15 @@ use zettel_core::operations::rekey::Scope;
 
 const exitStatus: &str = "\
 Exit status:
-  0  success
-  1  invalid data: a file cannot be read as its format, or the operation fails
-  2  usage error: bad arguments, or a request the core rejects as malformed
-  3  conversion blocked: the loss policy refuses it (see --allow-loss)
-  4  input or output failure: a file cannot be read or written, or a DOI provider cannot be reached or refuses
+- 0  success
+- 1  the data are wrong, or the job could not be done
+- 2  the command was not typed correctly
+- 3  stopped, because information would be lost (see --allow-loss)
+- 4  a file could not be read or written, or a DOI service could not be reached or refused the request
 
-Output files are written atomically, and only when the operation succeeds.
-An input is replaced only with --in-place.";
+Your input files are changed only with --in-place.
+A file named with -o is written whole or not at all.
+Only convert, from .bib to .bib, keeps the text written between entries.";
 
 
 // --------------------------------------------------------------------------------------------- //
@@ -37,12 +38,15 @@ An input is replaced only with --in-place.";
 #[command(
 	name = "zettel",
 	version,
-	about = "Convert, check and edit bibliographies in BibTeX, JSON and YAML",
+	about = "Check, tidy, convert, and merge bibliography files (BibTeX, JSON, and YAML)",
 	after_help = exitStatus
 )]
 pub struct Cli {
-	/// How diagnostics are written to standard error.
-	#[arg(long, global = true, value_name = "MODE", value_enum, default_value_t = DiagnosticsMode::Text)]
+	/// How to show warnings and errors
+	///
+	/// They are printed apart from the result.
+	/// Saving the result in a file therefore leaves them out of it.
+	#[arg(verbatim_doc_comment, long, global = true, value_name = "MODE", value_enum, default_value_t = DiagnosticsMode::Text)]
 	pub diagnostics: DiagnosticsMode,
 
 	#[command(subcommand)]
@@ -55,43 +59,135 @@ pub struct Cli {
 /// The subcommands.
 #[derive(Debug, Subcommand)]
 pub enum Command {
-	/// Convert a bibliography to another format (`format` is an alias).
+	/// Change a bibliography to another format
 	///
-	/// Without `--to`, the format is that of the output file, or else of the input.
-	/// BibTeX to BibTeX reformats the file and keeps its comments and free text.
-	#[command(visible_alias = "format")]
+	/// The formats are BibTeX (.bib), JSON (.json), and YAML (.yaml).
+	/// The new format follows the ending of the -o file name, or use --to.
+	/// From BibTeX to BibTeX, the layout is tidied and comments are kept.
+	///
+	/// Example: zettel convert refs.bib -o refs.json
+	#[command(verbatim_doc_comment, visible_alias = "format")]
 	Convert(ConvertArgs),
-	/// Check a bibliography.
-	/// Prints `{"valid": ...}` and exits 1 when it is not valid.
+
+	/// Check a bibliography for problems, without changing it
+	///
+	/// Prints {"valid": true} or {"valid": false}, and the problems found.
+	/// When the file is not valid, the exit status is 1.
+	///
+	/// Example: zettel validate refs.bib
+	#[command(verbatim_doc_comment)]
 	Validate(ValidateArgs),
-	/// Normalise journals, months, field order, or empty fields.
+
+	/// Make journal names, months, or field order uniform
+	///
+	/// A field is one item of an entry, such as its title or its year.
+	/// Choose what to tidy: --journals, --months, --field-order, --drop-empty.
+	/// Without any of them, only the layout of the file changes.
+	///
+	/// Example: zettel normalise refs.bib --months abbreviation -o tidy.bib
+	#[command(verbatim_doc_comment)]
 	Normalise(NormaliseArgs),
-	/// Sort entries by one or more criteria.
+
+	/// Put the entries in order
+	///
+	/// By default they are ordered by citation key, the name you type in \cite{}.
+	///
+	/// Example: zettel sort refs.bib --by author --by year
+	#[command(verbatim_doc_comment)]
 	Sort(SortArgs),
-	/// Keep the entries that match the terms.
+
+	/// Find the entries that contain some text
+	///
+	/// An entry is shown only if it meets every condition that you give.
+	/// Give at least one TEXT, --field, or --entry-type.
+	/// Capital letters and accents are ignored.
+	///
+	/// Example: zettel search refs.bib cosmic --field year=1969
+	#[command(verbatim_doc_comment)]
 	Search(SearchArgs),
-	/// Print the one entry with a key or a position.
+
+	/// Show one entry, chosen by its key or its position
+	///
+	/// Example: zettel get refs.bib --key einstein1905a
+	#[command(verbatim_doc_comment)]
 	Get(GetArgs),
-	/// Merge several bibliographies.
-	/// The policy for shared keys is required.
+
+	/// Join several bibliographies into one
+	///
+	/// Two entries may have the same citation key.
+	/// You must say what happens then, with --policy.
+	///
+	/// Example: zettel merge --policy rename mine.bib theirs.bib -o all.bib
+	#[command(verbatim_doc_comment)]
 	Merge(MergeArgs),
-	/// Report likely duplicates as JSON on standard output.
-	/// Changes nothing.
+
+	/// List the entries that seem to describe the same work
+	///
+	/// Nothing is changed; use deduplicate to remove them.
+	/// The list is printed as JSON, a text layout that programs can read.
+	#[command(verbatim_doc_comment)]
 	Duplicates(DuplicatesArgs),
-	/// Remove duplicates, by a policy that is required.
+
+	/// Remove entries that describe the same work
+	///
+	/// You must say what happens to them, with --policy.
+	/// Run duplicates first to see which entries are concerned.
+	///
+	/// Example: zettel deduplicate --policy keep-first refs.bib -o clean.bib
+	#[command(verbatim_doc_comment)]
 	Deduplicate(DeduplicateArgs),
-	/// Generate citation keys for entries.
+
+	/// Give the entries uniform citation keys, such as einstein1905a
+	///
+	/// A key is the name you type in \cite{}.
+	/// A uniform key is the surname of the first author, the year, and a letter.
+	/// A collaboration, when the entry names one, takes the place of the author.
+	/// Without either, the word "entry" does.
+	/// An entry without a four-digit year keeps its key.
+	/// The changes are listed: update the \cite{} commands in your documents.
+	#[command(verbatim_doc_comment)]
 	Keys(KeysArgs),
-	/// Read a `.aux` file and print what it cites, as JSON.
+
+	/// Show what a LaTeX document cites, read from its .aux file
+	///
+	/// LaTeX writes the .aux file when it processes your document.
+	/// The answer is printed as JSON, a text layout that programs can read.
+	#[command(verbatim_doc_comment)]
 	Aux(AuxArgs),
-	/// Write the `.bbl` of a `.aux` file, from the libraries that its `\bibdata` names.
+
+	/// Make the reference list (.bbl file) of a LaTeX document
+	///
+	/// This is the step that the bibtex program usually does.
+	/// The libraries are those that the document names in \bibliography{}.
+	/// An existing .bbl file is replaced.
+	///
+	/// Example: zettel bbl paper.aux
+	#[command(verbatim_doc_comment)]
 	Bbl(BblArgs),
-	/// Extract the entries that a `.bbl` file cites, in citation order.
+
+	/// Save only the works that a document cites
+	///
+	/// The keys are taken from the .bbl file, and the entries from your library.
+	/// They come in the order in which the .bbl file lists them.
+	///
+	/// Example: zettel cited paper.bbl refs.bib -o used.bib
+	#[command(verbatim_doc_comment)]
 	Cited(CitedArgs),
-	/// Print the citation keys of a `.bbl` file, as JSON.
+
+	/// List the citation keys that a .bbl file contains, as JSON
 	BblKeys(BblKeysArgs),
-	/// Retrieve the entry of a DOI from Crossref or DataCite, over the network.
+
+	/// Get the entry of a publication from its DOI (uses the internet)
+	///
+	/// A DOI is the permanent identifier that publishers give a work.
+	/// The entry comes from Crossref or DataCite, two services that hold them.
+	/// No other command uses the internet.
+	///
+	/// Example: zettel fetch 10.1002/andp.19053221004 -o one.bib
+	///
+	/// With -o, an existing file is replaced, not added to: use a new file.
 	#[cfg(feature = "fetch")]
+	#[command(verbatim_doc_comment)]
 	Fetch(FetchArgs),
 }
 
@@ -105,9 +201,10 @@ pub enum Command {
 #[cfg(feature = "fetch")]
 #[derive(Debug, Args)]
 pub struct FetchArgs {
-	/// The DOI, with or without a `doi:` or `https://doi.org/` prefix.
+	/// the DOI, such as 10.1002/andp.19053221004 (a web link also works)
 	pub doi: String,
-	/// Whom to ask: crossref or datacite.
+
+	/// which service to ask: crossref or datacite
 	#[arg(long, value_name = "NAME", default_value = "crossref")]
 	pub provider: zettel_providers::Provider,
 	#[command(flatten)]
@@ -120,10 +217,11 @@ pub struct FetchArgs {
 /// Options that read bibliographies.
 #[derive(Debug, Args)]
 pub struct ParseArgs {
-	/// Repair what can be repaired, reporting every repair.
+	/// read a damaged file as far as possible, and say what was wrong
 	#[arg(long)]
 	pub permissive: bool,
-	/// A field whose values are names, besides the standard ones (repeatable).
+
+	/// treat FIELD as a list of people, as author is (can be repeated)
 	#[arg(long = "name-field", value_name = "FIELD")]
 	pub nameFields: Vec<String>,
 }
@@ -134,9 +232,11 @@ pub struct ParseArgs {
 /// Input format and the options that read it.
 #[derive(Debug, Args)]
 pub struct ReadArgs {
-	/// Format of the inputs: bib, json, or yaml.
-	/// Without it, the extension of each input.
-	#[arg(long, value_name = "FORMAT", value_parser = parseFormat)]
+	/// Format of the input: bib, json, or yaml
+	///
+	/// Usually not needed, since it follows the ending of the file name.
+	/// It is needed when the input is -.
+	#[arg(verbatim_doc_comment, long, value_name = "FORMAT", value_parser = parseFormat)]
 	pub from: Option<FormatName>,
 	#[command(flatten)]
 	pub parse: ParseArgs,
@@ -148,29 +248,48 @@ pub struct ReadArgs {
 /// Where and how a bibliography is written.
 #[derive(Debug, Args)]
 pub struct WriteArgs {
-	/// Output file.
-	/// Without it, or with `-`, the result goes to standard output.
-	#[arg(short, long, value_name = "PATH", conflicts_with = "inPlace")]
+	/// Save the result in this file instead of printing it
+	///
+	/// An existing file is replaced, but never the file being read.
+	/// With -, the result is printed on the screen.
+	#[arg(verbatim_doc_comment, short, long, value_name = "PATH", conflicts_with = "inPlace")]
 	pub output: Option<PathBuf>,
-	/// Replace the input file.
-	/// Needs exactly one input, which is not standard input.
-	#[arg(long)]
+
+	/// Change the input file itself
+	///
+	/// Needs exactly one input file.
+	/// Keep a copy of the file the first time.
+	/// zettel refuses if something that it cannot keep would be deleted.
+	/// Not possible with search, get, cited, or fetch.
+	#[arg(verbatim_doc_comment, long)]
 	pub inPlace: bool,
-	/// Output format: bib, json, or yaml.
-	/// Without it, the extension of the output file, or else the input format.
-	#[arg(long, value_name = "FORMAT", value_parser = parseFormat)]
+
+	/// Format of the result: bib, json, or yaml
+	///
+	/// Without it, the ending of the -o file name decides.
+	/// Without -o, the format of the input is kept (fetch writes BibTeX).
+	#[arg(verbatim_doc_comment, long, value_name = "FORMAT", value_parser = parseFormat)]
 	pub to: Option<FormatName>,
-	/// Shape of JSON and YAML output.
-	/// Without it, version1, or with --in-place the shape of the input.
-	#[arg(long, value_name = "PROFILE", value_enum)]
+
+	/// Which layout to use in JSON and YAML files
+	///
+	/// Without it, version1 is used.
+	/// With --in-place, the file keeps the layout that it has.
+	#[arg(verbatim_doc_comment, long, value_name = "PROFILE", value_enum)]
 	pub profile: Option<ProfileArg>,
-	/// Whether `@string` macros are kept or expanded in the output.
+
+	/// What to do with the shortcuts that a file defines with @string
 	#[arg(long, value_name = "MODE", value_enum, default_value_t = MacroArg::Keep)]
 	pub macros: MacroArg,
-	/// Diagnostic codes of data losses to accept, comma-separated, or `all`.
-	#[arg(long, value_name = "CODES", value_delimiter = ',')]
+
+	/// Go ahead even though some information will be lost
+	///
+	/// CODES are the words in [brackets] in the message that names the loss.
+	/// Separate several with commas, or give all.
+	#[arg(verbatim_doc_comment, long, value_name = "CODES", value_delimiter = ',')]
 	pub allowLoss: Vec<String>,
-	/// Write non-ASCII letters as TeX accents in BibTeX output.
+
+	/// In BibTeX output, write accented letters such as ö as TeX commands
 	#[arg(long)]
 	pub texAccents: bool,
 }
@@ -181,7 +300,7 @@ pub struct WriteArgs {
 /// Arguments of `convert`.
 #[derive(Debug, Args)]
 pub struct ConvertArgs {
-	/// Input file, or `-` for standard input.
+	/// The bibliography to read, or - to read what another program sends
 	pub input: PathBuf,
 	#[command(flatten)]
 	pub read: ReadArgs,
@@ -195,7 +314,7 @@ pub struct ConvertArgs {
 /// Arguments of `validate`.
 #[derive(Debug, Args)]
 pub struct ValidateArgs {
-	/// Input file, or `-` for standard input.
+	/// The bibliography to read, or - to read what another program sends
 	pub input: PathBuf,
 	#[command(flatten)]
 	pub read: ReadArgs,
@@ -207,18 +326,22 @@ pub struct ValidateArgs {
 /// Arguments of `normalise`.
 #[derive(Debug, Args)]
 pub struct NormaliseArgs {
-	/// Input file, or `-` for standard input.
+	/// the bibliography to read, or - to read what another program sends
 	pub input: PathBuf,
-	/// Replace a journal macro such as `\apj` by the journal's name.
+
+	/// write journal names in full, in place of commands such as \apj
 	#[arg(long)]
 	pub journals: bool,
-	/// Respell numeric, English, or three-letter month names in one style.
+
+	/// write all months in one style
 	#[arg(long, value_name = "STYLE", value_enum)]
 	pub months: Option<MonthArg>,
-	/// Order fields as Zettel.jl 2.x does.
+	
+	/// put the fields in one order: author, title, journal, year, and so on
 	#[arg(long)]
 	pub fieldOrder: bool,
-	/// Remove fields whose value is empty.
+	
+	/// remove the fields that have nothing in them
 	#[arg(long)]
 	pub dropEmpty: bool,
 	#[command(flatten)]
@@ -233,13 +356,18 @@ pub struct NormaliseArgs {
 /// Arguments of `sort`.
 #[derive(Debug, Args)]
 pub struct SortArgs {
-	/// Input file, or `-` for standard input.
+	/// the bibliography to read, or - to read what another program sends
 	pub input: PathBuf,
-	/// A criterion, most significant first: `key`, `type`, `year`, `author`, or a field name (repeatable).
-	/// Without one, the key.
-	#[arg(long, value_name = "CRITERION")]
+
+	/// What to sort by: key, type, year, author, or any field name
+	///
+	/// Repeat it to break ties: --by author --by year.
+	/// Entries that lack the item come last.
+	/// Without --by, the citation key is used.
+	#[arg(verbatim_doc_comment, long, value_name = "CRITERION")]
 	pub by: Vec<String>,
-	/// Reverse the order.
+
+	/// Reverse the order, for example newest first with --by year
 	#[arg(long)]
 	pub descending: bool,
 	#[command(flatten)]
@@ -254,21 +382,26 @@ pub struct SortArgs {
 /// Arguments of `search`.
 #[derive(Debug, Args)]
 pub struct SearchArgs {
-	/// Input file, or `-` for standard input.
+	/// the bibliography to read, or - to read what another program sends
 	pub input: PathBuf,
-	/// Text that an entry must contain in its key or any field (repeatable).
+
+	/// words to look for, in the citation key or in any field
 	#[arg(value_name = "TEXT")]
 	pub terms: Vec<String>,
-	/// Text that must occur in one field, as `NAME=TEXT` (repeatable).
+
+	/// text to look for in one field, as in author=Einstein (can be repeated)
 	#[arg(long = "field", value_name = "NAME=TEXT")]
 	pub fields: Vec<String>,
-	/// Only entries of this type, ignoring ASCII case.
+
+	/// only entries of this kind, such as article or book
 	#[arg(long, value_name = "TYPE")]
 	pub entryType: Option<String>,
-	/// Require the whole value, or one whole name, to equal the text.
+
+	/// the text must be the whole value, or one whole name
 	#[arg(long)]
 	pub exact: bool,
-	/// Compare case and diacritics exactly (by default both are ignored).
+
+	/// treat capital letters and accents as significant
 	#[arg(long)]
 	pub caseSensitive: bool,
 	#[command(flatten)]
@@ -284,12 +417,14 @@ pub struct SearchArgs {
 #[derive(Debug, Args)]
 #[command(group(ArgGroup::new("selector").required(true).args(["key", "position"])))]
 pub struct GetArgs {
-	/// Input file, or `-` for standard input.
+	/// the bibliography to read, or - to read what another program sends
 	pub input: PathBuf,
-	/// The citation key of the entry.
+
+	/// the citation key of the entry, as typed in \cite{}
 	#[arg(long, value_name = "KEY")]
 	pub key: Option<String>,
-	/// The position of the entry, counting from 0.
+
+	/// the place of the entry in the file; the first is 0
 	#[arg(long, value_name = "N")]
 	pub position: Option<usize>,
 	#[command(flatten)]
@@ -304,17 +439,23 @@ pub struct GetArgs {
 /// Arguments of `merge`.
 #[derive(Debug, Args)]
 pub struct MergeArgs {
-	/// Input files, merged in this order.
+	/// the files to join, in this order
 	#[arg(required = true, value_name = "INPUT")]
 	pub inputs: Vec<PathBuf>,
-	/// What to do with entries that share a key.
+
+	/// what to do with different entries that have the same key
 	#[arg(long, value_name = "POLICY", value_enum)]
 	pub policy: ConflictArg,
-	/// Which value to keep when `combine` finds values that differ.
+
+	/// with --policy combine: which value to keep when two differ
 	#[arg(long, value_name = "SIDE", value_enum)]
 	pub prefer: Option<PreferArg>,
-	/// Write the entries that were dropped or combined, as JSON, to this file, or with `-` to standard output when the result goes to a file.
-	#[arg(long, value_name = "PATH")]
+
+	/// Also save the entries that were dropped or combined
+	///
+	/// They are written to PATH as JSON, as they were before.
+	/// With -, they are printed, if the result itself goes to a file.
+	#[arg(verbatim_doc_comment, long, value_name = "PATH")]
 	pub removed: Option<PathBuf>,
 	#[command(flatten)]
 	pub read: ReadArgs,
@@ -328,11 +469,12 @@ pub struct MergeArgs {
 /// Arguments of `duplicates`.
 #[derive(Debug, Args)]
 pub struct DuplicatesArgs {
-	/// Input file, or `-` for standard input.
+	/// the bibliography to read, or - to read what another program sends
 	pub input: PathBuf,
-	/// Similarity of titles, from 0 to 1.
-	/// Without it, the core's default (0.95).
-	#[arg(long, value_name = "T")]
+	
+	/// how alike two titles must be, from 0 to 1 (identical)?
+	/// journal and book titles are compared in the same way; without it, 0.95 is used
+	#[arg(verbatim_doc_comment, long, value_name = "T")]
 	pub threshold: Option<f64>,
 	#[command(flatten)]
 	pub read: ReadArgs,
@@ -344,20 +486,26 @@ pub struct DuplicatesArgs {
 /// Arguments of `deduplicate`.
 #[derive(Debug, Args)]
 pub struct DeduplicateArgs {
-	/// Input file, or `-` for standard input.
+	/// The bibliography to read, or - to read what another program sends
 	pub input: PathBuf,
-	/// What to do with duplicates.
+
+	/// What to do with entries that describe the same work
 	#[arg(long, value_name = "POLICY", value_enum)]
 	pub policy: DuplicateArg,
-	/// Which value to keep when `combine` finds values that differ.
+
+	/// With --policy combine: which value to keep when two differ
 	#[arg(long, value_name = "SIDE", value_enum)]
 	pub prefer: Option<PreferArg>,
-	/// Similarity of titles, from 0 to 1.
-	/// Without it, the core's default (0.95).
-	#[arg(long, value_name = "T")]
+
+	/// how alike two titles must be, from 0 to 1 (identical)?
+	/// journal and book titles are compared in the same way; without it, 0.95 is used
+	#[arg(verbatim_doc_comment, long, value_name = "T")]
 	pub threshold: Option<f64>,
-	/// Write the entries that were dropped or combined, as JSON, to this file, or with `-` to standard output when the result goes to a file.
-	#[arg(long, value_name = "PATH")]
+
+	/// Also save the entries that were dropped or combined
+	/// They are written to PATH as JSON, as they were before.
+	/// With -, they are printed, if the result itself goes to a file.
+	#[arg(verbatim_doc_comment, long, value_name = "PATH")]
 	pub removed: Option<PathBuf>,
 	#[command(flatten)]
 	pub read: ReadArgs,
@@ -371,20 +519,25 @@ pub struct DeduplicateArgs {
 /// Arguments of `keys`.
 #[derive(Debug, Args)]
 pub struct KeysArgs {
-	/// Input file, or `-` for standard input.
+	/// the bibliography to read, or - to read what another program sends
 	pub input: PathBuf,
-	/// Which entries get a new key: those without a generated key, or all of them.
+
+	/// which entries get a new key
 	#[arg(long, value_name = "SCOPE", value_enum, default_value_t = ScopeArg::NonConforming)]
 	pub scope: ScopeArg,
-	/// An entry to re-key, by position counting from 0 (repeatable).
-	/// Overrides `--scope`.
-	#[arg(long, value_name = "N")]
+
+	/// Give a new key only to the entry at this place; the first is 0
+	/// Repeat it for more entries.
+	/// --scope is then ignored.
+	#[arg(verbatim_doc_comment, long, value_name = "N")]
 	pub position: Vec<usize>,
-	/// Use this key instead of a generated one.
-	/// Needs exactly one entry.
-	#[arg(long, value_name = "KEY")]
+
+	/// Use this key instead of a generated one
+	/// It works for one entry only: choose it with --position.
+	#[arg(verbatim_doc_comment, long, value_name = "KEY")]
 	pub forcedKey: Option<String>,
-	/// A key in use elsewhere, which generated keys must avoid (repeatable).
+
+	/// A key already taken elsewhere, not to be used (can be repeated)
 	#[arg(long, value_name = "KEY")]
 	pub reserved: Vec<String>,
 	#[command(flatten)]
@@ -399,8 +552,8 @@ pub struct KeysArgs {
 /// Arguments of `aux`.
 #[derive(Debug, Args)]
 pub struct AuxArgs {
-	/// The `.aux` file.
-	/// The files it includes with `\@input` are read beside it.
+	/// the .aux file of your document; further .aux files that it names are read from the same folder
+	#[arg(verbatim_doc_comment)]
 	pub aux: PathBuf,
 }
 
@@ -410,16 +563,20 @@ pub struct AuxArgs {
 /// Arguments of `bbl`.
 #[derive(Debug, Args)]
 pub struct BblArgs {
-	/// The `.aux` file.
-	/// Its libraries are read beside it.
+	/// the .aux file of your document; the bibliography files are looked for in the same folder.
+	#[arg(verbatim_doc_comment)]
 	pub aux: PathBuf,
-	/// Output file.
-	/// Without it, the `.bbl` file beside the `.aux` file.
-	/// `-` is standard output.
-	#[arg(short, long, value_name = "PATH")]
+	
+	/// where to write the reference list
+	/// without it, the .bbl file beside the .aux file is written; with -, the list is printed on the screen
+	#[arg(verbatim_doc_comment, short, long, value_name = "PATH")]
 	pub output: Option<PathBuf>,
-	/// Bibliography style: `auto` (the one the `.aux` file names), or one of the styles that zettel knows.
-	#[arg(long, value_name = "STYLE", value_parser = parseStyle)]
+
+	/// How the references are formatted
+	/// The styles are abntex2-alpha, abntex2-num, alpha, full, ieeestr,
+	/// jhep, plain, revtex, and unsrt.
+	/// Without it, or with auto, the style that the document names is used.
+	#[arg(verbatim_doc_comment, long, value_name = "STYLE", value_parser = parseStyle)]
 	pub style: Option<String>,
 	#[command(flatten)]
 	pub parse: ParseArgs,
@@ -431,9 +588,10 @@ pub struct BblArgs {
 /// Arguments of `cited`.
 #[derive(Debug, Args)]
 pub struct CitedArgs {
-	/// The `.bbl` file, which lists the cited keys.
+	/// the .bbl file, which lists the cited keys
 	pub bbl: PathBuf,
-	/// The library that holds the entries, as `.json`, `.yaml`, `.yml`, or `.bib`.
+
+	/// the bibliography that holds the entries (.bib, .json, or .yaml)
 	pub library: PathBuf,
 	#[command(flatten)]
 	pub read: ReadArgs,
@@ -447,7 +605,7 @@ pub struct CitedArgs {
 /// Arguments of `bbl-keys`.
 #[derive(Debug, Args)]
 pub struct BblKeysArgs {
-	/// The `.bbl` file.
+	/// the .bbl file
 	pub bbl: PathBuf,
 }
 
@@ -472,10 +630,11 @@ pub enum DiagnosticsMode {
 /// Shape of JSON and YAML output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum ProfileArg {
-	/// The versioned document of schema version 1.
+	/// the layout of zettel, which records its own version number
 	#[value(name = "version1")]
 	Version1,
-	/// The bare list that Zettel.jl 2.x reads.
+	
+	/// a plain list of entries, as the Julia package Zettel.jl 2.x reads
 	#[value(name = "zetteljl2")]
 	ZettelJl2,
 }
@@ -486,7 +645,9 @@ pub enum ProfileArg {
 /// Whether `@string` macros are kept or expanded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum MacroArg {
+	/// leave shortcuts as they are
 	Keep,
+	/// write shortcuts in full
 	Expand,
 }
 
@@ -508,7 +669,7 @@ pub enum MonthArg {
 /// Policy for merging, with every conflict policy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum ConflictArg {
-	/// Fail, naming the keys.
+	/// stop, and name the keys
 	Error,
 	/// Keep the first entry and drop the others.
 	KeepFirst,
@@ -527,7 +688,7 @@ pub enum ConflictArg {
 /// Unlike a merge, duplicates cannot be renamed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum DuplicateArg {
-	/// Fail if there are duplicates.
+	/// stop if there are duplicates
 	Error,
 	/// Keep the first entry and drop the others.
 	KeepFirst,

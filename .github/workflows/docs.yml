@@ -29,13 +29,23 @@ jobs:
       - name: Cache the Cargo registry and build artefacts
         uses: Swatinem/rust-cache@v2
 
+      - name: Install mdBook
+        run: cargo install mdbook --version 0.5.4 --locked
+
+      - name: Build the book
+        run: mdbook build docs/book
+
       # Warnings are not denied: some public items link to private ones.
-      - name: Build the documentation
+      - name: Build the reference for programmers
         run: cargo doc --workspace --no-deps --locked
+
+      # The book links to the reference as `api/`.
+      - name: Put the reference inside the book
+        run: cp -R target/doc target/book/api
 
       - name: Upload the HTML
         uses: actions/upload-artifact@v7
         with:
           name: documentation
-          path: target/doc
+          path: target/book
           if-no-files-found: error

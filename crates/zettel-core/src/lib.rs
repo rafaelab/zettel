@@ -1,6 +1,60 @@
-//! Core of zettel: the semantic bibliography model, its formats, and operations.
+//! The library behind the `zettel` program: it reads bibliographies in BibTeX, JSON, and YAML, works on them, and writes them.
 //!
-//! The crate does no file or network access, prints nothing, and holds no global state.
+//! These pages are the reference for programmers who call the library from Rust.
+//! If you only use the program, read the guide instead: the book in `docs/book` of the repository.
+//!
+//! # What it is for
+//!
+//! A bibliography file is text.
+//! To check it, sort it, or merge it with another, a program needs it as data: entries, each with a citation key, a type, and fields.
+//! That data is called the *model* here.
+//! This crate turns text into the model, operates on it, and turns it back into text.
+//!
+//! It does no file or network access, prints nothing, and holds no global state.
+//! Your program reads and saves the files.
+//! Problems do not appear on the screen either: they come back to you as *diagnostics*, each with a fixed code.
+//!
+//! # Where to start
+//!
+//! [`parse`] turns bytes into a [`Bibliography`], and [`render`] turns a [`Bibliography`] into bytes.
+//!
+//! ```
+//! use zettel_core::{Format, ParseOptions, RenderOptions, parse, render};
+//!
+//! let text = r#"@phdthesis{finsler1918a,
+//!     author = {Finsler, Paul},
+//!     title  = {\"Uber Kurven und Fl\"achen in allgemeinen R\"aumen},
+//!     school = {Universit\"at G\"ottingen},
+//!     year   = {1918}
+//! }"#;
+//!
+//! let read = parse(text.as_bytes(), Format::Bibtex, &ParseOptions::default())?;
+//! let entry = &read.value.getEntries()[0];
+//! assert_eq!(entry.getKey().getStr(), "finsler1918a");
+//!
+//! // The TeX accents are now letters.
+//! let school = entry.get("school").and_then(|value| value.getTextValue());
+//! assert_eq!(school, Some("Universität Göttingen"));
+//!
+//! let json = render(&read.value, Format::Json, &RenderOptions::default())?;
+//! assert!(json.value.starts_with(b"{"));
+//! # Ok::<(), zettel_core::Failure>(())
+//! ```
+//!
+//! If you would rather describe the whole task at once (the operation, the input texts, and the output format), use [`execute`], which takes a [`Request`] and returns a [`Response`].
+//!
+//! # Reading order
+//!
+//! 1. [`model`]: what a bibliography is once it has been read.
+//! 2. [`formats`]: how each file format becomes the model, and back.
+//! 3. [`operations`]: what you can do with the model, from checking to merging.
+//! 4. [`error`]: how problems are reported.
+//!
+//! The other modules serve particular needs, and you can leave them until you have one.
+//!
+//! - [`names`]: splitting lists of authors into persons, and each name into its parts.
+//! - [`tex`]: converting between TeX commands, such as `\"o`, and the letters that they stand for.
+//! - [`latex`]: reading the `.aux` and `.bbl` files of LaTeX, and writing a `.bbl`.
 
 #![forbid(unsafe_code)]
 
@@ -18,38 +72,6 @@ pub use error::{Diagnostic, Failure, Location, ModelError, Parsed, Severity};
 pub use formats::bibtex::{SourceDocument, parseSource};
 pub use model::*;
 pub use operations::execute::{Request, Response, execute};
-
-
-// --------------------------------------------------------------------------------------------- //
-//                                        worked examples                                        //
-// --------------------------------------------------------------------------------------------- //
-
-
-/// How to use the `zettel` program, command by command.
-#[doc = include_str!("../../../docs/cli.md")]
-#[cfg(doc)]
-pub mod cli {}
-
-
-// --------------------------------------------------------------------------------------------- //
-//
-/// Worked examples of the `zettel` program.
-/// Their files and scripts are in the `examples` directory of the repository.
-#[cfg(doc)]
-pub mod examples {
-	#[doc = include_str!("../../../examples/convert/README.md")]
-	pub mod convert {}
-	#[doc = include_str!("../../../examples/clean/README.md")]
-	pub mod clean {}
-	#[doc = include_str!("../../../examples/merge/README.md")]
-	pub mod merge {}
-	#[doc = include_str!("../../../examples/query/README.md")]
-	pub mod query {}
-	#[doc = include_str!("../../../examples/latex/README.md")]
-	pub mod latex {}
-	#[doc = include_str!("../../../examples/fetch/README.md")]
-	pub mod fetch {}
-}
 
 
 // --------------------------------------------------------------------------------------------- //

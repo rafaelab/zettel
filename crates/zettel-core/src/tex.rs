@@ -1,18 +1,20 @@
-//! TeX to Unicode conversion and back, ported from `src/encoding.jl` of Zettel.jl.
+//! TeX to Unicode and back: `K\"orper` to `Körper`, for instance.
+//! Ported from `src/encoding.jl` of Zettel.jl.
 //!
-//! - [`decodeTex`] and [`encodeTex`] are the full port, `decodeTex` and `encodeTex`.
-//! - [`decodeBibtex`] is the limited decoder of the BibTeX reader (`docs/design/model.md`, section 3.8).
-//!   It decodes accent and letter commands, `\&`, and `--` and `---`.
-//!   It keeps every brace, every math region and every other command as written, so case protection survives.
+//! Reading BibTeX already decodes the text fields, so you need this module only for text from elsewhere, or to produce TeX.
 //!
-//! Julia rewrites text with a chain of regular expressions.
-//! Here each rewrite is a *matcher*: a function that, at one position, either claims a match and returns the index after it with its replacement, or declines.
-//! [`_rewrite`] applies a matcher from left to right, as `replace` does with a regular expression.
-//! Commands and their Unicode equivalents are kept in tables.
-//! The scanning helpers work on slices of characters, and the index that they return is the next position to read.
+//! - [`decodeBibtex`]: what the BibTeX reader does. It decodes accent and letter commands, `\&`, `--`, and `---`, and keeps every brace, every math region, and every other command as written, so that the protection of capital letters survives.
+//! - [`decodeTex`]: the full conversion to Unicode, which also rewrites what [`decodeBibtex`] leaves alone.
+//! - [`encodeTex`]: from Unicode to TeX commands.
+//!
+//! Start with [`decodeBibtex`].
 //!
 //! One deliberate difference from the Julia code: no decoder here rewrites `--` or `---` inside a DOI or a URL.
-//! Everything else in the full port follows `encoding.jl`, including the ambiguous mapping of `~` on encoding (see [`encodeTex`]).
+//! Everything else in the full conversion follows `encoding.jl`, including the ambiguous mapping of `~` on encoding (see [`encodeTex`]).
+//!
+//! Inside the module, each rewrite of the Julia code is a *matcher*: a function that, at one position, either claims a match and returns the index after it with its replacement, or declines.
+//! Matchers are applied from left to right.
+//! Commands and their Unicode equivalents are kept in tables.
 
 use std::collections::HashMap;
 
