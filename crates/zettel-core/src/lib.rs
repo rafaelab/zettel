@@ -58,6 +58,7 @@
 
 #![forbid(unsafe_code)]
 
+mod collaborations;
 pub mod error;
 pub mod formats;
 pub mod latex;
