@@ -1815,7 +1815,7 @@ fn _writeSpecialCharacters(text: &str) -> String {
 }
 
 
-/// Gets a spelling of a name that BibTeX reads as Zettel does.
+/// Gets a spelling of a name that BibTeX reads as zettel does.
 ///
 /// [`formatName`] ends a name without a given part in a comma where the family name has several words, or where there is a suffix.
 /// BibTeX drops that comma and misreads the name.

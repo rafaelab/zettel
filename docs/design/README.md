@@ -1,4 +1,4 @@
-# Zettel: M0 summary
+# zettel: M0 summary
 
 Status: proposal for review; nothing is implemented.
 

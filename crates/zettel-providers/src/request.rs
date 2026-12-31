@@ -27,7 +27,7 @@ const dataCiteApi: &str = "https://api.datacite.org/dois/";
 /// The `User-Agent` sent by default.
 ///
 /// It names the program only.
-const defaultUserAgent: &str = concat!("Zettel/", env!("CARGO_PKG_VERSION"));
+const defaultUserAgent: &str = concat!("zettel/", env!("CARGO_PKG_VERSION"));
 
 
 // --------------------------------------------------------------------------------------------- //

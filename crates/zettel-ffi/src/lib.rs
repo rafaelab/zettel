@@ -1,4 +1,4 @@
-//! C ABI of Zettel: the five functions declared in `include/zettel.h`, which documents the contract for C callers.
+//! C ABI of zettel: the five functions declared in `include/zettel.h`, which documents the contract for C callers.
 //!
 //! The crate only translates between C and `zettel-core`.
 //! All `unsafe` code is here, in the functions that read the caller's pointers and in [`zettelResultFree`].

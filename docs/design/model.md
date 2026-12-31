@@ -1,4 +1,4 @@
-# Zettel: data model and interchange design (M0)
+# zettel: data model and interchange design (M0)
 
 Status: proposal for review. Nothing here is implemented.
 
@@ -282,7 +282,7 @@ The file is `schemas/zettel-v1.schema.json`.
 ```json
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
-	"title": "Zettel bibliography, version 1",
+	"title": "zettel bibliography, version 1",
 	"$comment": "The core also checks what JSON Schema cannot express; see docs/design/model.md section 4.2. In particular, no macro name is defined twice in `strings`, ignoring ASCII case.",
 	"type": "object",
 	"required": ["schemaVersion", "entries"],
@@ -458,7 +458,7 @@ Legacy shapes are accepted by the reader permanently and are not part of the ver
 
 For output, `--profile zetteljl2` writes the legacy shape: bare array, name strings (literals braced only if needed to prevent splitting, a change from today's output), no `strings` or `extensions`. Macros are expanded. Anything that cannot be expressed is blocked unless loss is allowed. Note that this profile cannot distinguish a braced institution reliably for Zettel.jl 2.x, and that Zettel.jl 2.x drops empty fields and re-normalises months and journals on reading.
 
-The `.jsonl` extension that Zettel.jl accepts is parsed as ordinary JSON, not JSON Lines. Zettel should accept it in the same way only when the content is one JSON document, and report otherwise. CSL-JSON is a different format and is out of scope.
+The `.jsonl` extension that Zettel.jl accepts is parsed as ordinary JSON, not JSON Lines. zettel should accept it in the same way only when the content is one JSON document, and report otherwise. CSL-JSON is a different format and is out of scope.
 
 ### 4.4 YAML
 

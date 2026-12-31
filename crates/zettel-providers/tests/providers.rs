@@ -111,7 +111,7 @@ fn whatIsNotADoiIsRefused() {
 #[test]
 fn headersHoldNoContactAddress() {
 	let plain = buildRequest(Provider::Crossref, "10.5555/x", &RequestOptions::default()).unwrap();
-	assert_eq!(plain.headers, [("User-Agent", concat!("Zettel/", env!("CARGO_PKG_VERSION")).to_owned()), ("Accept", "application/json".to_owned())]);
+	assert_eq!(plain.headers, [("User-Agent", concat!("zettel/", env!("CARGO_PKG_VERSION")).to_owned()), ("Accept", "application/json".to_owned())]);
 	assert!(! plain.url.contains('?'));
 }
 

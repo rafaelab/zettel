@@ -2,6 +2,10 @@
 
 ## [current]
 
+### Project
+
+- The package is called `zettel`, in lower case, also in the `User-Agent` of DOI requests.
+
 ### Documentation
 
 - Added a guide to every command of `zettel` (`docs/cli.md`, also `zettel_core::cli`).

@@ -1,6 +1,6 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
-	"title": "Zettel bibliography, version 1",
+	"title": "zettel bibliography, version 1",
 	"$comment": "The core also checks what JSON Schema cannot express; see docs/design/model.md section 4.2. In particular, no macro name is defined twice in `strings`, ignoring ASCII case.",
 	"type": "object",
 	"required": ["schemaVersion", "entries"],

@@ -418,7 +418,7 @@ pub struct BblArgs {
 	/// `-` is standard output.
 	#[arg(short, long, value_name = "PATH")]
 	pub output: Option<PathBuf>,
-	/// Bibliography style: `auto` (the one the `.aux` file names), or one of the styles that Zettel knows.
+	/// Bibliography style: `auto` (the one the `.aux` file names), or one of the styles that zettel knows.
 	#[arg(long, value_name = "STYLE", value_parser = parseStyle)]
 	pub style: Option<String>,
 	#[command(flatten)]

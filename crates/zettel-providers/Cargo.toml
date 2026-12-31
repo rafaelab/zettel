@@ -1,6 +1,6 @@
 [package]
 name = "zettel-providers"
-description = "DOI metadata providers for Zettel"
+description = "DOI metadata providers for zettel"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

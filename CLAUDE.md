@@ -1,4 +1,4 @@
-# Zettel
+# zettel
 
 Rust port of the core of Zettel.jl (`../Zettel.jl`): `zettel-core`, `zettel-cli` (program `zettel`), `zettel-ffi` (C ABI, header in `crates/zettel-ffi/include/zettel.h`) and `zettel-providers` (Crossref and DataCite).
 

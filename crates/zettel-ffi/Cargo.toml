@@ -1,6 +1,6 @@
 [package]
 name = "zettel-ffi"
-description = "C ABI of Zettel"
+description = "C ABI of zettel"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

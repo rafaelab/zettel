@@ -1,4 +1,4 @@
-//! Core of Zettel: the semantic bibliography model, its formats, and operations.
+//! Core of zettel: the semantic bibliography model, its formats, and operations.
 //!
 //! The crate does no file or network access, prints nothing, and holds no global state.
 

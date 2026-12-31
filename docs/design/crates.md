@@ -79,7 +79,7 @@ The only figures consulted are those in the `serde_bibtex` README (author's own,
 | Correctness burden | shared, but must still be tested | entirely ours |
 | Gaps | patch upstream or wrap | fix directly |
 
-**Recommendation: write a custom, lossless parser and writer.** The source tree is the most expensive choice to reverse, it defines what Zettel can promise about preservation, and no established crate provides it. BibTeX's grammar is small enough for this to be tractable. Suggested shape:
+**Recommendation: write a custom, lossless parser and writer.** The source tree is the most expensive choice to reverse, it defines what zettel can promise about preservation, and no established crate provides it. BibTeX's grammar is small enough for this to be tractable. Suggested shape:
 
 - a hand-written scanner, with no combinator dependency at first (`winnow` 1.x is the candidate if one is wanted);
 - a flat list of source blocks that tile the input, each holding byte ranges; a generic lossless tree ([`rowan`](https://crates.io/crates/rowan) 0.17, [`cstree`](https://crates.io/crates/cstree) 0.15 with MSRV 1.95) seems unnecessary for so shallow a grammar;

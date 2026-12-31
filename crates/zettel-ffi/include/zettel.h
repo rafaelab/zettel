@@ -1,5 +1,5 @@
 /*
- * C interface of Zettel, ABI version 1. Written by hand: keep it in step with src/lib.rs.
+ * C interface of zettel, ABI version 1. Written by hand: keep it in step with src/lib.rs.
  *
  * Calls
  *   All calls are synchronous. The library has no shared mutable state, so any number of threads may call it at once. It reads and writes no file and no network. Each call does its work on a thread of its own, with a stack of 8 MiB, so the caller's stack may be small.
