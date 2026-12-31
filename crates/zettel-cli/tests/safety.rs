@@ -140,7 +140,9 @@ fn inPlaceKeepsAFileThatWasNotReadWhole() {
 		assert_eq!(scratch.read(name), text);
 
 		expectStatus(&runZettel(scratch.getPath(), &["sort", &file, "--permissive", "-o", "other.bib"]), 0);
-		expectStatus(&runZettel(scratch.getPath(), &["convert", &file, "--permissive", "--in-place"]), 0);
+		// Reformatting keeps the text that cannot be read, but not a repeated field.
+		let status = if name == "syntax.bib" { 0 } else { 3 };
+		expectStatus(&runZettel(scratch.getPath(), &["convert", &file, "--permissive", "--in-place"]), status);
 		scratch.write(name, text);
 		expectStatus(&runZettel(scratch.getPath(), &["sort", &file, "--permissive", "--in-place", "--allow-loss", "bibtex.syntax,model.duplicateField"]), 0);
 	}

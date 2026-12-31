@@ -290,12 +290,12 @@ pub fn run(job: Job, session: &mut Session) -> Result<(), Failure> {
 		request.output.profile = ProfileName::ZettelJl2;
 	}
 
-	// Reformatting BibTeX keeps the text that it cannot read, so nothing is lost there.
+	// Reformatting BibTeX keeps the text that it cannot read, but not what reading leaves out.
 	let reformats = matches!(request.operation, Operation::Render(_)) && matches!(&request.inputs[..], [input] if input.format == FormatName::Bibtex) && request.output.format == Some(FormatName::Bibtex);
 	let response = execute(&request)?;
 	session.diagnostics.extend(response.diagnostics.iter().cloned());
-	if ! reformats && matches!(job.sink, Sink::Bibliography { destination: Destination::File { inPlace: true, .. }, .. }) {
-		_refuseDiscarding(&response.diagnostics, &request.output.allowLoss)?;
+	if matches!(job.sink, Sink::Bibliography { destination: Destination::File { inPlace: true, .. }, .. }) {
+		_refuseDiscarding(&response.diagnostics, &request.output.allowLoss, reformats)?;
 	}
 	let failed = response.diagnostics.iter().any(|d| d.getSeverity() == Severity::Error);
 	if cites {
@@ -337,16 +337,18 @@ pub fn run(job: Job, session: &mut Session) -> Result<(), Failure> {
 /// # Inputs
 /// - `diagnostics`: those of the response.
 /// - `allowed`: the losses that the user accepts.
+/// - `reformats`: whether the source text is reformatted, which keeps the text that cannot be read (`bibtex.syntax`).
 ///
 /// # Output
 /// Returns `Ok(())` when nothing that was skipped is refused.
 ///
 /// # Errors
 /// Returns [Failure] with the code `convert.inPlaceLoss`, naming the lines and the codes to allow.
-fn _refuseDiscarding(diagnostics: &[Diagnostic], allowed: &AllowLoss) -> Result<(), Failure> {
+fn _refuseDiscarding(diagnostics: &[Diagnostic], allowed: &AllowLoss, reformats: bool) -> Result<(), Failure> {
 	let refused: Vec<&Diagnostic> = diagnostics
 		.iter()
 		.filter(|d| d.isDiscardingInput())
+		.filter(|d| ! (reformats && d.getCode() == "bibtex.syntax"))
 		.filter(|d| match allowed {
 			AllowLoss::All(_) => false,
 			AllowLoss::Codes(codes) => ! codes.iter().any(|code| code == d.getCode()),

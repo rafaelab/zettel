@@ -138,9 +138,8 @@ error[convert.inPlaceLoss]: nothing is written: --in-place would delete what is 
 Repairing by hand is the safe route.
 The option `--allow-loss`, with the codes from the message, goes ahead anyway, and what could not be read is gone.
 
-There is one known flaw.
-`zettel convert --permissive --in-place` on a BibTeX file keeps an unreadable entry as it is, but removes the second copy of a repeated field without asking — even when the two values differ.
-Keep a copy of the file before you use these two options together.
+`zettel convert --permissive --in-place` on a BibTeX file keeps an unreadable entry as it is, so that alone does not stop it.
+A repeated field does, because only its first copy would remain.
 
 ### Use the answer in a script
 

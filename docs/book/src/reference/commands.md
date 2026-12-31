@@ -162,7 +162,7 @@ zettel convert refs.bib --in-place                       # tidy the layout of th
 From BibTeX to BibTeX, `convert` rewrites the layout of the entries (indentation, lower-case type names, and so on) and **keeps** your comments and the text between entries.
 The other commands that write BibTeX, such as `sort`, do not keep the text between entries.
 
-**Known flaw:** `convert --permissive --in-place` removes the second copy of a repeated field, even when the two values differ, and only warns. Keep a copy before you combine these two options.
+With `--in-place`, a repeated field stops it (`model.duplicateField`), because only the first copy would remain.
 
 ## validate
 

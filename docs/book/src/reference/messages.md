@@ -80,9 +80,8 @@ zettel sort s.bib --in-place --allow-loss bibtex.lossFreeText
 `--allow-loss all` accepts every loss that can be accepted. Use it with care.
 Three errors cannot be accepted, because the result would be unusable: `convert.duplicateKey`, `convert.textInNameField`, and `convert.unfaithful`.
 
-Two losses escape this safeguard.
+One loss escapes this safeguard.
 Comments in a YAML file (lines that begin with `#`) vanish without any message when the file is rewritten.
-And `zettel convert --permissive --in-place` removes the second copy of a repeated field with only a warning.
 
 ## The codes
 

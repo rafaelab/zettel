@@ -15,6 +15,7 @@
 
 ### Fixes
 
+- `convert --permissive --in-place` no longer deletes a repeated BibTeX field; it refuses (`--allow-loss model.duplicateField` accepts it).
 - **Breaking:** `--in-place` refuses to delete the text between entries (`--allow-loss bibtex.lossFreeText` accepts it).
 - `validate` reports a file of which something was skipped as invalid.
 - `merge --policy combine` refuses entries that are plainly different works.

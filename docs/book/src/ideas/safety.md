@@ -106,7 +106,6 @@ To go ahead, add `--allow-loss` with the codes, separated by commas: `--allow-lo
 
 These are gaps, and it is better to hear of them here than to discover them.
 
-- **A field typed twice, with `convert`.** `zettel convert --permissive --in-place` removes the second copy of a repeated field, even when the two values differ, and only warns. This is a flaw.
 - **`>` onto your own file.** In a terminal, `zettel sort refs.bib > refs.bib` leaves `refs.bib` empty: the terminal wipes the file before zettel can read it, and no message appears. Use `-o` or `--in-place`.
 - **`-o` onto another file.** An existing file that you name after `-o`, other than the one being read, is replaced without a question. So is a file named after `--removed`.
 - **The `.bbl` file of LaTeX.** `zettel bbl paper.aux` writes `paper.bbl` even without `-o`, replacing the one that is there. See [Use zettel with LaTeX](../tasks/latex.md).
