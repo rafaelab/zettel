@@ -1,0 +1,23 @@
+{
+	"checks": [
+		{
+			"op": "exists",
+			"step": 2,
+			"source": 15
+		},
+		{
+			"op": "exists",
+			"step": 3,
+			"source": 16
+		},
+		{
+			"op": "fieldEquals",
+			"key": "doe2024",
+			"field": "title",
+			"value": "A Sample Entry",
+			"source": 22,
+			"step": 3,
+			"derived": "input"
+		}
+	]
+}

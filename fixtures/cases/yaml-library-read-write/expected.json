@@ -1,0 +1,22 @@
+{
+	"checks": [
+		{
+			"op": "recordCount",
+			"step": 2,
+			"value": 2,
+			"source": 36
+		},
+		{
+			"op": "keyPresent",
+			"step": 2,
+			"key": "Einstein1905",
+			"source": 37
+		},
+		{
+			"op": "keyPresent",
+			"step": 2,
+			"key": "Misner1973",
+			"source": 38
+		}
+	]
+}

@@ -1,0 +1,16 @@
+[
+	{
+		"key": "Einstein1905",
+		"type": "article",
+		"fields": {
+			"author": "Einstein, A.",
+			"title": "Zur Elektrodynamik bewegter Körper",
+			"journal": "Annalen der Physik",
+			"year": "1905",
+			"volume": "322",
+			"number": "10",
+			"pages": "891-921",
+			"doi": "10.1002/andp.19053221004"
+		}
+	}
+]

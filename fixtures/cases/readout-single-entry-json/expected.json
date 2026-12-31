@@ -1,0 +1,10 @@
+{
+	"checks": [
+		{
+			"op": "entryKey",
+			"step": 1,
+			"value": "Einstein1905",
+			"source": 28
+		}
+	]
+}

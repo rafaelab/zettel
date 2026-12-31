@@ -1,0 +1,855 @@
+{
+	"description": "Index of fixtures copied from ../Zettel.jl. Each conversion case lists its source file and line. Expected files list one check per source assertion, with the source line in each check.",
+	"sourceVersion": "Zettel.jl 2.6.7 (branch v3), see docs/design/inventory.md",
+	"cases": [
+		{
+			"id": "json-bib-roundtrip-doe2024",
+			"area": "json",
+			"source": {
+				"file": "test/json.jl",
+				"line": 3,
+				"testset": "BibTeX <-> JSON round-trip"
+			},
+			"status": "copied",
+			"operations": [
+				{
+					"op": "convert",
+					"from": "bibtex",
+					"to": "json"
+				},
+				{
+					"op": "convert",
+					"from": "json",
+					"to": "bibtex"
+				}
+			],
+			"inputs": {
+				"input": {
+					"path": "cases/json-bib-roundtrip-doe2024/input.bib",
+					"copiedFrom": "test/common.jl:4-9"
+				}
+			},
+			"expected": "cases/json-bib-roundtrip-doe2024/expected.json",
+			"checkCount": 2,
+			"notes": "Source compares with a Pybtex parse of the input. Expected values are read from the input text (test/common.jl TEST_REF)."
+		},
+		{
+			"id": "json-record-format",
+			"area": "json",
+			"source": {
+				"file": "test/json.jl",
+				"line": 26,
+				"testset": "JSON library record format"
+			},
+			"status": "copied",
+			"operations": [
+				{
+					"op": "convert",
+					"from": "bibtex",
+					"to": "json"
+				}
+			],
+			"inputs": {
+				"input": {
+					"path": "cases/json-record-format/input.bib",
+					"copiedFrom": "test/json.jl:31-37"
+				}
+			},
+			"expected": "cases/json-record-format/expected.json",
+			"checkCount": 6
+		},
+		{
+			"id": "json-read-zettel-library",
+			"area": "json",
+			"source": {
+				"file": "test/json.jl",
+				"line": 57,
+				"testset": "Read Zettel JSON as library"
+			},
+			"status": "copied",
+			"operations": [
+				{
+					"op": "convert",
+					"from": "bibtex",
+					"to": "json"
+				},
+				{
+					"op": "readLibrary",
+					"format": "json"
+				}
+			],
+			"inputs": {
+				"input": {
+					"path": "cases/json-read-zettel-library/input.bib",
+					"copiedFrom": "test/common.jl:4-9"
+				}
+			},
+			"expected": "cases/json-read-zettel-library/expected.json",
+			"checkCount": 2,
+			"notes": "Source uses getAuthors, which joins names with ' and '. Stored here as the joined string."
+		},
+		{
+			"id": "json-tex-escapes",
+			"area": "json",
+			"source": {
+				"file": "test/json.jl",
+				"line": 74,
+				"testset": "BibTeX to JSON decodes TeX escapes"
+			},
+			"status": "copied",
+			"operations": [
+				{
+					"op": "convert",
+					"from": "bibtex",
+					"to": "json"
+				}
+			],
+			"inputs": {
+				"input": {
+					"path": "cases/json-tex-escapes/input.bib",
+					"copiedFrom": "test/json.jl:80-86"
+				}
+			},
+			"expected": "cases/json-tex-escapes/expected.json",
+			"checkCount": 4
+		},
+		{
+			"id": "json-diacritic-families",
+			"area": "json",
+			"source": {
+				"file": "test/json.jl",
+				"line": 104,
+				"testset": "BibTeX to JSON decodes all diacritic families"
+			},
+			"status": "copied",
+			"operations": [
+				{
+					"op": "convert",
+					"from": "bibtex",
+					"to": "json"
+				}
+			],
+			"inputs": {
+				"input": {
+					"path": "cases/json-diacritic-families/input.bib",
+					"copiedFrom": "test/json.jl:112-116"
+				}
+			},
+			"expected": "cases/json-diacritic-families/expected.json",
+			"checkCount": 13
+		},
+		{
+			"id": "json-to-bibtex-reencode-accents",
+			"area": "json",
+			"source": {
+				"file": "test/json.jl",
+				"line": 143,
+				"testset": "JSON to BibTeX re-encodes accents to TeX"
+			},
+			"status": "copied",
+			"operations": [
+				{
+					"op": "convert",
+					"from": "bibtex",
+					"to": "json"
+				},
+				{
+					"op": "convert",
+					"from": "json",
+					"to": "bibtex"
+				}
+			],
+			"inputs": {
+				"input": {
+					"path": "cases/json-to-bibtex-reencode-accents/input.bib",
+					"copiedFrom": "test/json.jl:150-154"
+				}
+			},
+			"expected": "cases/json-to-bibtex-reencode-accents/expected.json",
+			"checkCount": 7,
+			"notes": "Weak assertions: several alternatives are accepted (lines 163, 165). Kept as copied."
+		},
+		{
+			"id": "json-author-names-accents",
+			"area": "json",
+			"source": {
+				"file": "test/json.jl",
+				"line": 177,
+				"testset": "BibTeX accents round-trip through JSON: author names"
+			},
+			"status": "review",
+			"operations": [
+				{
+					"op": "convert",
+					"from": "bibtex",
+					"to": "json"
+				},
+				{
+					"op": "convert",
+					"from": "json",
+					"to": "bibtex"
+				}
+			],
+			"inputs": {
+				"input": {
+					"path": "cases/json-author-names-accents/input.bib",
+					"copiedFrom": "test/json.jl:184-188"
+				}
+			},
+			"expected": "cases/json-author-names-accents/expected.json",
+			"checkCount": 5,
+			"notes": "Line 199 accepts three spellings of one name. Expected spelling not fixed by the source (see names table)."
+		},
+		{
+			"id": "json-surname-brace-groups",
+			"area": "json",
+			"source": {
+				"file": "test/json.jl",
+				"line": 210,
+				"testset": "BibTeX to JSON keeps surname brace groups intact"
+			},
+			"status": "copied",
+			"operations": [
+				{
+					"op": "convert",
+					"from": "bibtex",
+					"to": "json"
+				}
+			],
+			"inputs": {
+				"input": {
+					"path": "cases/json-surname-brace-groups/input.bib",
+					"copiedFrom": "test/json.jl:215-219"
+				}
+			},
+			"expected": "cases/json-surname-brace-groups/expected.json",
+			"checkCount": 1
+		},
+		{
+			"id": "json-name-lists-single-entry",
+			"area": "json",
+			"source": {
+				"file": "test/json.jl",
+				"line": 235,
+				"testset": "externalauthor / collaborationauthor are name lists"
+			},
+			"status": "copied",
+			"operations": [
+				{
+					"op": "readEntry",
+					"format": "json"
+				}
+			],
+			"inputs": {
+				"input": {
+					"path": "cases/json-name-lists-single-entry/input.json",
+					"copiedFrom": "test/json.jl:237-248"
+				}
+			},
+			"expected": "cases/json-name-lists-single-entry/expected.json",
+			"checkCount": 4,
+			"notes": "Source builds the entry from an OrderedDict; the input here is the same content as a single legacy JSON object."
+		},
+		{
+			"id": "json-ampersand-bib-json-bib",
+			"area": "json",
+			"source": {
+				"file": "test/json.jl",
+				"line": 262,
+				"testset": "ampersand preserved across BibTeX <-> JSON"
+			},
+			"status": "copied",
+			"operations": [
+				{
+					"op": "convert",
+					"from": "bibtex",
+					"to": "json"
+				},
+				{
+					"op": "convert",
+					"from": "json",
+					"to": "bibtex"
+				}
+			],
+			"inputs": {
+				"input": {
+					"path": "cases/json-ampersand-bib-json-bib/input.bib",
+					"copiedFrom": "test/json.jl:268-275"
+				}
+			},
+			"expected": "cases/json-ampersand-bib-json-bib/expected.json",
+			"checkCount": 5
+		},
+		{
+			"id": "yaml-json-roundtrip",
+			"area": "yaml",
+			"source": {
+				"file": "test/yaml.jl",
+				"line": 3,
+				"testset": "JSON <-> YAML round-trip"
+			},
+			"status": "copied",
+			"operations": [
+				{
+					"op": "convert",
+					"from": "bibtex",
+					"to": "json"
+				},
+				{
+					"op": "convert",
+					"from": "json",
+					"to": "yaml"
+				},
+				{
+					"op": "convert",
+					"from": "yaml",
+					"to": "bibtex"
+				}
+			],
+			"inputs": {
+				"input": {
+					"path": "cases/yaml-json-roundtrip/input.bib",
+					"copiedFrom": "test/common.jl:4-9"
+				}
+			},
+			"expected": "cases/yaml-json-roundtrip/expected.json",
+			"checkCount": 3
+		},
+		{
+			"id": "yaml-library-read-write",
+			"area": "yaml",
+			"source": {
+				"file": "test/yaml.jl",
+				"line": 29,
+				"testset": "YAML library read/write"
+			},
+			"status": "copied",
+			"operations": [
+				{
+					"op": "convert",
+					"from": "json",
+					"to": "yaml"
+				},
+				{
+					"op": "readLibrary",
+					"format": "yaml"
+				}
+			],
+			"inputs": {
+				"input": {
+					"path": "cases/yaml-library-read-write/input.json",
+					"copiedFrom": "test/common.jl:16-41"
+				}
+			},
+			"expected": "cases/yaml-library-read-write/expected.json",
+			"checkCount": 3,
+			"notes": "Input is sampleArticle() and sampleBook() from test/common.jl, written as legacy JSON."
+		},
+		{
+			"id": "yaml-sample-fixture-references",
+			"area": "yaml",
+			"source": {
+				"file": "test/yaml.jl",
+				"line": 45,
+				"testset": "Sample YAML fixture"
+			},
+			"status": "copied",
+			"operations": [
+				{
+					"op": "readLibrary",
+					"format": "yaml"
+				}
+			],
+			"inputs": {
+				"input": {
+					"path": "data/references.yml",
+					"copiedFrom": "examples/data/references.yml"
+				}
+			},
+			"expected": "cases/yaml-sample-fixture-references/expected.json",
+			"checkCount": 3
+		},
+		{
+			"id": "yaml-tex-escapes",
+			"area": "yaml",
+			"source": {
+				"file": "test/yaml.jl",
+				"line": 56,
+				"testset": "BibTeX to YAML decodes TeX escapes"
+			},
+			"status": "review",
+			"operations": [
+				{
+					"op": "convert",
+					"from": "bibtex",
+					"to": "yaml"
+				}
+			],
+			"inputs": {
+				"input": {
+					"path": "cases/yaml-tex-escapes/input.bib",
+					"copiedFrom": "test/yaml.jl:61-67"
+				}
+			},
+			"expected": "cases/yaml-tex-escapes/expected.json",
+			"checkCount": 6,
+			"notes": "Line 77 accepts an unquoted 'month: 01'. YAML 1.1 reads that as a number, and model.md section 4.4 requires the literal string. Review."
+		},
+		{
+			"id": "yaml-diacritic-families",
+			"area": "yaml",
+			"source": {
+				"file": "test/yaml.jl",
+				"line": 85,
+				"testset": "BibTeX to YAML decodes all diacritic families"
+			},
+			"status": "copied",
+			"operations": [
+				{
+					"op": "convert",
+					"from": "bibtex",
+					"to": "yaml"
+				}
+			],
+			"inputs": {
+				"input": {
+					"path": "cases/yaml-diacritic-families/input.bib",
+					"copiedFrom": "test/yaml.jl:91-95"
+				}
+			},
+			"expected": "cases/yaml-diacritic-families/expected.json",
+			"checkCount": 16
+		},
+		{
+			"id": "yaml-accents-roundtrip",
+			"area": "yaml",
+			"source": {
+				"file": "test/yaml.jl",
+				"line": 125,
+				"testset": "BibTeX accents round-trip through YAML"
+			},
+			"status": "copied",
+			"operations": [
+				{
+					"op": "convert",
+					"from": "bibtex",
+					"to": "yaml"
+				},
+				{
+					"op": "convert",
+					"from": "yaml",
+					"to": "bibtex"
+				}
+			],
+			"inputs": {
+				"input": {
+					"path": "cases/yaml-accents-roundtrip/input.bib",
+					"copiedFrom": "test/yaml.jl:132-137"
+				}
+			},
+			"expected": "cases/yaml-accents-roundtrip/expected.json",
+			"checkCount": 8
+		},
+		{
+			"id": "roundtrip-json-library",
+			"area": "roundtrip",
+			"source": {
+				"file": "test/roundtrip.jl",
+				"line": 3,
+				"testset": "JSON round-trip"
+			},
+			"status": "copied",
+			"operations": [
+				{
+					"op": "convert",
+					"from": "json",
+					"to": "json"
+				}
+			],
+			"inputs": {
+				"input": {
+					"path": "cases/roundtrip-json-library/input.json",
+					"copiedFrom": "test/common.jl:16-41"
+				}
+			},
+			"expected": "cases/roundtrip-json-library/expected.json",
+			"checkCount": 6
+		},
+		{
+			"id": "roundtrip-bibtex-article",
+			"area": "roundtrip",
+			"source": {
+				"file": "test/roundtrip.jl",
+				"line": 28,
+				"testset": "BibTeX round-trip"
+			},
+			"status": "copied",
+			"operations": [
+				{
+					"op": "convert",
+					"from": "json",
+					"to": "bibtex"
+				},
+				{
+					"op": "readLibrary",
+					"format": "bibtex"
+				}
+			],
+			"inputs": {
+				"input": {
+					"path": "cases/roundtrip-bibtex-article/input.json",
+					"copiedFrom": "test/common.jl:16-28"
+				}
+			},
+			"expected": "cases/roundtrip-bibtex-article/expected.json",
+			"checkCount": 3
+		},
+		{
+			"id": "roundtrip-bibtex-normalisation",
+			"area": "roundtrip",
+			"source": {
+				"file": "test/roundtrip.jl",
+				"line": 52,
+				"testset": "BibTeX TeX/UTF-8 normalization"
+			},
+			"status": "copied",
+			"operations": [
+				{
+					"op": "readLibrary",
+					"format": "bibtex"
+				},
+				{
+					"op": "convert",
+					"from": "bibtex",
+					"to": "bibtex"
+				}
+			],
+			"inputs": {
+				"input": {
+					"path": "cases/roundtrip-bibtex-normalisation/input.bib",
+					"copiedFrom": "test/roundtrip.jl:56-60"
+				}
+			},
+			"expected": "cases/roundtrip-bibtex-normalisation/expected.json",
+			"checkCount": 4
+		},
+		{
+			"id": "readout-single-entry-json",
+			"area": "readout",
+			"source": {
+				"file": "test/readout.jl",
+				"line": 3,
+				"testset": "Single vs multi readouts"
+			},
+			"status": "copied",
+			"operations": [
+				{
+					"op": "readEntry",
+					"format": "json"
+				}
+			],
+			"inputs": {
+				"input": {
+					"path": "cases/readout-single-entry-json/input.json",
+					"copiedFrom": "test/common.jl:16-28"
+				}
+			},
+			"expected": "cases/readout-single-entry-json/expected.json",
+			"checkCount": 1,
+			"notes": "Only the JSON reader is covered. The YAML and BibTeX variants of the source test are not yet converted."
+		},
+		{
+			"id": "readout-multi-entry-json-error",
+			"area": "readout",
+			"source": {
+				"file": "test/readout.jl",
+				"line": 3,
+				"testset": "Single vs multi readouts"
+			},
+			"status": "copied",
+			"operations": [
+				{
+					"op": "readEntry",
+					"format": "json"
+				}
+			],
+			"inputs": {
+				"input": {
+					"path": "cases/readout-multi-entry-json-error/input.json",
+					"copiedFrom": "test/common.jl:16-41"
+				}
+			},
+			"expected": "cases/readout-multi-entry-json-error/expected.json",
+			"checkCount": 1
+		},
+		{
+			"id": "readout-multi-entries-json",
+			"area": "readout",
+			"source": {
+				"file": "test/readout.jl",
+				"line": 3,
+				"testset": "Single vs multi readouts"
+			},
+			"status": "copied",
+			"operations": [
+				{
+					"op": "readEntries",
+					"format": "json"
+				}
+			],
+			"inputs": {
+				"input": {
+					"path": "cases/readout-multi-entries-json/input.json",
+					"copiedFrom": "test/common.jl:16-41"
+				}
+			},
+			"expected": "cases/readout-multi-entries-json/expected.json",
+			"checkCount": 1
+		},
+		{
+			"id": "escaping-legacy-json-ampersand",
+			"area": "escaping",
+			"source": {
+				"file": "test/escaping.jl",
+				"line": 21,
+				"testset": "escaping: TeX-style ampersands in JSON and YAML give valid BibTeX"
+			},
+			"status": "copied",
+			"operations": [
+				{
+					"op": "convert",
+					"from": "json",
+					"to": "bibtex"
+				},
+				{
+					"op": "readLibrary",
+					"format": "bibtex"
+				}
+			],
+			"inputs": {
+				"input": {
+					"path": "cases/escaping-legacy-json-ampersand/input.json",
+					"copiedFrom": "test/escaping.jl:23-28"
+				}
+			},
+			"expected": "cases/escaping-legacy-json-ampersand/expected.json",
+			"checkCount": 5,
+			"notes": "Legacy input stores TeX-style ampersands. The JSON encoding of the backslashes is produced by the JSON writer."
+		},
+		{
+			"id": "escaping-legacy-yaml-ampersand",
+			"area": "escaping",
+			"source": {
+				"file": "test/escaping.jl",
+				"line": 21,
+				"testset": "escaping: TeX-style ampersands in JSON and YAML give valid BibTeX"
+			},
+			"status": "copied",
+			"operations": [
+				{
+					"op": "convert",
+					"from": "yaml",
+					"to": "bibtex"
+				},
+				{
+					"op": "readLibrary",
+					"format": "bibtex"
+				}
+			],
+			"inputs": {
+				"input": {
+					"path": "cases/escaping-legacy-yaml-ampersand/input.yml",
+					"copiedFrom": "test/escaping.jl:23-28"
+				}
+			},
+			"expected": "cases/escaping-legacy-yaml-ampersand/expected.json",
+			"checkCount": 5
+		},
+		{
+			"id": "escaping-doubly-escaped-ampersand",
+			"area": "escaping",
+			"source": {
+				"file": "test/escaping.jl",
+				"line": 51,
+				"testset": "escaping: a doubly escaped ampersand is repaired by a BibTeX round trip"
+			},
+			"status": "copied",
+			"operations": [
+				{
+					"op": "convert",
+					"from": "bibtex",
+					"to": "bibtex"
+				}
+			],
+			"inputs": {
+				"input": {
+					"path": "cases/escaping-doubly-escaped-ampersand/input.bib",
+					"copiedFrom": "test/escaping.jl:56-60"
+				}
+			},
+			"expected": "cases/escaping-doubly-escaped-ampersand/expected.json",
+			"checkCount": 2
+		},
+		{
+			"id": "escaping-bbl-plain",
+			"area": "escaping",
+			"source": {
+				"file": "test/escaping.jl",
+				"line": 73,
+				"testset": "escaping: .bbl output is TeX-encoded"
+			},
+			"status": "copied",
+			"operations": [
+				{
+					"op": "bbl",
+					"style": "plain",
+					"library": "library"
+				}
+			],
+			"inputs": {
+				"library": {
+					"path": "cases/escaping-bbl-plain/library.json",
+					"copiedFrom": "test/escaping.jl:74-79"
+				},
+				"aux": {
+					"path": "cases/escaping-bbl-plain/paper.aux",
+					"copiedFrom": "test/escaping.jl:85"
+				}
+			},
+			"expected": "cases/escaping-bbl-plain/expected.json",
+			"checkCount": 4,
+			"notes": "Loop over styles at line 88; this case is style 'plain'."
+		},
+		{
+			"id": "escaping-bbl-full",
+			"area": "escaping",
+			"source": {
+				"file": "test/escaping.jl",
+				"line": 73,
+				"testset": "escaping: .bbl output is TeX-encoded"
+			},
+			"status": "copied",
+			"operations": [
+				{
+					"op": "bbl",
+					"style": "full",
+					"library": "library"
+				}
+			],
+			"inputs": {
+				"library": {
+					"path": "cases/escaping-bbl-full/library.json",
+					"copiedFrom": "test/escaping.jl:74-79"
+				},
+				"aux": {
+					"path": "cases/escaping-bbl-full/paper.aux",
+					"copiedFrom": "test/escaping.jl:85"
+				}
+			},
+			"expected": "cases/escaping-bbl-full/expected.json",
+			"checkCount": 4,
+			"notes": "Loop over styles at line 88; this case is style 'full'."
+		},
+		{
+			"id": "aux-parse-bbl-keys",
+			"area": "aux",
+			"source": {
+				"file": "test/aux.jl",
+				"line": 137,
+				"testset": "Parse BBL keys"
+			},
+			"status": "copied",
+			"operations": [
+				{
+					"op": "parseBblKeys"
+				}
+			],
+			"inputs": {
+				"input": {
+					"path": "cases/aux-parse-bbl-keys/paper.bbl",
+					"copiedFrom": "test/aux.jl:140-149"
+				}
+			},
+			"expected": "cases/aux-parse-bbl-keys/expected.json",
+			"checkCount": 1,
+			"notes": "Duplicate \\bibitem for Einstein1905 must be ignored (line 146)."
+		}
+	],
+	"data": [
+		{
+			"id": "data-references.bib",
+			"area": "data",
+			"source": {
+				"file": "examples/data/references.bib",
+				"line": "1-56"
+			},
+			"path": "data/references.bib",
+			"status": "copied-data",
+			"notes": "BibTeX. Four records. Months as words ('January'). Pages with '--'. Includes 'file' fields (file names only)."
+		},
+		{
+			"id": "data-referencesRaw.bib",
+			"area": "data",
+			"source": {
+				"file": "examples/data/referencesRaw.bib",
+				"line": null
+			},
+			"path": "data/referencesRaw.bib",
+			"status": "copied-data",
+			"notes": "BibTeX. Five records. friedmann1922a and friedmann1922b are a candidate duplicate pair; no verdict is recorded (inventory section 4, bug 10). Review.",
+			"review": "friedmann1922a and friedmann1922b are a candidate duplicate pair; no verdict is recorded (inventory section 4, bug 10)."
+		},
+		{
+			"id": "data-references_roundtrip.bib",
+			"area": "data",
+			"source": {
+				"file": "examples/data/references_roundtrip.bib",
+				"line": null
+			},
+			"path": "data/references_roundtrip.bib",
+			"status": "copied-data",
+			"notes": "BibTeX in the style written by Zettel.jl (braces, numeric months). Same records as references.bib without some fields. Note: 'month = {01}' here but 'January' in references.bib."
+		},
+		{
+			"id": "data-references.json",
+			"area": "data",
+			"source": {
+				"file": "examples/data/references.json",
+				"line": null
+			},
+			"path": "data/references.json",
+			"status": "copied-data",
+			"notes": "Legacy JSON (bare array of {key, type, fields}). Months numeric ('01'); pages use an en dash (U+2013). Used as legacy-shape input."
+		},
+		{
+			"id": "data-references.yml",
+			"area": "data",
+			"source": {
+				"file": "examples/data/references.yml",
+				"line": null
+			},
+			"path": "data/references.yml",
+			"status": "copied-data",
+			"notes": "Legacy YAML. Months as words ('January'), so it disagrees with references.json. Used by test/yaml.jl (Sample YAML fixture)."
+		},
+		{
+			"id": "data-sample.bbl",
+			"area": "data",
+			"source": {
+				"file": "examples/data/sample.bbl",
+				"line": null
+			},
+			"path": "data/sample.bbl",
+			"status": "copied-data",
+			"notes": "Legacy .bbl output with three \\bibitem keys (einstein1905a, friedmann1922a, ligo2017a). No test reads it; the keys are read from the file's \\bibitem lines.",
+			"expectedKeys": {
+				"value": [
+					"einstein1905a",
+					"friedmann1922a",
+					"ligo2017a"
+				],
+				"source": "examples/data/sample.bbl lines 4, 9, 14"
+			}
+		}
+	]
+}

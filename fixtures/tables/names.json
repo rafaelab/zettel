@@ -1,0 +1,154 @@
+{
+	"sources": [
+		"test/json.jl",
+		"examples/data/references.json"
+	],
+	"description": "BibTeX name lists. Input is the field value without the outer field braces.",
+	"cases": [
+		{
+			"id": "names-bertone-L31",
+			"source": {
+				"file": "test/json.jl",
+				"line": 31,
+				"expectedLine": 49,
+				"testset": "JSON library record format"
+			},
+			"input": "{Bertone}, Gianfranco and Roe, Jane",
+			"checks": [
+				{
+					"op": "namesEqual",
+					"value": [
+						"Bertone, Gianfranco",
+						"Roe, Jane"
+					],
+					"source": 49
+				}
+			],
+			"status": "copied"
+		},
+		{
+			"id": "names-mueller-L81",
+			"source": {
+				"file": "test/json.jl",
+				"line": 81,
+				"expectedLine": 95,
+				"testset": "BibTeX to JSON decodes TeX escapes"
+			},
+			"input": "{M{\\\"u}ller}, Andr\\'e",
+			"checks": [
+				{
+					"op": "namesEqual",
+					"value": [
+						"Müller, André"
+					],
+					"source": 95
+				}
+			],
+			"status": "copied"
+		},
+		{
+			"id": "names-surname-brace-groups-L217",
+			"source": {
+				"file": "test/json.jl",
+				"line": 217,
+				"expectedLine": 228,
+				"testset": "BibTeX to JSON keeps surname brace groups intact"
+			},
+			"input": "{Sahl{\\'e}n}, M. and {{\\v{S}}ar{\\v{c}}evi{\\'c}}, N. and {Schmitz}, K.",
+			"checks": [
+				{
+					"op": "namesEqual",
+					"value": [
+						"Sahlén, M.",
+						"Šarčević, N.",
+						"Schmitz, K."
+					],
+					"source": 228
+				}
+			],
+			"status": "copied"
+		},
+		{
+			"id": "names-multilang-L185",
+			"source": {
+				"file": "test/json.jl",
+				"line": 185,
+				"expectedLine": 196,
+				"testset": "BibTeX accents round-trip through JSON: author names"
+			},
+			"input": "{\\v{S}ar\\v{c}evi\\'c}, N. and {Mu\\~noz}, P. and {J\\o{}rgensen}, K. and {\\H{o}v\\H{a}ri}, T.",
+			"checks": [
+				{
+					"op": "namesContain",
+					"value": "Šarčević",
+					"source": 196
+				},
+				{
+					"op": "namesContain",
+					"value": "Muñoz",
+					"source": 197
+				},
+				{
+					"op": "namesContain",
+					"value": "Jørgensen",
+					"source": 198
+				},
+				{
+					"op": "namesContainAny",
+					"values": [
+						"ővári",
+						"ovari",
+						"ő"
+					],
+					"source": 199
+				}
+			],
+			"status": "review",
+			"notes": "Line 199 accepts three outcomes. The precomposed double-acute 'a' does not exist, so the expected spelling is not settled by the source."
+		},
+		{
+			"id": "names-institutional-data",
+			"source": {
+				"file": "examples/data/references.json",
+				"line": 58,
+				"expectedLine": 61,
+				"testset": null
+			},
+			"input": "{LIGO Scientific Collaboration} and {Virgo Collaboration}",
+			"checks": [
+				{
+					"op": "namesEqual",
+					"value": [
+						"LIGO Scientific Collaboration",
+						"Virgo Collaboration"
+					],
+					"source": 61
+				}
+			],
+			"status": "copied-data",
+			"notes": "Expected list taken from the legacy JSON in examples/data, not from an assertion. Institutional names are stored as literals in the legacy JSON."
+		},
+		{
+			"id": "names-others-data",
+			"source": {
+				"file": "examples/data/references.json",
+				"line": 62,
+				"expectedLine": 65,
+				"testset": null
+			},
+			"input": "Abbott, B. P. and others",
+			"checks": [
+				{
+					"op": "namesEqual",
+					"value": [
+						"Abbott, B. P.",
+						"others"
+					],
+					"source": 65
+				}
+			],
+			"status": "copied-data",
+			"notes": "Expected list taken from examples/data/references.json. 'others' is a name string here; the model (section 4.3) says it sets truncation."
+		}
+	]
+}

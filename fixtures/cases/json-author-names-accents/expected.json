@@ -1,0 +1,45 @@
+{
+	"checks": [
+		{
+			"op": "listItemContains",
+			"step": 1,
+			"key": "multilang2024",
+			"field": "author",
+			"value": "Šarčević",
+			"source": 196
+		},
+		{
+			"op": "listItemContains",
+			"step": 1,
+			"key": "multilang2024",
+			"field": "author",
+			"value": "Muñoz",
+			"source": 197
+		},
+		{
+			"op": "listItemContains",
+			"step": 1,
+			"key": "multilang2024",
+			"field": "author",
+			"value": "Jørgensen",
+			"source": 198
+		},
+		{
+			"op": "listItemContainsAny",
+			"step": 1,
+			"key": "multilang2024",
+			"field": "author",
+			"values": [
+				"ővári",
+				"ovari",
+				"ő"
+			],
+			"source": 199
+		},
+		{
+			"op": "exists",
+			"step": 2,
+			"source": 203
+		}
+	]
+}

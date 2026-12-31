@@ -1,0 +1,22 @@
+{
+	"checks": [
+		{
+			"op": "fieldEquals",
+			"key": "doe2024",
+			"field": "title",
+			"value": "A Sample Entry",
+			"source": 18,
+			"step": 2,
+			"derived": "input"
+		},
+		{
+			"op": "fieldCount",
+			"step": 2,
+			"key": "doe2024",
+			"field": "author",
+			"value": 2,
+			"source": 19,
+			"derived": "input"
+		}
+	]
+}

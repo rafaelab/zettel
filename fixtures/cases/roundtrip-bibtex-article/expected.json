@@ -1,0 +1,23 @@
+{
+	"checks": [
+		{
+			"op": "countAtLeast",
+			"step": 2,
+			"value": 1,
+			"source": 37
+		},
+		{
+			"op": "keyPresent",
+			"step": 2,
+			"key": "Einstein1905",
+			"source": 38
+		},
+		{
+			"op": "fieldNonEmpty",
+			"step": 2,
+			"key": "Einstein1905",
+			"field": "title",
+			"source": 40
+		}
+	]
+}

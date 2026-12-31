@@ -1,0 +1,100 @@
+{
+	"checks": [
+		{
+			"op": "textContains",
+			"step": 1,
+			"value": "á",
+			"source": 102
+		},
+		{
+			"op": "textContains",
+			"step": 1,
+			"value": "è",
+			"source": 103
+		},
+		{
+			"op": "textContains",
+			"step": 1,
+			"value": "î",
+			"source": 104
+		},
+		{
+			"op": "textContains",
+			"step": 1,
+			"value": "ü",
+			"source": 105
+		},
+		{
+			"op": "textContains",
+			"step": 1,
+			"value": "ñ",
+			"source": 106
+		},
+		{
+			"op": "textContains",
+			"step": 1,
+			"value": "ō",
+			"source": 107
+		},
+		{
+			"op": "textContains",
+			"step": 1,
+			"value": "š",
+			"source": 108
+		},
+		{
+			"op": "textContains",
+			"step": 1,
+			"value": "ő",
+			"source": 109
+		},
+		{
+			"op": "textContains",
+			"step": 1,
+			"value": "ą",
+			"source": 110
+		},
+		{
+			"op": "textContains",
+			"step": 1,
+			"value": "ż",
+			"source": 111
+		},
+		{
+			"op": "textContains",
+			"step": 1,
+			"value": "ç",
+			"source": 112
+		},
+		{
+			"op": "textContains",
+			"step": 1,
+			"value": "ğ",
+			"source": 113
+		},
+		{
+			"op": "textContains",
+			"step": 1,
+			"value": "ť",
+			"source": 114
+		},
+		{
+			"op": "textNotContains",
+			"step": 1,
+			"value": "\\'",
+			"source": 116
+		},
+		{
+			"op": "textNotContains",
+			"step": 1,
+			"value": "\\\"",
+			"source": 117
+		},
+		{
+			"op": "textNotContains",
+			"step": 1,
+			"value": "\\v{",
+			"source": 118
+		}
+	]
+}

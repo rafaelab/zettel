@@ -1,0 +1,23 @@
+{
+	"key": "list2020a",
+	"type": "article",
+	"fields": {
+		"author": [
+			"Doe, Jane",
+			"Roe, John"
+		],
+		"externalauthor": [
+			"Smith, Alan",
+			"Jones, Beth"
+		],
+		"collaboration": [
+			"ATLAS Collaboration"
+		],
+		"collaborationauthor": [
+			"Kim, Lee",
+			"Park, Sun"
+		],
+		"title": "A Title",
+		"year": "2020"
+	}
+}

@@ -1,0 +1,21 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/zettel-core",
+    "crates/zettel-cli",
+    "crates/zettel-ffi",
+    "crates/zettel-providers",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+# The highest MSRV among the dependencies planned in docs/design/crates.md.
+rust-version = "1.89"
+license = "MIT"
+
+[workspace.dependencies]
+# `float_roundtrip` reads every float to the nearest `f64`. It is named here so that
+# release builds and tests, whose dev-dependencies also enable it, agree.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+thiserror = "2"

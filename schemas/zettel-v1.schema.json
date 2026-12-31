@@ -1,0 +1,151 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"title": "Zettel bibliography, version 1",
+	"$comment": "The core also checks what JSON Schema cannot express; see docs/design/model.md section 4.2. In particular, no macro name is defined twice in `strings`, ignoring ASCII case.",
+	"type": "object",
+	"required": ["schemaVersion", "entries"],
+	"additionalProperties": false,
+	"properties": {
+		"schemaVersion": {"const": 1},
+		"nameFields": {
+			"description": "Fields holding names, beyond author, editor, translator, collaboration, externalauthor, and collaborationauthor.",
+			"type": "array",
+			"items": {"$ref": "#/$defs/name"}
+		},
+		"strings": {
+			"description": "No name may be defined twice, ignoring ASCII case; the core checks this.",
+			"type": "array",
+			"items": {"$ref": "#/$defs/stringDefinition"}
+		},
+		"preambles": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+		"comments": {"type": "array", "items": {"type": "string"}},
+		"entries": {"type": "array", "items": {"$ref": "#/$defs/entry"}},
+		"extensions": {"type": "object"}
+	},
+	"if": {"not": {"required": ["nameFields"]}},
+	"then": {
+		"properties": {
+			"entries": {
+				"items": {
+					"properties": {
+						"fields": {
+							"patternProperties": {"^([Aa][Uu][Tt][Hh][Oo][Rr]|[Ee][Dd][Ii][Tt][Oo][Rr]|[Tt][Rr][Aa][Nn][Ss][Ll][Aa][Tt][Oo][Rr]|[Cc][Oo][Ll][Ll][Aa][Bb][Oo][Rr][Aa][Tt][Ii][Oo][Nn]|[Ee][Xx][Tt][Ee][Rr][Nn][Aa][Ll][Aa][Uu][Tt][Hh][Oo][Rr]|[Cc][Oo][Ll][Ll][Aa][Bb][Oo][Rr][Aa][Tt][Ii][Oo][Nn][Aa][Uu][Tt][Hh][Oo][Rr])$": true},
+							"additionalProperties": {"$ref": "#/$defs/text"}
+						}
+					}
+				}
+			}
+		}
+	},
+	"$defs": {
+		"name": {
+			"description": "A name that BibTeX can write: a field or macro name, or an entry type.",
+			"type": "string",
+			"pattern": "^[^\\s\\u0000-\\u001f\\u007f-\\u009f\"#%'(),={}0-9][^\\s\\u0000-\\u001f\\u007f-\\u009f\"#%'(),={}]*$"
+		},
+		"entry": {
+			"type": "object",
+			"required": ["key", "type", "fields"],
+			"additionalProperties": false,
+			"properties": {
+				"key": {"type": "string", "pattern": "^[^\\s\\u0085,{}]+$"},
+				"type": {"$ref": "#/$defs/name", "not": {"pattern": "^([Cc][Oo][Mm][Mm][Ee][Nn][Tt]|[Ss][Tt][Rr][Ii][Nn][Gg]|[Pp][Rr][Ee][Aa][Mm][Bb][Ll][Ee])$"}},
+				"fields": {
+					"type": "object",
+					"propertyNames": {"$ref": "#/$defs/name"},
+					"patternProperties": {"^([Aa][Uu][Tt][Hh][Oo][Rr]|[Ee][Dd][Ii][Tt][Oo][Rr]|[Tt][Rr][Aa][Nn][Ss][Ll][Aa][Tt][Oo][Rr]|[Cc][Oo][Ll][Ll][Aa][Bb][Oo][Rr][Aa][Tt][Ii][Oo][Nn]|[Ee][Xx][Tt][Ee][Rr][Nn][Aa][Ll][Aa][Uu][Tt][Hh][Oo][Rr]|[Cc][Oo][Ll][Ll][Aa][Bb][Oo][Rr][Aa][Tt][Ii][Oo][Nn][Aa][Uu][Tt][Hh][Oo][Rr])$": {"$ref": "#/$defs/nameValue"}},
+					"additionalProperties": {"$ref": "#/$defs/value"}
+				},
+				"extensions": {"type": "object"}
+			}
+		},
+		"value": {
+			"anyOf": [
+				{"$ref": "#/$defs/text"},
+				{"$ref": "#/$defs/names"}
+			]
+		},
+		"nameValue": {
+			"anyOf": [
+				{"$ref": "#/$defs/names"},
+				{"$ref": "#/$defs/concatenation"},
+				{"const": ""}
+			]
+		},
+		"names": {"type": "array", "items": {"$ref": "#/$defs/person"}},
+		"text": {
+			"anyOf": [
+				{"type": "string"},
+				{"$ref": "#/$defs/concatenation"}
+			]
+		},
+		"concatenation": {
+			"type": "object",
+			"required": ["concat"],
+			"additionalProperties": false,
+			"properties": {
+				"concat": {
+					"type": "array",
+					"contains": {"type": "object"},
+					"items": {
+						"anyOf": [
+							{"type": "string"},
+							{
+								"type": "object",
+								"required": ["macro"],
+								"additionalProperties": false,
+								"properties": {"macro": {"$ref": "#/$defs/name"}}
+							}
+						]
+					}
+				}
+			}
+		},
+		"person": {
+			"oneOf": [
+				{
+					"type": "object",
+					"required": ["family"],
+					"additionalProperties": false,
+					"properties": {
+						"prefix": {"type": "string"},
+						"family": {"type": "string", "pattern": "[^\\s\\u0085]|\\ufeff"},
+						"suffix": {"type": "string"},
+						"given": {"type": "string"}
+					},
+					"if": {"properties": {"family": {"const": "others"}}},
+					"then": {
+						"anyOf": [
+							{"required": ["prefix"]},
+							{"required": ["suffix"]},
+							{"required": ["given"]}
+						]
+					}
+				},
+				{
+					"type": "object",
+					"required": ["literal"],
+					"additionalProperties": false,
+					"properties": {
+						"literal": {"type": "string", "pattern": "[^\\s\\u0085]|\\ufeff", "not": {"const": "others"}}
+					}
+				},
+				{
+					"type": "object",
+					"required": ["others"],
+					"additionalProperties": false,
+					"properties": {"others": {"const": true}}
+				}
+			]
+		},
+		"stringDefinition": {
+			"type": "object",
+			"required": ["name", "value"],
+			"additionalProperties": false,
+			"properties": {
+				"name": {"$ref": "#/$defs/name"},
+				"value": {"$ref": "#/$defs/text"}
+			}
+		}
+	}
+}

@@ -1,0 +1,16 @@
+{
+	"checks": [
+		{
+			"op": "textContains",
+			"step": 1,
+			"value": "journal = {Astronomy \\& Astrophysics}",
+			"source": 65
+		},
+		{
+			"op": "textNotContains",
+			"step": 1,
+			"value": "\\\\&",
+			"source": 66
+		}
+	]
+}

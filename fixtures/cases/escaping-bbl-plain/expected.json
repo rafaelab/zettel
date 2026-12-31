@@ -1,0 +1,27 @@
+{
+	"checks": [
+		{
+			"op": "textContains",
+			"step": 1,
+			"value": "A\\&A",
+			"source": 91
+		},
+		{
+			"op": "textContains",
+			"step": 1,
+			"value": "Gamma rays \\& neutrinos: the $\\gamma$-ray sky",
+			"source": 92
+		},
+		{
+			"op": "textContains",
+			"step": 1,
+			"value": "M\\\"uller",
+			"source": 93
+		},
+		{
+			"op": "textNoBareAmpersand",
+			"step": 1,
+			"source": 95
+		}
+	]
+}

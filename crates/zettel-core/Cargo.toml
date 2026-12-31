@@ -1,0 +1,15 @@
+[package]
+name = "zettel-core"
+description = "Data model, formats, and operations of Zettel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+jsonschema = { version = "0.68.0", default-features = false }

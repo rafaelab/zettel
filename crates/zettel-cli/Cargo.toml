@@ -1,0 +1,13 @@
+[package]
+name = "zettel-cli"
+description = "Command-line interface of Zettel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "zettel"
+path = "src/main.rs"
+# The C library has the same target name.
+doc = false

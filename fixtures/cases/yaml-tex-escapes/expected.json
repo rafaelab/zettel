@@ -1,0 +1,44 @@
+{
+	"checks": [
+		{
+			"op": "textContains",
+			"step": 1,
+			"value": "Café and Schrödinger",
+			"source": 73
+		},
+		{
+			"op": "textContains",
+			"step": 1,
+			"value": "André",
+			"source": 74
+		},
+		{
+			"op": "textContains",
+			"step": 1,
+			"value": "Müller",
+			"source": 75
+		},
+		{
+			"op": "textContains",
+			"step": 1,
+			"value": "The Astrophysical Journal",
+			"source": 76
+		},
+		{
+			"op": "textContainsAny",
+			"step": 1,
+			"values": [
+				"month: '01'",
+				"month: \"01\"",
+				"month: 01"
+			],
+			"source": 77
+		},
+		{
+			"op": "textNotContains",
+			"step": 1,
+			"value": "\\\"o",
+			"source": 78
+		}
+	]
+}

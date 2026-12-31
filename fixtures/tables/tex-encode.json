@@ -1,0 +1,1278 @@
+{
+	"sources": [
+		"test/encoding.jl",
+		"test/escaping.jl"
+	],
+	"description": "encodeTex: input is UTF-8 text, expected is the TeX encoding.",
+	"cases": [
+		{
+			"id": "encoding-L193-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 193,
+				"testset": "acute accents"
+			},
+			"input": "á",
+			"expected": "\\'a",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L194-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 194,
+				"testset": "acute accents"
+			},
+			"input": "Á",
+			"expected": "\\'A",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L195-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 195,
+				"testset": "acute accents"
+			},
+			"input": "é",
+			"expected": "\\'e",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L196-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 196,
+				"testset": "acute accents"
+			},
+			"input": "É",
+			"expected": "\\'E",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L197-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 197,
+				"testset": "acute accents"
+			},
+			"input": "í",
+			"expected": "\\'i",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L198-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 198,
+				"testset": "acute accents"
+			},
+			"input": "Í",
+			"expected": "\\'I",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L199-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 199,
+				"testset": "acute accents"
+			},
+			"input": "ó",
+			"expected": "\\'o",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L200-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 200,
+				"testset": "acute accents"
+			},
+			"input": "Ó",
+			"expected": "\\'O",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L201-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 201,
+				"testset": "acute accents"
+			},
+			"input": "ú",
+			"expected": "\\'u",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L202-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 202,
+				"testset": "acute accents"
+			},
+			"input": "Ú",
+			"expected": "\\'U",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L203-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 203,
+				"testset": "acute accents"
+			},
+			"input": "ý",
+			"expected": "\\'y",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L204-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 204,
+				"testset": "acute accents"
+			},
+			"input": "Ý",
+			"expected": "\\'Y",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L208-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 208,
+				"testset": "grave accents"
+			},
+			"input": "à",
+			"expected": "\\`a",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L209-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 209,
+				"testset": "grave accents"
+			},
+			"input": "À",
+			"expected": "\\`A",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L210-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 210,
+				"testset": "grave accents"
+			},
+			"input": "è",
+			"expected": "\\`e",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L211-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 211,
+				"testset": "grave accents"
+			},
+			"input": "È",
+			"expected": "\\`E",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L212-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 212,
+				"testset": "grave accents"
+			},
+			"input": "ì",
+			"expected": "\\`i",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L213-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 213,
+				"testset": "grave accents"
+			},
+			"input": "Ì",
+			"expected": "\\`I",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L214-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 214,
+				"testset": "grave accents"
+			},
+			"input": "ò",
+			"expected": "\\`o",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L215-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 215,
+				"testset": "grave accents"
+			},
+			"input": "Ò",
+			"expected": "\\`O",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L216-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 216,
+				"testset": "grave accents"
+			},
+			"input": "ù",
+			"expected": "\\`u",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L217-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 217,
+				"testset": "grave accents"
+			},
+			"input": "Ù",
+			"expected": "\\`U",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L221-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 221,
+				"testset": "circumflex accents"
+			},
+			"input": "â",
+			"expected": "\\^a",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L222-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 222,
+				"testset": "circumflex accents"
+			},
+			"input": "Â",
+			"expected": "\\^A",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L223-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 223,
+				"testset": "circumflex accents"
+			},
+			"input": "ê",
+			"expected": "\\^e",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L224-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 224,
+				"testset": "circumflex accents"
+			},
+			"input": "Ê",
+			"expected": "\\^E",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L225-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 225,
+				"testset": "circumflex accents"
+			},
+			"input": "î",
+			"expected": "\\^i",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L226-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 226,
+				"testset": "circumflex accents"
+			},
+			"input": "Î",
+			"expected": "\\^I",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L227-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 227,
+				"testset": "circumflex accents"
+			},
+			"input": "ô",
+			"expected": "\\^o",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L228-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 228,
+				"testset": "circumflex accents"
+			},
+			"input": "Ô",
+			"expected": "\\^O",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L229-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 229,
+				"testset": "circumflex accents"
+			},
+			"input": "û",
+			"expected": "\\^u",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L230-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 230,
+				"testset": "circumflex accents"
+			},
+			"input": "Û",
+			"expected": "\\^U",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L234-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 234,
+				"testset": "diaeresis / umlaut"
+			},
+			"input": "ä",
+			"expected": "\\\"a",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L235-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 235,
+				"testset": "diaeresis / umlaut"
+			},
+			"input": "Ä",
+			"expected": "\\\"A",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L236-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 236,
+				"testset": "diaeresis / umlaut"
+			},
+			"input": "ë",
+			"expected": "\\\"e",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L237-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 237,
+				"testset": "diaeresis / umlaut"
+			},
+			"input": "Ë",
+			"expected": "\\\"E",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L238-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 238,
+				"testset": "diaeresis / umlaut"
+			},
+			"input": "ï",
+			"expected": "\\\"i",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L239-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 239,
+				"testset": "diaeresis / umlaut"
+			},
+			"input": "Ï",
+			"expected": "\\\"I",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L240-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 240,
+				"testset": "diaeresis / umlaut"
+			},
+			"input": "ö",
+			"expected": "\\\"o",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L241-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 241,
+				"testset": "diaeresis / umlaut"
+			},
+			"input": "Ö",
+			"expected": "\\\"O",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L242-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 242,
+				"testset": "diaeresis / umlaut"
+			},
+			"input": "ü",
+			"expected": "\\\"u",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L243-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 243,
+				"testset": "diaeresis / umlaut"
+			},
+			"input": "Ü",
+			"expected": "\\\"U",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L244-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 244,
+				"testset": "diaeresis / umlaut"
+			},
+			"input": "ÿ",
+			"expected": "\\\"y",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L248-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 248,
+				"testset": "tilde"
+			},
+			"input": "ã",
+			"expected": "\\~a",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L249-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 249,
+				"testset": "tilde"
+			},
+			"input": "Ã",
+			"expected": "\\~A",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L250-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 250,
+				"testset": "tilde"
+			},
+			"input": "ñ",
+			"expected": "\\~n",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L251-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 251,
+				"testset": "tilde"
+			},
+			"input": "Ñ",
+			"expected": "\\~N",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L252-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 252,
+				"testset": "tilde"
+			},
+			"input": "õ",
+			"expected": "\\~o",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L253-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 253,
+				"testset": "tilde"
+			},
+			"input": "Õ",
+			"expected": "\\~O",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L257-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 257,
+				"testset": "caron (háček)"
+			},
+			"input": "č",
+			"expected": "\\v{c}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L258-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 258,
+				"testset": "caron (háček)"
+			},
+			"input": "Č",
+			"expected": "\\v{C}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L259-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 259,
+				"testset": "caron (háček)"
+			},
+			"input": "š",
+			"expected": "\\v{s}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L260-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 260,
+				"testset": "caron (háček)"
+			},
+			"input": "Š",
+			"expected": "\\v{S}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L261-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 261,
+				"testset": "caron (háček)"
+			},
+			"input": "ž",
+			"expected": "\\v{z}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L262-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 262,
+				"testset": "caron (háček)"
+			},
+			"input": "Ž",
+			"expected": "\\v{Z}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L263-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 263,
+				"testset": "caron (háček)"
+			},
+			"input": "ř",
+			"expected": "\\v{r}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L264-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 264,
+				"testset": "caron (háček)"
+			},
+			"input": "Ř",
+			"expected": "\\v{R}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L265-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 265,
+				"testset": "caron (háček)"
+			},
+			"input": "ľ",
+			"expected": "\\v{l}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L266-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 266,
+				"testset": "caron (háček)"
+			},
+			"input": "Ľ",
+			"expected": "\\v{L}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L268-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 268,
+				"testset": "caron (háček)"
+			},
+			"input": "ť",
+			"expected": "\\v{t}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L269-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 269,
+				"testset": "caron (háček)"
+			},
+			"input": "ň",
+			"expected": "\\v{n}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L270-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 270,
+				"testset": "caron (háček)"
+			},
+			"input": "ď",
+			"expected": "\\v{d}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L274-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 274,
+				"testset": "macron"
+			},
+			"input": "ā",
+			"expected": "\\=a",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L275-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 275,
+				"testset": "macron"
+			},
+			"input": "Ā",
+			"expected": "\\=A",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L276-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 276,
+				"testset": "macron"
+			},
+			"input": "ē",
+			"expected": "\\=e",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L277-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 277,
+				"testset": "macron"
+			},
+			"input": "Ē",
+			"expected": "\\=E",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L278-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 278,
+				"testset": "macron"
+			},
+			"input": "ī",
+			"expected": "\\=i",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L279-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 279,
+				"testset": "macron"
+			},
+			"input": "Ī",
+			"expected": "\\=I",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L280-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 280,
+				"testset": "macron"
+			},
+			"input": "ō",
+			"expected": "\\=o",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L281-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 281,
+				"testset": "macron"
+			},
+			"input": "Ō",
+			"expected": "\\=O",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L282-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 282,
+				"testset": "macron"
+			},
+			"input": "ū",
+			"expected": "\\=u",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L283-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 283,
+				"testset": "macron"
+			},
+			"input": "Ū",
+			"expected": "\\=U",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L287-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 287,
+				"testset": "breve"
+			},
+			"input": "ă",
+			"expected": "\\u{a}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L288-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 288,
+				"testset": "breve"
+			},
+			"input": "Ă",
+			"expected": "\\u{A}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L289-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 289,
+				"testset": "breve"
+			},
+			"input": "ğ",
+			"expected": "\\u{g}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L290-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 290,
+				"testset": "breve"
+			},
+			"input": "Ğ",
+			"expected": "\\u{G}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L294-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 294,
+				"testset": "double acute"
+			},
+			"input": "ő",
+			"expected": "\\H{o}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L295-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 295,
+				"testset": "double acute"
+			},
+			"input": "Ő",
+			"expected": "\\H{O}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L296-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 296,
+				"testset": "double acute"
+			},
+			"input": "ű",
+			"expected": "\\H{u}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L297-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 297,
+				"testset": "double acute"
+			},
+			"input": "Ű",
+			"expected": "\\H{U}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L301-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 301,
+				"testset": "ogonek"
+			},
+			"input": "ą",
+			"expected": "\\k{a}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L302-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 302,
+				"testset": "ogonek"
+			},
+			"input": "Ą",
+			"expected": "\\k{A}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L303-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 303,
+				"testset": "ogonek"
+			},
+			"input": "ę",
+			"expected": "\\k{e}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L304-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 304,
+				"testset": "ogonek"
+			},
+			"input": "Ę",
+			"expected": "\\k{E}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L308-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 308,
+				"testset": "dot above"
+			},
+			"input": "ż",
+			"expected": "\\.{z}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L309-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 309,
+				"testset": "dot above"
+			},
+			"input": "Ż",
+			"expected": "\\.{Z}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L310-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 310,
+				"testset": "dot above"
+			},
+			"input": "ė",
+			"expected": "\\.{e}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L311-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 311,
+				"testset": "dot above"
+			},
+			"input": "Ė",
+			"expected": "\\.{E}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L315-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 315,
+				"testset": "cedilla"
+			},
+			"input": "ç",
+			"expected": "\\c{c}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L316-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 316,
+				"testset": "cedilla"
+			},
+			"input": "Ç",
+			"expected": "\\c{C}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L320-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 320,
+				"testset": "ligatures and special letters"
+			},
+			"input": "æ",
+			"expected": "\\ae{}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L321-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 321,
+				"testset": "ligatures and special letters"
+			},
+			"input": "Æ",
+			"expected": "\\AE{}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L322-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 322,
+				"testset": "ligatures and special letters"
+			},
+			"input": "ø",
+			"expected": "\\o{}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L323-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 323,
+				"testset": "ligatures and special letters"
+			},
+			"input": "Ø",
+			"expected": "\\O{}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L324-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 324,
+				"testset": "ligatures and special letters"
+			},
+			"input": "å",
+			"expected": "\\aa{}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L325-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 325,
+				"testset": "ligatures and special letters"
+			},
+			"input": "Å",
+			"expected": "\\AA{}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L326-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 326,
+				"testset": "ligatures and special letters"
+			},
+			"input": "ł",
+			"expected": "\\l{}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L327-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 327,
+				"testset": "ligatures and special letters"
+			},
+			"input": "Ł",
+			"expected": "\\L{}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L328-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 328,
+				"testset": "ligatures and special letters"
+			},
+			"input": "ß",
+			"expected": "\\ss{}",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L332-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 332,
+				"testset": "punctuation"
+			},
+			"input": "—",
+			"expected": "---",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L333-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 333,
+				"testset": "punctuation"
+			},
+			"input": "–",
+			"expected": "--",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L334-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 334,
+				"testset": "punctuation"
+			},
+			"input": "“",
+			"expected": "``",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L335-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 335,
+				"testset": "punctuation"
+			},
+			"input": "”",
+			"expected": "''",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L339-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 339,
+				"testset": "no-op on plain ASCII"
+			},
+			"input": "hello world",
+			"expected": "hello world",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L340-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 340,
+				"testset": "no-op on plain ASCII"
+			},
+			"input": "",
+			"expected": "",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L419-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 419,
+				"testset": "ampersand: bibtex \\\\& <-> utf-8 &"
+			},
+			"input": "A&A",
+			"expected": "A\\&A",
+			"status": "copied"
+		},
+		{
+			"id": "encoding-L422-encode",
+			"source": {
+				"file": "test/encoding.jl",
+				"line": 422,
+				"testset": "ampersand: bibtex \\\\& <-> utf-8 &"
+			},
+			"input": "http://x.org/a?b=1&c=2",
+			"expected": "http://x.org/a?b=1\\&c=2",
+			"status": "copied"
+		},
+		{
+			"id": "escaping-L4-encode",
+			"source": {
+				"file": "test/escaping.jl",
+				"line": 4,
+				"testset": "escaping: encodeTex does not escape an escaped ampersand twice"
+			},
+			"input": "&",
+			"expected": "\\&",
+			"status": "copied",
+			"notes": "escaping: encodeTex does not escape an escaped ampersand twice"
+		},
+		{
+			"id": "escaping-L5-encode",
+			"source": {
+				"file": "test/escaping.jl",
+				"line": 5,
+				"testset": "escaping: encodeTex does not escape an escaped ampersand twice"
+			},
+			"input": "\\&",
+			"expected": "\\&",
+			"status": "copied"
+		},
+		{
+			"id": "escaping-L6-encode",
+			"source": {
+				"file": "test/escaping.jl",
+				"line": 6,
+				"testset": "escaping: encodeTex does not escape an escaped ampersand twice"
+			},
+			"input": "A\\&A",
+			"expected": "A\\&A",
+			"status": "copied"
+		},
+		{
+			"id": "escaping-L7-encode",
+			"source": {
+				"file": "test/escaping.jl",
+				"line": 7,
+				"testset": "escaping: encodeTex does not escape an escaped ampersand twice"
+			},
+			"input": "A&A",
+			"expected": "A\\&A",
+			"status": "copied",
+			"notes": "source asserts encodeTex(encodeTex(x)) == encodeTex(x); expected is the single-application result"
+		},
+		{
+			"id": "escaping-L8-encode",
+			"source": {
+				"file": "test/escaping.jl",
+				"line": 8,
+				"testset": "escaping: encodeTex does not escape an escaped ampersand twice"
+			},
+			"input": "Gamma rays \\& neutrinos & more",
+			"expected": "Gamma rays \\& neutrinos \\& more",
+			"status": "copied"
+		},
+		{
+			"id": "escaping-L11-encode",
+			"source": {
+				"file": "test/escaping.jl",
+				"line": 11,
+				"testset": "escaping: encodeTex does not escape an escaped ampersand twice"
+			},
+			"input": "a\\\\&b",
+			"expected": "a\\\\\\&b",
+			"status": "copied",
+			"notes": "in TeX, \\\\ is a line break, so the bare & still needs its escape"
+		},
+		{
+			"id": "escaping-L12-encode",
+			"source": {
+				"file": "test/escaping.jl",
+				"line": 12,
+				"testset": "escaping: encodeTex does not escape an escaped ampersand twice"
+			},
+			"input": "a\\\\\\&b",
+			"expected": "a\\\\\\&b",
+			"status": "copied"
+		},
+		{
+			"id": "escaping-L15-encode",
+			"source": {
+				"file": "test/escaping.jl",
+				"line": 15,
+				"testset": "escaping: encodeTex does not escape an escaped ampersand twice"
+			},
+			"input": "10\\% of $\\nu_\\mu$ in a\\_b",
+			"expected": "10\\% of $\\nu_\\mu$ in a\\_b",
+			"status": "copied",
+			"notes": "other escapes and maths are left unchanged"
+		}
+	]
+}

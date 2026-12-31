@@ -1,0 +1,54 @@
+{
+	"checks": [
+		{
+			"op": "recordCount",
+			"step": 1,
+			"value": 1,
+			"source": 43
+		},
+		{
+			"op": "recordKeys",
+			"step": 1,
+			"value": [
+				"bertone1938"
+			],
+			"source": 46
+		},
+		{
+			"op": "entryType",
+			"step": 1,
+			"key": "bertone1938",
+			"value": "article",
+			"source": 47
+		},
+		{
+			"op": "fieldEquals",
+			"key": "bertone1938",
+			"field": "title",
+			"value": "{A} Title",
+			"source": 48,
+			"step": 1
+		},
+		{
+			"op": "fieldEquals",
+			"key": "bertone1938",
+			"field": "author",
+			"value": [
+				"Bertone, Gianfranco",
+				"Roe, Jane"
+			],
+			"source": 49,
+			"step": 1
+		},
+		{
+			"op": "fieldEquals",
+			"key": "bertone1938",
+			"field": "collaboration",
+			"value": [
+				"ATLAS Collaboration"
+			],
+			"source": 50,
+			"step": 1
+		}
+	]
+}
