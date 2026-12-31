@@ -9,8 +9,34 @@
 //! - [`splitNames`] and [`parseName`]: the two steps separately.
 //! - [`formatName`] and [`spellName`]: the way back, from a [`Person`] to text.
 //!
+//! # Collaborations
+//!
+//! A name without a comma is kept whole, as a literal name, if it is that of a collaboration:
+//!
+//! - it has the word "collaboration" or "consortium", or a plural of them;
+//! - it ends in "team", "experiment", "project", or "group", after at least one other word;
+//! - the whole of it, ignoring case, hyphens, and a leading "The", is a collaboration that this crate knows, such as "Telescope Array" or "Fermi-LAT".
+//!
+//! A known name is never matched by its start, so that `Virgo Smith` is a person, and bare `Pierre Auger` is the physicist.
+//! A name with a comma is read as a person, unless each of its pieces names a collaboration as below, and so is one whose words are joined by `{ }`.
+//! In the collaboration fields, every name without a comma is kept whole.
+//!
+//! Collaborations may share a plural noun, as in `ATLAS, CMS, and LHCb Collaborations`.
+//! [`parseNameList`] then gives each its own name, such as `ATLAS Collaboration`, and drops a leading "the", "for the", or "on behalf of".
+//! This applies to `Collaborations` and `Consortia`, to the names just before the one that has the noun, and only as far as each of them is recognisably a collaboration:
+//! it is recognised as above (bare `Pierre Auger` included), starts with "the", or is an acronym such as `CMS` or `LHCb`; in a collaboration field, any single word will do.
+//! So `John Smith and CMS Collaborations` is left as it is, and so is a name in braces.
+//!
+//! Collaborations may also be separated by commas, as in `A Collaboration, the B Collaboration, and the C Collaboration`.
+//! A part of a list is read so only if every piece has the word "collaboration" or "consortium", or one of the endings above, so that `Family, Given` never is.
+//! Wherever two or more such collaborations follow one another, each loses a leading "the", "for the", or "on behalf of"; one on its own keeps it.
+//! The capitals of a name are never changed; only the recognition ignores them.
+//!
 //! Parts keep their TeX spelling and braces: turning TeX into letters is the business of the readers.
 
+use std::borrow::Cow;
+
+use crate::collaborations::{getSingularNoun, isAcronym, isCollaborationName, isKnownName, isNamedByItsWords};
 use crate::{ModelError, NameList, Person, PersonalName, Severity};
 
 
@@ -51,6 +77,7 @@ pub struct NameOptions {
 
 
 /// Reads the value of the name field `field`, with names separated by `and`.
+/// Collaborations that share a plural noun are given one name each (see [the module](self)).
 ///
 /// Every problem is passed to `report` as severity, diagnostic code, and message.
 ///
@@ -69,8 +96,8 @@ pub struct NameOptions {
 pub fn parseNameList(field: &str, line: &str, options: NameOptions, mut report: impl FnMut(Severity, &'static str, String)) -> Option<NameList> {
 	let mut names = NameListBuilder::default();
 	if ! line.trim().is_empty() {
-		for part in splitNames(line) {
-			names.read(field, part, options, &mut report)?;
+		for part in splitNameList(field, line) {
+			names.read(field, &part, options, &mut report)?;
 		}
 	}
 	return Some(names.finish());
@@ -108,7 +135,8 @@ pub(crate) fn trimTrailingCommas(name: &str) -> &str {
 pub(crate) fn parseBibtexNameList(field: &str, line: &str, options: NameOptions, mut report: impl FnMut(Severity, &'static str, String)) -> Option<NameList> {
 	let mut names = NameListBuilder::default();
 	if ! line.trim().is_empty() {
-		for part in splitNames(line) {
+		for part in splitNameList(field, line) {
+			let part: &str = &part;
 			let name = trimTrailingCommas(part);
 			if name != part {
 				let message = format!("{part:?} ends in a comma, which is dropped");
@@ -118,6 +146,246 @@ pub(crate) fn parseBibtexNameList(field: &str, line: &str, options: NameOptions,
 		}
 	}
 	return Some(names.finish());
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                   shared collaboration nouns                                  //
+// --------------------------------------------------------------------------------------------- //
+
+
+/// Splits a name list as [`splitNames`] does, and gives each collaboration its own name (see [the module](self)).
+/// That is so for those that share a plural noun, and for those separated by commas.
+///
+/// # Inputs
+/// - `field`: name of the field; in a collaboration field, a single word counts as a collaboration.
+/// - `line`: text of the field.
+///
+/// # Output
+/// Returns the names, in order: slices of `line`, except where a shared noun is given out.
+/// Their capitals are those of `line`.
+pub(crate) fn splitNameList<'a>(field: &str, line: &'a str) -> Vec<Cow<'a, str>> {
+	let takesSingleWords = isCollaborationField(field);
+	let mut names: Vec<Cow<'a, str>> = Vec::new();
+	let parts = splitNames(line);
+	for (i, &part) in parts.iter().enumerate() {
+		if let Some((first, shared)) = _shareNoun(&names, part, takesSingleWords) {
+			names.truncate(first);
+			names.extend(shared.into_iter().map(Cow::Owned));
+		} else if let Some(listed) = _splitCollaborationList(part) {
+			names.extend(listed.into_iter().map(Cow::Borrowed));
+		} else {
+			// The comma of `A Collaboration, and B Collaboration` separates, and is not part of a name.
+			let bare = trimTrailingCommas(part);
+			let isInSeries = bare != part && _isSelfNamed(bare) && parts.get(i + 1).is_some_and(|next| _isSelfNamed(next));
+			names.push(Cow::Borrowed(if isInSeries { bare } else { part }));
+		}
+	}
+	_dropIntroductionsInPlace(&mut names);
+	return names;
+}
+
+
+/// Whether the words of a name say that it is a collaboration.
+///
+/// # Inputs
+/// - `name`: one name.
+///
+/// # Output
+/// Returns `false` for a name with a comma, or whose words are joined by `{ }`.
+fn _isSelfNamed(name: &str) -> bool {
+	return ! hasComma(name) && _unjoin(name) == name && isNamedByItsWords(name);
+}
+
+
+/// Drops "the", "for the", or "on behalf of" from each of the collaborations that follow one another, as where a plural noun is shared.
+/// A collaboration on its own, and a name in braces, stay as written.
+///
+/// # Inputs
+/// - `names`: the names of a list, changed in place.
+fn _dropIntroductionsInPlace(names: &mut [Cow<'_, str>]) {
+	if names.iter().all(|name| _stripIntroduction(name) == name) {
+		return;
+	}
+	let isCollaboration: Vec<bool> = names.iter().map(|name| _isSelfNamed(name)).collect();
+	for (i, name) in names.iter_mut().enumerate() {
+		let hasNeighbour = (i > 0 && isCollaboration[i - 1]) || isCollaboration.get(i + 1) == Some(&true);
+		if ! isCollaboration[i] || ! hasNeighbour || getBracedContent(name).is_some() {
+			continue;
+		}
+		let start = name.len() - _stripIntroduction(name).len();
+		match name {
+			Cow::Borrowed(text) => *text = &text[start ..],
+			Cow::Owned(text) => {
+				text.drain(.. start);
+			}
+		}
+	}
+}
+
+
+/// The collaborations of a part that separates them by commas, as in `A Collaboration, B Collaboration`.
+/// It is one only if every piece says by its words that it is a collaboration, so that `Family, Given` never is.
+///
+/// # Inputs
+/// - `part`: one part of a name list.
+///
+/// # Output
+/// Returns the two or more pieces, or `None`.
+fn _splitCollaborationList(part: &str) -> Option<Vec<&str>> {
+	let pieces = _splitAtCommas(part);
+	let isList = getBracedContent(part).is_none() && pieces.len() > 1 && pieces.iter().all(|piece| _isSelfNamed(piece));
+	return isList.then_some(pieces);
+}
+
+
+/// Gives the plural noun of `part` to the collaborations that share it: those listed in `part` before commas, and those that end `names`.
+///
+/// # Inputs
+/// - `names`: the names before `part`.
+/// - `part`: one part of a name list.
+/// - `takesSingleWords`: whether a single word counts as a collaboration.
+///
+/// # Output
+/// Returns the position in `names` of the first name replaced, and the names that replace it, those after it, and `part`.
+/// Returns `None` if `part` has no plural noun, or nothing shares it.
+fn _shareNoun(names: &[Cow<'_, str>], part: &str, takesSingleWords: bool) -> Option<(usize, Vec<String>)> {
+	let mut listed = _splitAtCommas(part);
+	let (stem, noun) = _readSharedNoun(listed.pop()?)?;
+	// Before a comma, the word may be a family or a given name, so it must be recognised.
+	if ! listed.iter().all(|piece| _isListedCollaboration(piece, false)) {
+		return None;
+	}
+
+	let isShared = |name: &Cow<'_, str>| {
+		let pieces = _splitAtCommas(name);
+		return ! pieces.is_empty() && pieces.iter().all(|piece| _isListedCollaboration(piece, takesSingleWords && ! hasComma(name)));
+	};
+	let first = names.iter().rposition(|name| ! isShared(name)).map_or(0, |i| i + 1);
+	if first == names.len() && listed.is_empty() {
+		return None;
+	}
+
+	let preceding = names[first ..].iter().flat_map(|name| _splitAtCommas(name)).chain(listed);
+	let mut shared: Vec<String> = preceding.map(|piece| _nameAlone(piece, &noun)).collect();
+	shared.push(format!("{stem} {noun}"));
+	return Some((first, shared));
+}
+
+
+/// The pieces of `text` between the commas outside braces, trimmed, without the empty ones.
+///
+/// # Inputs
+/// - `text`: one part of a name list.
+///
+/// # Output
+/// Returns the pieces; a name wholly in braces is one piece.
+fn _splitAtCommas(text: &str) -> Vec<&str> {
+	let mut pieces = Vec::new();
+	let mut start = 0;
+	for (i, _) in iterateTopLevel(text).filter(|&(_, c)| c == ',') {
+		pieces.push(&text[start .. i]);
+		start = i + 1;
+	}
+	pieces.push(&text[start ..]);
+	return pieces.into_iter().map(str::trim).filter(|piece| ! piece.is_empty()).collect();
+}
+
+
+/// Reads a name that ends in a plural noun, such as `the CMS Collaborations`.
+///
+/// # Inputs
+/// - `name`: one name, without a comma.
+///
+/// # Output
+/// Returns the text before the noun, without an introduction such as "the", and the singular noun.
+/// Returns `None` for a name in braces, or one without both.
+fn _readSharedNoun(name: &str) -> Option<(&str, String)> {
+	if getBracedContent(name).is_some() {
+		return None;
+	}
+	let name = _stripIntroduction(name);
+	let words = splitWords(name);
+	let [.., (_, end), (start, last)] = words[..] else {
+		return None;
+	};
+	let noun = getSingularNoun(name[start .. last].trim_end_matches(['.', ';', ':']))?;
+	return Some((&name[.. end], noun));
+}
+
+
+/// The name without a leading "the", "for the", "on behalf of", or "on behalf of the", in any case.
+///
+/// # Inputs
+/// - `name`: one name.
+///
+/// # Output
+/// Returns the rest of `name`, or `name` if it has no such introduction or nothing follows it.
+fn _stripIntroduction(name: &str) -> &str {
+	const introductions: [&[&str]; 4] = [&["on", "behalf", "of", "the"], &["on", "behalf", "of"], &["for", "the"], &["the"]];
+	let words = splitWords(name);
+	for introduction in introductions {
+		let n = introduction.len();
+		if words.len() > n && words.iter().zip(introduction).all(|(&(a, b), word)| name[a .. b].eq_ignore_ascii_case(word)) {
+			return &name[words[n].0 ..];
+		}
+	}
+	return name;
+}
+
+
+/// Whether a name that shares a plural noun is recognisably a collaboration.
+///
+/// # Inputs
+/// - `name`: one name, without a comma.
+/// - `takesSingleWords`: whether a single word counts as a collaboration.
+///
+/// # Output
+/// Returns `false` for a name in braces, which is left as written.
+fn _isListedCollaboration(name: &str, takesSingleWords: bool) -> bool {
+	if getBracedContent(name).is_some() || _unjoin(name) != name || name == "others" {
+		return false;
+	}
+	let isIntroduced = _stripIntroduction(name) != name;
+	let isOneWord = splitWords(name).len() == 1;
+	return isIntroduced || isCollaborationName(name) || isKnownName(name) || (isOneWord && (takesSingleWords || isAcronym(name)));
+}
+
+
+/// The name of one collaboration of those that share `noun`.
+/// A name that already says what it is keeps its words.
+///
+/// # Inputs
+/// - `name`: a name for which [`_isListedCollaboration`] holds.
+/// - `noun`: the singular noun.
+///
+/// # Output
+/// Returns the name without its introduction, followed by `noun` where it lacks one.
+fn _nameAlone(name: &str, noun: &str) -> String {
+	if let Some((stem, own)) = _readSharedNoun(name) {
+		return format!("{stem} {own}");
+	}
+	let name = _stripIntroduction(name);
+	return if isNamedByItsWords(name) { name.to_owned() } else { format!("{name} {noun}") };
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Braces the names that `names` joined by `and` would otherwise change: those with a plural noun, a list of collaborations, or a leading "the".
+///
+/// # Inputs
+/// - `field`: name of the field.
+/// - `names`: the spellings of the names of one list, changed in place.
+pub(crate) fn protectCollaborationsInPlace(field: &str, names: &mut [String]) {
+	let line = names.join(" and ");
+	if splitNameList(field, &line).iter().eq(splitNames(&line).iter()) {
+		return;
+	}
+	let isChangeable = |name: &str| _readSharedNoun(name).is_some() || _splitCollaborationList(name).is_some() || (_isSelfNamed(name) && _stripIntroduction(name) != name);
+	for name in names.iter_mut().filter(|name| isChangeable(name)) {
+		*name = format!("{{{name}}}");
+	}
 }
 
 
@@ -167,7 +435,7 @@ impl NameListBuilder {
 	/// Reads one item of a name array.
 	/// It is one name even if it holds `and`, which then makes it a literal name.
 	///
-	/// An item that holds a bare `and` is kept as a literal name, with a warning.
+	/// An item that holds a bare `and`, or a list of collaborations separated by commas, is kept as a literal name, with a warning.
 	///
 	/// # Inputs
 	/// - `field`: name of the field being read.
@@ -179,10 +447,12 @@ impl NameListBuilder {
 	/// Returns `Some(())` when the item was stored, or `None` when an error was reported and nothing was stored.
 	pub(crate) fn readItem(&mut self, field: &str, text: &str, options: NameOptions, report: &mut impl FnMut(Severity, &'static str, String)) -> Option<()> {
 		let text = text.trim();
-		if ! hasBareAnd(text) {
+		let isCommaList = _splitCollaborationList(text).is_some();
+		if ! hasBareAnd(text) && ! isCommaList {
 			return self.read(field, text, options, report);
 		}
-		report(Severity::Warning, "name.separatorInItem", format!("{text:?} holds `and` outside braces: it is kept as one literal name"));
+		let separator = if hasBareAnd(text) { "`and` outside braces" } else { "several collaborations" };
+		report(Severity::Warning, "name.separatorInItem", format!("{text:?} holds {separator}: it is kept as one literal name"));
 		return self.pushLiteral(text, report);
 	}
 
@@ -314,6 +584,7 @@ fn iterateTopLevel(text: &str) -> impl Iterator<Item = (usize, char)> {
 /// Splits a name list at the word `and`, in any case, between white space outside braces.
 ///
 /// The parts are trimmed; a part may be empty.
+/// A plural noun that several collaborations share stays with the last of them; [`parseNameList`] is what gives it out.
 ///
 /// # Inputs
 /// - `line`: text of a name field.
@@ -447,7 +718,7 @@ fn splitWords(text: &str) -> Vec<(usize, usize)> {
 
 /// Whether the string of one name in `field` can be split in more than one reasonable way.
 ///
-/// It has several words, no comma, and no braces around it.
+/// It has several words, no comma, and no braces around it, and it is not recognised as a collaboration (see [the module](self)).
 /// A collaboration field keeps names whole, so no name is ambiguous there.
 ///
 /// # Inputs
@@ -458,14 +729,30 @@ fn splitWords(text: &str) -> Vec<(usize, usize)> {
 /// Returns `true` when the name is ambiguous in this sense.
 pub fn isAmbiguous(field: &str, text: &str) -> bool {
 	let text = text.trim();
-	return ! isCollaborationField(field) && getBracedContent(text).is_none() && ! hasComma(text) && splitWords(text).len() > 1;
+	return ! isCollaborationField(field) && getBracedContent(text).is_none() && ! hasComma(text) && ! _isUnbracedCollaboration(text) && splitWords(text).len() > 1;
+}
+
+
+/// Whether a name without a comma is kept whole because it names a collaboration.
+/// A `{ }` joins the words of one part of a personal name, so a name that has one is not.
+///
+/// # Inputs
+/// - `text`: the name text, without a comma outside braces.
+///
+/// # Output
+/// Returns `true` when the name is to be read as a literal name.
+fn _isUnbracedCollaboration(text: &str) -> bool {
+	return _unjoin(text) == text && isCollaborationName(text);
 }
 
 
 // --------------------------------------------------------------------------------------------- //
 //
 /// Reads one name in one of BibTeX's forms, `First von Last`, `von Last, First`, or `von Last, Jr, First`.
-/// A name wholly in braces is literal, and so is a name without a comma when `collaboration` is set (see [`isCollaborationField`]).
+/// A name wholly in braces is literal.
+/// So is a name without a comma that is recognised as a collaboration (see [the module](self)), and any name without a comma when `collaboration` is set (see [`isCollaborationField`]).
+/// So is a text whose pieces between commas each name a collaboration, such as `A Collaboration, B Collaboration`.
+/// A literal name read without braces is kept verbatim.
 ///
 /// Unlike BibTeX, words are not split at hyphens, so that `al-Khwarizmi` stays whole, and a trailing comma is not dropped here: `Van Beethoven,` is a family name of two words, as in the name strings of JSON and YAML.
 /// The BibTeX reader drops it first.
@@ -485,7 +772,9 @@ pub fn parseName(text: &str, collaboration: bool) -> Result<Person, NameError> {
 	if let Some(inner) = getBracedContent(text) {
 		return Person::buildLiteral(inner).map_err(NameError::Model);
 	}
-	if collaboration && ! hasComma(text) {
+	// A list of collaborations is never `Family, Given`; where one name is wanted, it stays whole.
+	let isList = _splitCollaborationList(text).is_some();
+	if isList || (! hasComma(text) && (collaboration || _isUnbracedCollaboration(text))) {
 		return Person::buildLiteral(text).map_err(NameError::Model);
 	}
 	let mut parts = Vec::new();
@@ -803,6 +1092,141 @@ mod tests {
 			assert_eq!(makeName(lone), makePerson(lone, None, None, None), "{lone}");
 		}
 		assert_eq!(parseName("Pierre Auger", true), Ok(literal("Pierre Auger")));
+	}
+
+
+	#[test]
+	fn collaborationsWithoutBracesAreLiteral() {
+		for text in ["CMS Collaboration", "The Pierre Auger Collaboration", "for the IceCube Collaboration", "CTA Consortium", "Planck Team", "Fermi-LAT", r"Tibet As$\gamma$ Collaboration"] {
+			assert_eq!(makeName(text), Person::buildLiteral(text).unwrap(), "{text}");
+			assert!(! isAmbiguous("author", text), "{text}");
+		}
+	}
+
+	#[test]
+	fn personsAreNotTakenForCollaborations() {
+		assert_eq!(makeName("Pierre Auger"), makePerson("Auger", Some("Pierre"), None, None));
+		assert_eq!(makeName("Virgo Smith"), makePerson("Smith", Some("Virgo"), None, None));
+		assert_eq!(makeName("Collaboration, CMS"), makePerson("Collaboration", Some("CMS"), None, None));
+		assert_eq!(makeName("Group, Thomas"), makePerson("Group", Some("Thomas"), None, None));
+		assert_eq!(makeName("Smith{ }Group"), makePerson("Smith Group", None, None, None));
+		assert!(isAmbiguous("author", "Pierre Auger"));
+	}
+
+	#[test]
+	fn personsNamedAsCollaborationsReadBack() {
+		for p in [makePerson("Virgo", None, None, None), makePerson("Smith Group", None, None, None), makePerson("Group", Some("Thomas"), None, None)] {
+			let text = formatName(&p, false).unwrap();
+			assert_eq!(&makeName(&text), &p, "{text}");
+		}
+	}
+
+
+// --------------------------------------------------------------------------------------------- //
+//                                   shared collaboration nouns                                  //
+// --------------------------------------------------------------------------------------------- //
+
+
+	#[test]
+	fn sharedNounsAreGivenToEachCollaboration() {
+		let atlasCms: &[&str] = &["ATLAS Collaboration", "CMS Collaboration"];
+		let three: &[&str] = &["ATLAS Collaboration", "CMS Collaboration", "LHCb Collaboration"];
+		for (line, expected) in [
+			("ATLAS and CMS Collaborations", atlasCms),
+			("the ATLAS and CMS Collaborations", atlasCms),
+			("ATLAS and the CMS Collaborations", atlasCms),
+			("ATLAS, CMS and LHCb Collaborations", three),
+			("ATLAS, CMS, and LHCb Collaborations", three),
+			("The ATLAS, CMS, LHCb Collaborations", three),
+			("LIGO Scientific and Virgo Collaborations", &["LIGO Scientific Collaboration", "Virgo Collaboration"]),
+			("Pierre Auger and Telescope Array Collaborations", &["Pierre Auger Collaboration", "Telescope Array Collaboration"]),
+			("IceCube and ANTARES Collaborations", &["IceCube Collaboration", "ANTARES Collaboration"]),
+			("for the H1 and ZEUS Collaborations", &["H1 Collaboration", "ZEUS Collaboration"]),
+			("the IceCube and ANTARES Consortia", &["IceCube Consortium", "ANTARES Consortium"]),
+			("CTA Consortium and SWGO Collaborations", &["CTA Consortium", "SWGO Collaboration"]),
+			("CDF and D0 Collaborations and HAWC and MAGIC Consortia", &["CDF Collaboration", "D0 Collaboration", "HAWC Consortium", "MAGIC Consortium"]),
+			("Jane Roe and ATLAS and CMS Collaborations and others", &["Jane Roe", "ATLAS Collaboration", "CMS Collaboration", "others"]),
+		] {
+			assert_eq!(splitNameList("author", line), expected, "{line}");
+		}
+	}
+
+	#[test]
+	fn nounsAreNotGivenToPersons() {
+		for line in ["John Smith and CMS Collaborations", "Smith, John and the X Collaborations", "Smith, J. and CMS Collaborations", "Virgo Smith and CMS Collaborations", "McDonald and CMS Collaborations", "ATLAS, Smith and CMS Collaborations", "Smith, CMS Collaborations", "{ATLAS and CMS Collaborations}", "{ATLAS} and CMS Collaborations", "ATLAS and {CMS Collaborations}", "CMS Collaborations", "the CMS Collaborations", "the ATLAS and CMS Collaboration", "ATLAS Collaboration and CMS Collaboration"] {
+			assert_eq!(splitNameList("author", line), splitNames(line), "{line}");
+		}
+	}
+
+	#[test]
+	fn singleWordsInCollaborationFieldsShareNouns() {
+		assert_eq!(splitNameList("collaboration", "IceCube and Planck Collaborations"), ["IceCube Collaboration", "Planck Collaboration"]);
+		let line = "John Smith and CMS Collaborations";
+		assert_eq!(splitNameList("collaboration", line), splitNames(line));
+	}
+
+	#[test]
+	fn collaborationsSeparatedByCommasAreSplit() {
+		let ligoVirgo: &[&str] = &["LIGO Scientific Collaboration", "Virgo Collaboration"];
+		let three: &[&str] = &["LIGO Scientific Collaboration", "Virgo Collaboration", "KAGRA Collaboration"];
+		for (line, expected) in [
+			("The LIGO Scientific Collaboration, the Virgo Collaboration, and the KAGRA Collaboration", three),
+			("The LIGO Scientific Collaboration, the Virgo Collaboration and the KAGRA Collaboration", three),
+			("LIGO Scientific Collaboration, Virgo Collaboration, and KAGRA Collaboration", three),
+			("LIGO Scientific Collaboration, Virgo Collaboration, KAGRA Collaboration", three),
+			("LIGO Scientific Collaboration, Virgo Collaboration", ligoVirgo),
+			("the LIGO Scientific Collaboration, the Virgo Collaboration", ligoVirgo),
+			("The LIGO Scientific Collaboration, and the Virgo Collaboration", ligoVirgo),
+			("The LIGO Scientific Collaboration and the Virgo Collaboration", ligoVirgo),
+			("for the LIGO Scientific Collaboration and the Virgo Collaboration", ligoVirgo),
+			("LIGO Scientific Collaboration and Virgo Collaboration", ligoVirgo),
+			("A Collaboration, B Collaboration, C Collaboration, D Consortium", &["A Collaboration", "B Collaboration", "C Collaboration", "D Consortium"]),
+			("the LIGO Scientific Collaboration, Virgo and KAGRA Collaborations", three),
+			("LIGO Scientific, Virgo and KAGRA Collaborations", three),
+			("LIGO Scientific, Virgo, and KAGRA Collaborations", three),
+			("The LIGO Scientific and Virgo Collaborations", ligoVirgo),
+			("{LIGO Scientific Collaboration}, {Virgo Collaboration}", &["{LIGO Scientific Collaboration}", "{Virgo Collaboration}"]),
+		] {
+			assert_eq!(splitNameList("author", line), expected, "{line}");
+		}
+	}
+
+	#[test]
+	fn commaListsAndSingleNamesAreLeftAsTheyAre() {
+		for line in ["Virgo Collaboration", "The Virgo Collaboration", "for the LIGO Scientific Collaboration", "Smith, John and the Virgo Collaboration", "Collaboration, CMS", "CMS Collaboration, The", "Group, Thomas", "Smith, John", "{LIGO Scientific Collaboration, Virgo Collaboration}", "{The LIGO Collaboration} and {The Virgo Collaboration}", "CMS Collaboration,"] {
+			assert_eq!(splitNameList("author", line), splitNames(line), "{line}");
+		}
+	}
+
+	#[test]
+	fn capitalsOfSplitNamesAreKept() {
+		for (line, expected) in [
+			("LIGO SCIENTIFIC AND VIRGO COLLABORATIONS", ["LIGO SCIENTIFIC COLLABORATION", "VIRGO COLLABORATION"]),
+			("Ligo Scientific and VIRGO collaborations", ["Ligo Scientific collaboration", "VIRGO collaboration"]),
+			("THE KAGRA COLLABORATION, THE VIRGO COLLABORATION", ["KAGRA COLLABORATION", "VIRGO COLLABORATION"]),
+			("virgo collaboration, kagra collaboration", ["virgo collaboration", "kagra collaboration"]),
+			("LHCb and the eROSITA Collaborations", ["LHCb Collaboration", "eROSITA Collaboration"]),
+		] {
+			assert_eq!(splitNameList("author", line), expected, "{line}");
+		}
+	}
+
+	#[test]
+	fn aListGivenAsOneNameIsNotAPerson() {
+		let text = "Virgo Collaboration, KAGRA Collaboration";
+		assert_eq!(makeName(text), Person::buildLiteral(text).unwrap());
+		let mut codes = Vec::new();
+		let mut list = NameListBuilder::default();
+		list.readItem("author", text, NameOptions::default(), &mut |_, code, _| codes.push(code)).unwrap();
+		assert_eq!(codes, ["name.separatorInItem"]);
+		assert_eq!(list.finish().getNames(), [Person::buildLiteral(text).unwrap()]);
+	}
+
+	#[test]
+	fn nameListsGiveEachCollaborationALiteralName() {
+		let list = parseNameList("author", "Smith, John and the ATLAS, CMS, and LHCb Collaborations", NameOptions { permissive: false, warnAmbiguous: true }, |_, code, message| panic!("{code}: {message}")).unwrap();
+		let literal = |text: &str| Person::buildLiteral(text).unwrap();
+		assert_eq!(list.getNames(), [makePerson("Smith", Some("John"), None, None), literal("ATLAS Collaboration"), literal("CMS Collaboration"), literal("LHCb Collaboration")]);
 	}
 
 
