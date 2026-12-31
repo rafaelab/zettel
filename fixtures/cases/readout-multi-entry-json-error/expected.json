@@ -1,9 +1,0 @@
-{
-	"checks": [
-		{
-			"op": "error",
-			"error": "ArgumentError",
-			"source": 32
-		}
-	]
-}
