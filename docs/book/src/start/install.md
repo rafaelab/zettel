@@ -100,7 +100,7 @@ zettel --version
 ```
 
 ```text
-zettel 0.1.0
+zettel 0.1.1
 ```
 
 That is all.

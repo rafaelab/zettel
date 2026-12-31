@@ -85,7 +85,41 @@ Two rules avoid most surprises.
 2. Write the family name first, then a comma, then the rest: `Sciama, Dennis William`.
 
 The editors of one of the example works are written `Isham, C. J. and Penrose, Roger and Sciama, Dennis William`, which zettel understands as three people, each with a family name and given names.
-A name that must not be split, such as that of a collaboration or an institution, goes inside an extra pair of braces.
+A name that must not be split, such as that of an institution, goes inside an extra pair of braces.
+
+### Collaborations
+
+zettel recognises most names of collaborations, and keeps them whole even without the braces.
+A name **without a comma** is kept as it is written if one of these holds:
+
+- it has the word *collaboration* or *consortium* (or a plural), as in `CMS Collaboration` or `for the IceCube Collaboration`;
+- it ends in *team*, *experiment*, *project*, or *group*, after at least one other word, as in `Planck Team`;
+- the whole of it is a collaboration that zettel knows, such as `Telescope Array`, `Fermi-LAT`, or `The Dark Energy Survey`; capitals, hyphens, and a leading "The" do not matter.
+
+The known collaborations are mainly those of high-energy and astroparticle physics, such as `IceCube`, `H.E.S.S.`, `KM3NeT`, or `Daya Bay`; the list is in `crates/zettel-core/src/collaborations.rs`, and it is not complete.
+
+A known name is never matched by its beginning, so that `Virgo Smith` stays a person, and `Pierre Auger` alone is the physicist.
+A name with a comma is a person (the exception is a list of collaborations, below), so write `Group, Thomas` for a person whose family name is one of the words above.
+Recognition ignores capitals, but the name keeps them exactly as you wrote them: only keys are in lower case.
+When you save BibTeX, zettel adds the braces, which BibTeX itself needs.
+For any other name that must stay whole, write the braces yourself.
+In the fields `collaboration` and `collaborationauthor`, every name without a comma is kept whole.
+
+#### Several collaborations with one noun
+
+`ATLAS, CMS, and LHCb Collaborations` is read as the three names `ATLAS Collaboration`, `CMS Collaboration`, and `LHCb Collaboration`, and a leading "the", "for the", or "on behalf of" is dropped.
+The same holds for *Consortia*.
+zettel does this only for names that are recognisably collaborations: those of the list above (here also `Pierre Auger`), those that start with "the", and short names in capitals such as `CMS`, `LHCb`, or `D0`.
+In the fields `collaboration` and `collaborationauthor`, any single word will do as well, such as `Planck`.
+So `John Smith and CMS Collaborations` is left as it is, and so is a name in braces.
+Check the result when a name is not one of these: in `author`, `Planck and CMS Collaborations` leaves `Planck` as a person, so write `the Planck and CMS Collaborations`.
+
+#### Collaborations separated by commas
+
+`The LIGO Scientific Collaboration, the Virgo Collaboration, and the KAGRA Collaboration` is read as three names, although BibTeX separates names with `and`.
+This happens only if **every** piece between the commas says that it is a collaboration, so that `Family, Given` is always a person.
+Wherever two or more collaborations follow one another, each loses a leading "the", "for the", or "on behalf of", so that the three spellings above give the same names.
+A collaboration on its own keeps it (`The Virgo Collaboration`), and so does a name in braces.
 
 The fields read as names are `author`, `editor`, `translator`, `collaboration`, `externalauthor`, and `collaborationauthor`.
 If you have another such field, tell zettel with the option `--name-field`, followed by the field's name.

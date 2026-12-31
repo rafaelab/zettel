@@ -212,7 +212,10 @@ Any field name is accepted and kept. Unknown fields are `Text`, never interprete
 ### 3.3 Personal and institutional names
 
 - BibTeX reading applies BibTeX's three forms (`First von Last`, `von Last, First`, `von Last, Jr, First`) and its brace-depth rules.
-- A name wholly enclosed in braces is `Literal`. Writing a `Literal` adds the braces back whenever the text would otherwise be split.
+- A name wholly enclosed in braces is `Literal`. Writing a `Literal` adds the braces back whenever the text would otherwise be split; BibTeX output braces it in every field but the collaboration ones.
+- A name without a comma is also `Literal`, verbatim, if it has the word `collaboration` or `consortium` (or a plural), if it ends in `team`, `experiment`, `project`, or `group` after at least one other word, or if the whole of it (ignoring case, hyphens, and a leading `The`) is in the table of known collaborations. Bare `Pierre Auger` is the exception, and a name joined by `{ }` is never taken. In `collaboration` and `collaborationauthor`, every name without a comma is `Literal`. The tables are shared with key generation (`crates/zettel-core/src/collaborations.rs`).
+- A plural noun (`Collaborations`, `Consortia`) that several collaborations share is given out when a name line is split: `the ATLAS and CMS Collaborations` gives `ATLAS Collaboration` and `CMS Collaboration`. A preceding name (before `and`, or before a comma) takes the noun only if it is recognised as above (bare `Pierre Auger` included), starts with `the`, or is an acronym; a single word also does in a collaboration field. Names in braces, items of a name array that hold one name, and structured names are not changed.
+- A part of a name line whose pieces between commas each carry a collaboration word is a list of names, not `Family, Given`; wherever one name is wanted, it is kept as one literal. In a series of two or more such collaborations, each loses a leading `the`, `for the`, or `on behalf of (the)`. Capitals are never changed.
 - `given` is one string. BibTeX has no middle-name concept; `middleName` in `PersonName` is a Julia-side view.
 - Parsing a free string is heuristic. A JSON or YAML name given as a string (legacy form) is parsed as one BibTeX name, with a diagnostic when it has no comma and more than one word.
 
@@ -454,7 +457,7 @@ Zettel.jl writes a bare array of `{key, type, fields}`, with names as `"Last, Fi
 | Name array of strings | Each parsed as one BibTeX name; `"others"` sets truncation |
 | Name field as one string | Split on ` and ` |
 
-Legacy shapes are accepted by the reader permanently and are not part of the version 1 schema. Their name fields are the reader's configured set, by default the standard six. `others` and institutions need care: a legacy string without a comma (`"LIGO Scientific Collaboration"`) in `collaboration` or `collaborationauthor` is taken as `literal`; in `author` it is ambiguous and reported.
+Legacy shapes are accepted by the reader permanently and are not part of the version 1 schema. Their name fields are the reader's configured set, by default the standard six. `others` and institutions need care: a legacy string without a comma (`"LIGO Scientific Collaboration"`) in `collaboration` or `collaborationauthor` is taken as `literal`; in `author` it is recognised as a collaboration and taken as `literal`, as in section 3.3, and only another name with several words (`"Max Planck Society"`) is ambiguous and reported.
 
 For output, `--profile zetteljl2` writes the legacy shape: bare array, name strings (literals braced only if needed to prevent splitting, a change from today's output), no `strings` or `extensions`. Macros are expanded. Anything that cannot be expressed is blocked unless loss is allowed. Note that this profile cannot distinguish a braced institution reliably for Zettel.jl 2.x, and that Zettel.jl 2.x drops empty fields and re-normalises months and journals on reading.
 

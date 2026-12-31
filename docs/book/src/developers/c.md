@@ -14,7 +14,7 @@ A *library* is compiled code that a program uses but does not start on its own.
 A *header* (`zettel.h`) is the text file that tells a C compiler which functions the library offers.
 The *ABI* (application binary interface) is the agreement, between program and library, on the names of these functions and on how their data are laid out in memory.
 
-The interface has five functions:
+The interface has seven functions:
 
 | Function | What it does |
 |---|---|
@@ -22,6 +22,8 @@ The interface has five functions:
 | `zettelParse` | reads a bibliography and returns it as JSON, a text format that most languages can read |
 | `zettelRender` | writes a JSON bibliography as BibTeX, JSON, JSON Lines, or YAML |
 | `zettelExecute` | does any other operation, described by a request written in JSON |
+| `zettelBuildDoiRequest` | says which web request gets the record of a DOI |
+| `zettelParseDoiResponse` | reads the answer to that request and returns the entry as JSON |
 | `zettelResultFree` | releases the memory of a result |
 
 The header, `crates/zettel-ffi/include/zettel.h`, states the exact rules for each.
@@ -157,7 +159,7 @@ Every function that does some work returns a `ZettelResult` with three parts: a 
 | 1 | `zettelInvalidData` | the input is invalid, or the operation fails on it |
 | 2 | `zettelUsage` | an argument or the request is wrong |
 | 3 | `zettelBlocked` | writing would lose information |
-| 4 | `zettelIo` | reserved; no function returns it |
+| 4 | `zettelIo` | a DOI provider did not give the record |
 | 5 | `zettelInternal` | the library itself failed |
 
 Three rules prevent most mistakes.
@@ -202,6 +204,18 @@ The sorted bibliography is the text in `output`.
 In a real program, build the request with a JSON library rather than by joining strings, because quotes, backslashes, and line breaks in a `.bib` file must be escaped.
 
 The operations and their options are listed at the top of `crates/zettel-core/src/operations/execute.rs`, which `cargo doc` also shows as the page `operations::execute`.
+
+## Looking up a DOI
+
+A DOI is the permanent identifier of a publication, and two services, Crossref and DataCite, can describe the publication that it names.
+Since the library uses no network, a lookup takes three steps, of which the second is yours:
+
+1. Give `zettelBuildDoiRequest` a request such as `{"provider": "crossref", "doi": "10.1002/andp.19053221004"}`. The answer holds the address (`url`) and the headers of a web request.
+2. Send it (a `GET` request) with whatever your language offers.
+3. Give `zettelParseDoiResponse` the same request, the HTTP status of the answer, and its body. The answer is a JSON bibliography with one entry.
+
+`zettel.h` states which members the request may have and which status each kind of failure gives.
+If you give a Crossref Plus token, it appears among the headers: do not print them, and do not let them follow a redirect to another server.
 
 ## Other languages
 

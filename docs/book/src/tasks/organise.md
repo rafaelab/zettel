@@ -140,6 +140,7 @@ Each option below is added to `zettel keys library.bib -o keyed.bib`.
 
 Accents are dropped from names, so `Schrödinger` gives `schrodinger`, not `schroedinger`.
 If an entry has a `collaboration` field, the name of the collaboration is normally used instead of the first author.
+A first author that is a [collaboration](../ideas/entries.md#collaborations) gives the same short name, such as `cms`.
 
 ## If something goes wrong
 

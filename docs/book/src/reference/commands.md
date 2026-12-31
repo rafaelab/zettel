@@ -456,7 +456,7 @@ zettel keys FILE [--scope SCOPE] [--position N]... [--forced-key KEY] [--reserve
 ```
 
 A uniform key is made of a name, the year, and a letter, such as `einstein1905a`.
-The name is the family name of the first author (with particles such as "van der"), in lower case, without accents or spaces; for an entry with a `collaboration` field, it is the name of the collaboration.
+The name is the family name of the first author (with particles such as "van der"), in lower case, without accents or spaces; for an entry with a `collaboration` field, or whose first author is a [collaboration](../ideas/entries.md#collaborations), it is a short form of the name of the collaboration, such as `cms` for `The CMS Collaboration`.
 An entry without an author gets the name `entry` (editors are not used).
 An entry without a year of four digits keeps its key, with a warning.
 

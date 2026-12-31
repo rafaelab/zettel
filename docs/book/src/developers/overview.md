@@ -24,19 +24,22 @@ All of them live in `crates/`.
 | `zettel-core` | The library that knows what a bibliography is: reading, writing, and every operation on entries | none of the others |
 | `zettel-providers` | Turns the answer of Crossref or DataCite about a DOI into an entry | `zettel-core` |
 | `zettel-cli` | The zettel program that you run in a terminal | `zettel-core`, `zettel-providers` |
-| `zettel-ffi` | A library that C, and languages able to call C, can load | `zettel-core` |
+| `zettel-ffi` | A library that C, and languages able to call C, can load | `zettel-core`, `zettel-providers` |
+
+Each [release on GitHub](https://github.com/rafaelab/zettel/releases) carries `zettel-ffi` already built, as `libzettel-v<version>-<target>.tar.gz` for macOS and Linux (x86-64 and ARM64) and for Windows (x86-64), with a `SHA256SUMS` file to check the downloads against.
+Each archive holds the library in `lib/`, the header `zettel.h` in `include/`, and the licence.
 
 The arrows below point from a package to what it uses.
 
 ```text
    zettel-cli                        zettel-ffi
    (the program)                     (the C interface)
-      |        \                          |
-      |         \                         |
-      |     zettel-providers              |
-      |     (DOI metadata)                |
-      |               \                   |
-      v                v                  v
+      |        \                        /  |
+      |         \                      /   |
+      |          zettel-providers  <--+    |
+      |          (DOI metadata)            |
+      |               \                    |
+      v                v                   v
    +---------------------------------------------+
    |                 zettel-core                 |
    |  model, BibTeX / JSON / YAML, operations    |
@@ -45,7 +48,7 @@ The arrows below point from a package to what it uses.
 
 The division follows one rule. `zettel-core` opens no file, uses no network, and prints nothing: you hand it text, and it hands back a result and a list of **diagnostics** (the errors, warnings, and notes, each with a fixed code such as `bibtex.syntax`). Files and the terminal belong to `zettel-cli`, as does the only code that goes online. The program and the C library therefore read, change, and write bibliographies with the same code.
 
-Two consequences are worth knowing. The C library does not depend on `zettel-providers`, so it cannot look up a DOI. And the DOI lookup of the program is a feature, called `fetch`, which is on unless you switch it off when building.
+Two consequences are worth knowing. The C library goes online no more than `zettel-core` does: for a DOI, it says what to ask and reads the answer, and the calling program does the asking. And the DOI lookup of the program is a feature, called `fetch`, which is on unless you switch it off when building.
 
 ## From a file to a result
 

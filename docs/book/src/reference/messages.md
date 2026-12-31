@@ -122,7 +122,7 @@ BibTeX writes names as `Family, Given`, and separates people with `and`.
 
 | Code | Meaning | What to do |
 |---|---|---|
-| `name.ambiguous` | a name without a comma, in a JSON or YAML file, was read as "given names, then family name" | if it is an institution or collaboration, mark it as such (see [the layouts](files.md)) |
+| `name.ambiguous` | a name without a comma, in a JSON or YAML file, was read as "given names, then family name" | if it is an institution, or a collaboration that zettel does not [recognise](../ideas/entries.md#collaborations), mark it as such (see [the layouts](files.md)) |
 | `name.tooManyCommas` | a name has more than two commas | check for a missing `and` |
 | `name.othersNotLast` | `others` stands in the middle of the list | move it to the end |
 | `name.trailingComma` | a name ends in a comma, which is dropped | remove the comma |

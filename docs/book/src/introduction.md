@@ -62,7 +62,7 @@ It helps to know this before you install anything.
 - It does not replace LaTeX. It can write the reference list in a [handful of styles](tasks/latex.md), not in every style that a journal may ask for.
 - It does not know whether your details are true. A wrong year that looks like a year passes every check.
 
-zettel is young (version 0.1.0), and so far it has been tried only on macOS.
+zettel is young (version 0.1.1), and so far it has been tried only on macOS.
 Keep a copy of any file you care about.
 
 ## What this book assumes

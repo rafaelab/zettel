@@ -265,8 +265,8 @@ A repeated key cannot be written in this layout at all.
 
 zettel also reads files of this kind that were written by hand or by older programs: a list of entries, or a single entry on its own.
 Names may be text, and a number such as `1926` is accepted and read as text, with a warning.
-A name without a comma is read as given names followed by the family name, which is wrong for a collaboration, so check the warnings.
-(In the fields `collaboration` and `collaborationauthor`, such a name is kept whole.)
+A name without a comma is read as given names followed by the family name, which is wrong for an institution, so check the warnings.
+(A [collaboration](../ideas/entries.md#collaborations) is recognised and kept whole, and so is any such name in the fields `collaboration` and `collaborationauthor`.)
 
 When you rewrite such a file with `--in-place`, it keeps this layout.
 In every other case the result is version 1, unless you add `--profile zetteljl2`.
