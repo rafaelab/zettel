@@ -44,69 +44,60 @@ use crate::{Bibliography, Diagnostic, Failure, Location, ParseOptions, Parsed, S
 const monthNames: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
 /// Fields whose values are TeX text, besides the name fields. All others, such as `doi`, `url`, `file`, `eprint`, and unknown fields, are verbatim.
-const texFields: [&str; 37] = [
-	"abstract",
-	"addendum",
-	"address",
-	"annotation",
-	"annote",
-	"booksubtitle",
-	"booktitle",
-	"chapter",
-	"edition",
-	"eventtitle",
-	"howpublished",
-	"institution",
-	"issue",
-	"issuetitle",
-	"journal",
-	"journalsubtitle",
-	"journaltitle",
-	"key",
-	"keywords",
-	"language",
-	"location",
-	"maintitle",
-	"month",
-	"note",
-	"number",
-	"organization",
-	"pages",
-	"publisher",
-	"school",
-	"series",
-	"shorttitle",
-	"subtitle",
-	"title",
-	"titleaddon",
-	"type",
-	"venue",
-	"volume",
-];
+const texFields: [&str; 37] = ["abstract", "addendum", "address", "annotation", "annote", "booksubtitle", "booktitle", "chapter", "edition", "eventtitle", "howpublished", "institution", "issue", "issuetitle", "journal", "journalsubtitle", "journaltitle", "key", "keywords", "language", "location", "maintitle", "month", "note", "number", "organization", "pages", "publisher", "school", "series", "shorttitle", "subtitle", "title", "titleaddon", "type", "venue", "volume"];
 
 /// Whether the field holds TeX text, which the reader decodes and a writer escapes.
+///
+/// The name is compared without regard to ASCII case.
+///
+/// # Inputs
+/// - `name`: the field name, as written or lower-cased.
+///
+/// # Output
+/// Returns `true` if `name` is one of the text fields in `texFields`.
 pub(crate) fn isTexField(name: &str) -> bool {
 	texFields.iter().any(|f| f.eq_ignore_ascii_case(name))
 }
 
 /// A BibTeX file as written: its text and the blocks that cover it.
+///
+/// # Fields
+/// - `text`: the input, as written.
+/// - `blocks`: the blocks that cover `text`, contiguous and in order.
+/// - `lines`: offsets of the line starts, the first being `0`.
+/// - `chars`: the number of characters before every [`chunkSize`]th byte, so that locating an offset takes bounded time.
 #[derive(Debug, Clone)]
 pub struct SourceDocument {
 	text: String,
 	blocks: Vec<Block>,
-	/// Offsets of the line starts, and the number of characters before every [`chunkSize`]th byte, so that locating an offset takes bounded time.
 	lines: Vec<usize>,
 	chars: Vec<usize>,
 }
 
+/// The number of bytes between the entries of [`SourceDocument::chars`].
 const chunkSize: usize = 256;
 
+/// Counts the characters in a slice of UTF-8 bytes.
+///
+/// # Inputs
+/// - `bytes`: the UTF-8 bytes to count, which may start or end inside a character.
+///
+/// # Output
+/// Returns the number of bytes that are not continuation bytes, which is the number of characters if `bytes` is whole characters.
 fn countChars(bytes: &[u8]) -> usize {
 	// Every byte of UTF-8 that is not a continuation byte starts a scalar value.
 	bytes.iter().filter(|&&b| b & 0b1100_0000 != 0b1000_0000).count()
 }
 
 impl SourceDocument {
+	/// Builds the index of lines and characters for a document.
+	///
+	/// # Inputs
+	/// - `text`: the input, as written.
+	/// - `blocks`: the blocks that cover `text`.
+	///
+	/// # Output
+	/// Returns the document, with [`SourceDocument::lines`] and [`SourceDocument::chars`] filled in.
 	fn new(text: String, blocks: Vec<Block>) -> Self {
 		let bytes = text.as_bytes();
 		let newlines = bytes.iter().enumerate().filter(|&(_, &b)| b == b'\n');
@@ -120,20 +111,44 @@ impl SourceDocument {
 		Self { text, blocks, lines, chars }
 	}
 
+	/// The input text, as written.
+	///
+	/// # Output
+	/// Returns the text that the document was read from, unchanged.
 	pub fn text(&self) -> &str {
 		&self.text
 	}
 
+	/// The blocks that cover the text.
+	///
+	/// # Output
+	/// Returns the blocks in order. They are contiguous and cover every byte of [`SourceDocument::text`].
 	pub fn blocks(&self) -> &[Block] {
 		&self.blocks
 	}
 
 	/// The text of a range of one of the blocks.
+	///
+	/// Panics if the range is out of bounds or does not lie on character boundaries, as string slicing does.
+	///
+	/// # Inputs
+	/// - `range`: the byte range to read, normally the span of a block or of one of its parts.
+	///
+	/// # Output
+	/// Returns the text in `range`.
 	pub fn slice(&self, range: Range<usize>) -> &str {
 		&self.text[range]
 	}
 
 	/// The line and column of a byte offset.
+	///
+	/// An offset past the end of the text is taken as the end of the text. Lines and columns are counted from 1, and the column counts characters rather than bytes.
+	///
+	/// # Inputs
+	/// - `offset`: the byte offset to locate.
+	///
+	/// # Output
+	/// Returns the [`Location`] of `offset`, with its line and column.
 	pub fn location(&self, offset: usize) -> Location {
 		let offset = offset.min(self.text.len());
 		let line = self.lines.partition_point(|&start| start <= offset);
@@ -146,12 +161,31 @@ impl SourceDocument {
 	}
 
 	/// The bibliography that the document describes, and where each item of it is.
+	///
+	/// # Inputs
+	/// - `options`: the reading options, such as whether the reading is permissive.
+	///
+	/// # Output
+	/// Returns the lowered bibliography with the diagnostics of lowering.
+	///
+	/// # Errors
+	/// Returns [Failure] if lowering, including the key collision checks, reports an error.
 	pub fn lower(&self, options: &ParseOptions) -> Result<Parsed<Lowered>, Failure> {
 		lower::lower(self, options, Vec::new())
 	}
 }
 
 /// Builds the syntax tree, with a diagnostic of the given severity for each syntax error.
+///
+/// # Inputs
+/// - `input`: the raw bytes of the file, which must be UTF-8.
+/// - `severity`: the severity of each syntax error reported.
+///
+/// # Output
+/// Returns the [`SourceDocument`] of `input`, with the diagnostics of the reading. Unclosed `@comment`s and the stop after too many errors are reported with their own severities.
+///
+/// # Errors
+/// Returns [Failure] with a `bibtex.encoding` error at the first invalid UTF-8 byte if `input` is not UTF-8.
 fn read(input: &[u8], severity: Severity) -> Result<(SourceDocument, Vec<Diagnostic>), Failure> {
 	let text = std::str::from_utf8(input).map_err(|error| {
 		let message = "the input is not UTF-8";
@@ -178,11 +212,33 @@ fn read(input: &[u8], severity: Severity) -> Result<(SourceDocument, Vec<Diagnos
 }
 
 /// Parses BibTeX for source-preserving editing. A syntax error is a failure; what the model cannot hold, such as a repeated field, is not checked until lowering.
+///
+/// # Inputs
+/// - `input`: the raw bytes of the file, which must be UTF-8.
+///
+/// # Output
+/// Returns the [`SourceDocument`] of `input` if it has no syntax error.
+///
+/// # Errors
+/// Returns [Failure] with the diagnostics of the reading if `input` is not UTF-8, has a syntax error, or stops after too many errors.
 pub fn parseSource(input: &[u8]) -> Result<SourceDocument, Failure> {
 	let (document, diagnostics) = read(input, Severity::Error)?;
 	if diagnostics.iter().any(|d| d.severity() == Severity::Error) { Err(Failure { diagnostics }) } else { Ok(document) }
 }
 
+/// Parses BibTeX into a bibliography, reporting problems as diagnostics.
+///
+/// Under permissive reading, a syntax error is a warning and the unparsed text is skipped. Under strict reading, it is an error.
+///
+/// # Inputs
+/// - `input`: the raw bytes of the file, which must be UTF-8.
+/// - `options`: the reading options, such as whether the reading is permissive.
+///
+/// # Output
+/// Returns the bibliography, with the diagnostics of the reading and of lowering.
+///
+/// # Errors
+/// Returns [Failure] if the input is not UTF-8, or if lowering reports an error.
 pub(crate) fn parse(input: &[u8], options: &ParseOptions) -> Result<Parsed<Bibliography>, Failure> {
 	let severity = if options.permissive {
 		// The unparsed text is skipped, and each skip reported.

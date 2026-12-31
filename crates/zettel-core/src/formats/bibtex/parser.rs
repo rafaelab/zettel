@@ -10,51 +10,56 @@ use super::lexer::{Cursor, SyntaxError, endsIdentifier, unclosedBraces};
 pub(super) const maxErrors: usize = 1000;
 
 /// A stretch of the file. The blocks of a document are contiguous and cover it.
+///
+/// `span` is the byte range of the block in the text, and `kind` says what the block holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Block {
 	pub span: Range<usize>,
 	pub kind: BlockKind,
 }
 
+/// What a [`Block`] holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BlockKind {
 	/// Text outside any command: white space, remarks, and a byte-order mark.
 	Free,
 	/// `@comment`, with the content of its group if it has one. Without a balanced group the block is the word `@comment` alone, and what follows is free text.
-	Comment {
-		body: Option<Range<usize>>,
-	},
-	Preamble {
-		value: Value,
-	},
+	Comment { body: Option<Range<usize>> },
+	/// A `@preamble` command, with its value.
+	Preamble { value: Value },
 	/// An `@string` definition.
-	String {
-		name: Range<usize>,
-		value: Value,
-	},
+	String { name: Range<usize>, value: Value },
+	/// An entry, such as `@article`.
 	Entry(RawEntry),
 	/// Text from an `@` that could not be parsed.
 	Malformed,
 }
 
 /// An entry as written. Offsets are into the whole text.
+///
+/// # Fields
+/// - `entryType`: the type, without `@`.
+/// - `open`: offset of the opening `{` or `(`.
+/// - `key`: the citation key, which may be empty.
+/// - `keyComma`: offset of the comma after the key.
+/// - `fields`: the fields in their order, repeated names included.
+/// - `close`: offset of the closing `}` or `)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawEntry {
-	/// The type, without `@`.
 	pub entryType: Range<usize>,
-	/// Offset of the opening `{` or `(`.
 	pub open: usize,
-	/// The citation key, which may be empty.
 	pub key: Range<usize>,
-	/// Offset of the comma after the key.
 	pub keyComma: Option<usize>,
-	/// The fields in their order, repeated names included.
 	pub fields: Vec<RawField>,
-	/// Offset of the closing `}` or `)`.
 	pub close: usize,
 }
 
 /// `name = value`, with the comma that follows it, if any.
+///
+/// # Fields
+/// - `name`: the field name as written.
+/// - `value`: the value after the `=`.
+/// - `comma`: offset of the comma after the value, if there is one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawField {
 	pub name: Range<usize>,
@@ -64,12 +69,17 @@ pub struct RawField {
 
 impl RawField {
 	/// From the start of the name to the end of the value, or of the comma if there is one.
+	///
+	/// # Output
+	/// Returns the byte range of the field as written.
 	pub fn span(&self) -> Range<usize> {
 		self.name.start..self.comma.map_or(self.value.span().end, |comma| comma + 1)
 	}
 }
 
 /// The operands of a `#` concatenation; at least one.
+///
+/// `parts` holds the operands in the order they are written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Value {
 	pub parts: Vec<Part>,
@@ -77,6 +87,9 @@ pub struct Value {
 
 impl Value {
 	/// From the start of the first operand to the end of the last.
+	///
+	/// # Output
+	/// Returns the byte range of the value, or `0..0` if there are no operands.
 	pub fn span(&self) -> Range<usize> {
 		let start = self.parts.first().map_or(0, |p| p.span.start);
 		start..self.parts.last().map_or(start, |p| p.span.end)
@@ -84,22 +97,32 @@ impl Value {
 }
 
 /// One operand, with its delimiters.
+///
+/// `span` is the operand with its braces or quotes, and `kind` says how it is delimited.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Part {
 	pub span: Range<usize>,
 	pub kind: PartKind,
 }
 
+/// How an operand is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PartKind {
+	/// Enclosed in braces, as `{text}`.
 	Braced,
+	/// Enclosed in double quotes, as `"text"`.
 	Quoted,
+	/// A run of digits, as `1999`.
 	Number,
+	/// A bare name, which refers to a macro.
 	Macro,
 }
 
 impl Part {
 	/// The operand without its braces or quotes.
+	///
+	/// # Output
+	/// Returns the byte range of the content. For a number or a macro, this is the whole operand.
 	pub fn content(&self) -> Range<usize> {
 		match self.kind {
 			PartKind::Braced | PartKind::Quoted => self.span.start + 1..self.span.end - 1,
@@ -109,14 +132,28 @@ impl Part {
 }
 
 /// The blocks of `text`, the errors in it, and the offsets of the `@comment`s whose group is never closed.
+///
+/// # Fields
+/// - `blocks`: the blocks of the text, contiguous and covering it.
+/// - `errors`: the syntax errors, in the order they were found.
+/// - `openComments`: the offsets of the `@comment` commands whose group is never closed.
+/// - `stopped`: the offset of the last error, if [`maxErrors`] stopped the parser before the end of what might be commands.
 pub(super) struct Tree {
 	pub blocks: Vec<Block>,
 	pub errors: Vec<SyntaxError>,
 	pub openComments: Vec<usize>,
-	/// The offset of the last error, if [`maxErrors`] stopped the parser before the end of what might be commands.
 	pub stopped: Option<usize>,
 }
 
+/// Splits `text` into blocks, collecting the syntax errors on the way.
+///
+/// Each `@` starts a command. The text between commands becomes [`BlockKind::Free`] blocks. After a syntax error, the parser resumes at the next `@`, and the text it skipped becomes one [`BlockKind::Malformed`] block.
+///
+/// # Inputs
+/// - `text`: the whole input, as UTF-8.
+///
+/// # Output
+/// Returns the [`Tree`] of `text`. Once [`maxErrors`] errors have been found, the rest of the text is one malformed block.
 pub(super) fn parse(text: &str) -> Tree {
 	let mut tree = Tree { blocks: Vec::new(), errors: Vec::new(), openComments: Vec::new(), stopped: None };
 	let nextAt = |from: usize| {
@@ -157,7 +194,21 @@ pub(super) fn parse(text: &str) -> Tree {
 	tree
 }
 
-/// The command that starts with the `@` at `at`.
+/// Parses the command that starts with the `@` at `at`.
+///
+/// A `@comment` never fails. If its group is never closed, its block is the word alone, and the offset of the `@` is recorded in `openComments`.
+///
+/// # Inputs
+/// - `text`: the whole input.
+/// - `unclosed`: the offsets of the unclosed `{` in `text`, as given by [`unclosedBraces`].
+/// - `at`: the byte offset of the `@`.
+/// - `openComments`: the offsets of the `@comment` commands with an unclosed group found so far, to which this one is added if it has one.
+///
+/// # Output
+/// Returns the [`Block`] of the command, which spans from `at` to the end of the command.
+///
+/// # Errors
+/// Returns [SyntaxError] if there is no entry type after the `@`, if the command has no opening `{` or `(`, or if its contents do not parse.
 fn command(text: &str, unclosed: &[usize], at: usize, openComments: &mut Vec<usize>) -> Result<Block, SyntaxError> {
 	let mut cursor = Cursor::new(text, unclosed, at + 1);
 	cursor.skipSpace();
@@ -222,7 +273,22 @@ fn command(text: &str, unclosed: &[usize], at: usize, openComments: &mut Vec<usi
 	Ok(block(cursor.pos, kind))
 }
 
-/// The rest of an entry, from its key to the closing delimiter.
+/// Parses the rest of an entry, from its key to the closing delimiter.
+///
+/// As in BibTeX, a key in braces ends at `}`, and one in parentheses does not. A `)` that ends a key in a parenthesised entry, as in `@misc(key)`, closes the entry rather than belonging to the key.
+///
+/// # Inputs
+/// - `text`: the whole input.
+/// - `cursor`: the position just after the opening delimiter and the white space that follows it.
+/// - `entryType`: the byte range of the entry type, without `@`.
+/// - `open`: the byte offset of the opening delimiter.
+/// - `close`: the closing delimiter, `b'}'` or `b')'`.
+///
+/// # Output
+/// Returns the [`RawEntry`], with the cursor just after the closing delimiter.
+///
+/// # Errors
+/// Returns [SyntaxError] if a field name is missing where one is expected, if `=` is missing after a field name, if a value is malformed, or if the entry is not followed by a comma or the closing delimiter.
 fn entry(text: &str, cursor: &mut Cursor<'_>, entryType: Range<usize>, open: usize, close: u8) -> Result<RawEntry, SyntaxError> {
 	// As in BibTeX, a key in braces ends at `}`, and one in parentheses does not.
 	let mut key = cursor.takeWhile(|b| !(b.is_ascii_whitespace() || b == b',' || (close == b'}' && b == b'}')));
@@ -261,7 +327,18 @@ fn entry(text: &str, cursor: &mut Cursor<'_>, entryType: Range<usize>, open: usi
 	Ok(entry)
 }
 
-/// A value, leaving the cursor after the white space that follows it.
+/// Parses a value, leaving the cursor after the white space that follows it.
+///
+/// A value is one or more operands joined by `#`. Each operand is a braced group, a quoted string, a run of digits, or a bare name.
+///
+/// # Inputs
+/// - `cursor`: the position at the first operand.
+///
+/// # Output
+/// Returns the [`Value`] with its operands in order.
+///
+/// # Errors
+/// Returns [SyntaxError] at the position of an operand that is empty, as when a delimiter such as `,` or `}` appears where a value should start. It also returns the errors of [`Cursor::braced`] and [`Cursor::quoted`].
 fn value(cursor: &mut Cursor<'_>) -> Result<Value, SyntaxError> {
 	let mut parts = Vec::new();
 	loop {

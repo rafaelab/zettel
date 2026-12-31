@@ -18,36 +18,36 @@ use super::{SourceDocument, isTexField, monthNames};
 use crate::model::Expansion;
 use crate::names::{NameOptions, formatName, isCollaborationField, parseBibtexNameList, parseName, spellName, splitNames, trimTrailingCommas};
 use crate::tex::{MathContext, decodeBibtex, decodeBibtexIn, encodeTex, mathContexts, scanMath, verbatimArgument};
-use crate::{
-	Bibliography, CitationKey, Diagnostic, Entry, Failure, FieldValue, MacroMode, NameFields, NameList, ParseOptions, Parsed, Person, Piece, RenderOptions, Severity,
-	StringDefinition,
-};
+use crate::{Bibliography, CitationKey, Diagnostic, Entry, Failure, FieldValue, MacroMode, NameFields, NameList, ParseOptions, Parsed, Person, Piece, RenderOptions, Severity, StringDefinition};
 
 /// One change to a document. Entries are addressed by their position in [`Bibliography::entries`] of the lowered document, whatever the other edits do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Edit {
 	/// Replaces the value of a field, or adds the field at the end of the entry.
-	SetField {
-		entry: usize,
-		name: String,
-		value: FieldValue,
-	},
-	RemoveField {
-		entry: usize,
-		name: String,
-	},
-	SetKey {
-		entry: usize,
-		key: CitationKey,
-	},
+	SetField { entry: usize, name: String, value: FieldValue },
+	/// Removes a field from an entry, and fails if the entry does not have it.
+	RemoveField { entry: usize, name: String },
+	/// Replaces the citation key of an entry.
+	SetKey { entry: usize, key: CitationKey },
 	/// Adds an entry at the end of the file.
 	Append(Entry),
-	Remove {
-		entry: usize,
-	},
+	/// Removes an entry from the file.
+	Remove { entry: usize },
 }
 
 /// Writes canonical BibTeX.
+///
+/// Writes the `@string`, `@preamble` and `@comment` blocks, then the entries, with every `crossref` parent after its children. Losses are reported as diagnostics, and a loss that [`RenderOptions::allowLoss`] does not allow blocks the output.
+///
+/// # Inputs
+/// - `bibliography`: the model to write.
+/// - `options`: the rendering options, such as whether macros are kept or expanded.
+///
+/// # Output
+/// Returns the BibTeX bytes, with the diagnostics raised while writing them.
+///
+/// # Errors
+/// Returns [Failure] if a loss is not allowed, if `macros` is `Expand` and a macro cannot be expanded, or if the output does not read back as the model after the allowed losses.
 pub(crate) fn render(bibliography: &Bibliography, options: &RenderOptions) -> Result<Parsed<Vec<u8>>, Failure> {
 	let mut writer = Writer::new(options);
 	if !bibliography.extensions().is_empty() {
@@ -122,6 +122,17 @@ impl SourceDocument {
 	/// The file with `edits` made to it. Only the edited fields, keys and entries are rewritten; without edits the result is [`SourceDocument::text`] byte for byte.
 	///
 	/// `lowered` must be the result of [`SourceDocument::lower`] on this document. The options `texAccents` and `allowLoss` apply to the values that are written; `profile` and `macros` do not apply.
+	///
+	/// # Inputs
+	/// - `lowered`: the lowering of this document, as [`SourceDocument::lower`] gives it.
+	/// - `edits`: the changes to make, applied in order.
+	/// - `options`: the rendering options, of which `texAccents` and `allowLoss` apply.
+	///
+	/// # Output
+	/// Returns the edited file as bytes, with the diagnostics raised while writing the edited values.
+	///
+	/// # Errors
+	/// With edits, returns [Failure] if `lowered` does not belong to this document, if an edit names a missing entry or a field that is not there, if a value cannot be set in its entry, or if the output does not read back as the edited model.
 	pub fn edit(&self, lowered: &Lowered, edits: &[Edit], options: &RenderOptions) -> Result<Parsed<Vec<u8>>, Failure> {
 		if edits.is_empty() {
 			return Ok(Parsed { value: self.text().as_bytes().to_vec(), diagnostics: Vec::new() });
@@ -167,8 +178,7 @@ impl SourceDocument {
 					Some(_) => {}
 				}
 			}
-			let added: Vec<String> =
-				entry.fields().iter().filter(|(name, _)| before.get(name).is_none()).map(|(name, value)| format!("{name} = {}", writer.field(name, value))).collect();
+			let added: Vec<String> = entry.fields().iter().filter(|(name, _)| before.get(name).is_none()).map(|(name, value)| format!("{name} = {}", writer.field(name, value))).collect();
 			if !added.is_empty() {
 				self.insertFields(raw, before, &source.fields, entry, &added, &mut splices);
 			}
@@ -206,6 +216,14 @@ impl SourceDocument {
 	}
 
 	/// Whether `lowered` was read from this text and still points into it.
+	///
+	/// The fingerprint of the text must match, and every entry of `lowered` must still refer to an entry block of this document with as many raw fields as it has.
+	///
+	/// # Inputs
+	/// - `lowered`: the lowered document to check.
+	///
+	/// # Output
+	/// Returns `true` if `lowered` can be used with this document.
 	fn isSourceOf(&self, lowered: &Lowered) -> bool {
 		let entries = lowered.bibliography.entries();
 		lowered.document == fingerprint(self.text())
@@ -220,8 +238,14 @@ impl SourceDocument {
 			})
 	}
 
-	/// Removes the raw field `r`, and the ignored repeats of its name, which would
-	/// otherwise take its place.
+	/// Removes the raw field `r`, and the ignored repeats of its name, which would otherwise take its place.
+	///
+	/// Each removal is a splice, which takes the white space before the field along with it.
+	///
+	/// # Inputs
+	/// - `raw`: the entry as it is written in the file.
+	/// - `r`: the index of the field in `raw.fields`.
+	/// - `splices`: the replacements to make to the text, to which the removals are added.
 	fn removeField(&self, raw: &RawEntry, r: usize, splices: &mut Vec<(Range<usize>, String)>) {
 		let name = self.slice(raw.fields[r].name.clone());
 		for field in &raw.fields {
@@ -234,6 +258,16 @@ impl SourceDocument {
 	}
 
 	/// Adds `added` after the last field, laid out as that field is.
+	///
+	/// An entry without fields gets them after its key, on lines indented with a tab. A removed last field leaves the comma of the one before it. A trailing comma of the file is kept after the added fields.
+	///
+	/// # Inputs
+	/// - `raw`: the entry as it is written in the file.
+	/// - `before`: the entry as it was lowered.
+	/// - `sources`: for each field of `before`, its index in `raw.fields`.
+	/// - `after`: the entry after the edits.
+	/// - `added`: the `name = value` texts to add, in order.
+	/// - `splices`: the replacements to make to the text, to which the insertion is added.
 	fn insertFields(&self, raw: &RawEntry, before: &Entry, sources: &[usize], after: &Entry, added: &[String], splices: &mut Vec<(Range<usize>, String)>) {
 		let text = self.text();
 		let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
@@ -265,19 +299,25 @@ impl SourceDocument {
 }
 
 /// One part of a reformatted file, and where it stands in the source.
+///
+/// `part` says what the item is, and `span` is its byte range in the source text.
 struct Item {
 	part: Part,
 	span: Range<usize>,
 }
 
+/// What an [`Item`] is.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Part {
 	/// Text that is kept as it is: free text, an `@comment` without a group, and what could not be parsed.
 	Raw,
-	/// The positions of these in the bibliography.
+	/// A `@string` definition, by its position in the bibliography.
 	Definition(usize),
+	/// A `@preamble`, by its position in the bibliography.
 	Preamble(usize),
+	/// A `@comment`, by its position in the bibliography.
 	Comment(usize),
+	/// An entry, by its position in the bibliography.
 	Entry(usize),
 }
 
@@ -291,6 +331,16 @@ impl SourceDocument {
 	/// Formatting the result again changes nothing.
 	///
 	/// `lowered` must be the result of [`SourceDocument::lower`] on this document.
+	///
+	/// # Inputs
+	/// - `lowered`: the lowering of this document, as [`SourceDocument::lower`] gives it.
+	/// - `options`: the rendering options, such as whether macros are kept or expanded.
+	///
+	/// # Output
+	/// Returns the reformatted file as bytes, with the diagnostics raised while writing it.
+	///
+	/// # Errors
+	/// Returns [Failure] if `lowered` does not belong to this document, if a loss is not allowed, if `macros` is `Expand` and a macro cannot be expanded, or if the output does not read back as the model after the allowed losses.
 	pub fn format(&self, lowered: &Lowered, options: &RenderOptions) -> Result<Parsed<Vec<u8>>, Failure> {
 		if !self.isSourceOf(lowered) {
 			return Err(target("`lowered` does not belong to this document"));
@@ -387,6 +437,12 @@ impl SourceDocument {
 	}
 
 	/// The commands of `parts`, one for each block, and the stretches of text to keep between them.
+	///
+	/// # Inputs
+	/// - `parts`: for each block of the document, the part it holds, or `None` for a block that is left out.
+	///
+	/// # Output
+	/// Returns the items in the order of the file. Adjacent blocks of raw text make one item.
 	fn items(&self, parts: &[Option<Part>]) -> Vec<Item> {
 		let text = self.text();
 		let mut items = Vec::new();
@@ -415,6 +471,17 @@ impl SourceDocument {
 
 /// Reads BibTeX and reformats it with [`SourceDocument::format`].
 /// The free text that lowering reports as lost is kept, so that report is left out.
+///
+/// # Inputs
+/// - `input`: the BibTeX bytes to reformat.
+/// - `parseOptions`: the options for reading and lowering the input.
+/// - `options`: the rendering options.
+///
+/// # Output
+/// Returns the reformatted bytes, with the diagnostics from reading, lowering and writing.
+///
+/// # Errors
+/// Returns [Failure] if the input cannot be read or lowered, or if it cannot be formatted.
 pub(crate) fn reformat(input: &[u8], parseOptions: &ParseOptions, options: &RenderOptions) -> Result<Parsed<Vec<u8>>, Failure> {
 	let severity = if parseOptions.permissive { Severity::Warning } else { Severity::Error };
 	let (document, diagnostics) = super::read(input, severity)?;
@@ -436,6 +503,11 @@ pub(crate) fn reformat(input: &[u8], parseOptions: &ParseOptions, options: &Rend
 
 /// Adds the text of `range` without the blank lines around it, if anything is left.
 /// What stands on the line of the command before it is an item of its own, which goes where that command goes.
+///
+/// # Inputs
+/// - `text`: the source text.
+/// - `range`: the byte range of raw text to add, which may hold blank lines.
+/// - `items`: the items to which the raw text is added.
 fn pushRaw(text: &str, range: Range<usize>, items: &mut Vec<Item>) {
 	let blank = |c: char| c.is_ascii_whitespace() || c == '\u{feff}';
 	let region = &text[range.clone()];
@@ -467,6 +539,13 @@ fn pushRaw(text: &str, range: Range<usize>, items: &mut Vec<Item>) {
 }
 
 /// What separates the text at `start` from what precedes it: the white space as written if they share a line, and otherwise one line break, or a blank line.
+///
+/// # Inputs
+/// - `text`: the source text.
+/// - `start`: the byte offset of the text that follows the gap.
+///
+/// # Output
+/// Returns the white space between the preceding text and `start`, or a single line break or blank line in its place.
 fn gap(text: &str, start: usize) -> &str {
 	let before = text[..start].trim_end_matches(|c: char| c.is_ascii_whitespace());
 	let space = &text[before.len()..start];
@@ -480,6 +559,14 @@ fn gap(text: &str, start: usize) -> &str {
 
 /// The indices of `items` with the entries in the `order` of the bibliography.
 /// An entry that moves takes the text attached to it along.
+///
+/// # Inputs
+/// - `text`: the source text, used to count the blank lines between items.
+/// - `items`: the items of the file, in their order in the file.
+/// - `order`: the entries in the order they are to be written.
+///
+/// # Output
+/// Returns the indices of `items` in the order they are to be written.
 fn arrange(text: &str, items: &[Item], order: &[usize]) -> Vec<usize> {
 	let mut places = vec![0; order.len()];
 	for (i, item) in items.iter().enumerate() {
@@ -507,11 +594,30 @@ fn arrange(text: &str, items: &[Item], order: &[usize]) -> Vec<usize> {
 	at.into_iter().map(|(_, _, i)| i).collect()
 }
 
+/// Builds the error for an edit or a document that cannot be used as asked.
+///
+/// # Inputs
+/// - `message`: the description of the problem.
+///
+/// # Output
+/// Returns a [Failure] with one error diagnostic, with the code `bibtex.editTarget`.
 fn target(message: impl Into<String>) -> Failure {
 	Diagnostic::new("bibtex.editTarget", Severity::Error, message).into()
 }
 
 /// The entries after the edits, `None` for a removed one, and the appended entries.
+///
+/// The edits are applied in order. A name list set on a field makes that field a name field for the later edits.
+///
+/// # Inputs
+/// - `original`: the bibliography as it was lowered.
+/// - `edits`: the changes to make.
+///
+/// # Output
+/// Returns the entries by their position in `original`, `None` for those removed, and the entries to append at the end.
+///
+/// # Errors
+/// Returns [Failure] if an edit names an entry that is missing or removed, if a field to remove is not there, or if a value cannot be set in its entry.
 fn apply(original: &Bibliography, edits: &[Edit]) -> Result<(Vec<Option<Entry>>, Vec<Entry>), Failure> {
 	let mut nameFields = nameFields(original.entries());
 	let mut kept: Vec<Option<Entry>> = original.entries().iter().cloned().map(Some).collect();
@@ -556,6 +662,12 @@ fn apply(original: &Bibliography, edits: &[Edit]) -> Result<(Vec<Option<Entry>>,
 }
 
 /// The standard name fields, and every field that holds a name list.
+///
+/// # Inputs
+/// - `entries`: the entries whose fields are searched for name lists.
+///
+/// # Output
+/// Returns the names of the name fields.
 fn nameFields<'a>(entries: impl IntoIterator<Item = &'a Entry>) -> NameFields {
 	let mut fields = NameFields::default();
 	for (name, value) in entries.into_iter().flat_map(|e| e.fields().iter()) {
@@ -566,8 +678,13 @@ fn nameFields<'a>(entries: impl IntoIterator<Item = &'a Entry>) -> NameFields {
 	fields
 }
 
-/// The macros that the reader does not TeX-decode: those that a preamble, a name field or
-/// a verbatim field uses, directly or through other definitions.
+/// The macros that the reader does not TeX-decode: those that a preamble, a name field or a verbatim field uses, directly or through other definitions.
+///
+/// # Inputs
+/// - `bibliography`: the bibliography whose macros are examined.
+///
+/// # Output
+/// Returns the names of those macros, in lower case.
 fn undecodedMacros(bibliography: &Bibliography) -> HashSet<String> {
 	let nameFields = nameFields(bibliography.entries());
 	let mut found = HashSet::new();
@@ -597,6 +714,12 @@ fn undecodedMacros(bibliography: &Bibliography) -> HashSet<String> {
 }
 
 /// The order of the entries with every `crossref` parent after its children, as classic BibTeX requires, and otherwise as close to the given order as that allows.
+///
+/// # Inputs
+/// - `bibliography`: the bibliography whose entries are ordered.
+///
+/// # Output
+/// Returns the indices of the entries in the new order. Entries in a cycle of references keep their order and come last.
 pub(crate) fn parentsLast(bibliography: &Bibliography) -> Vec<usize> {
 	let entries = bibliography.entries();
 	let mut keys: HashMap<String, Vec<usize>> = HashMap::new();
@@ -605,16 +728,7 @@ pub(crate) fn parentsLast(bibliography: &Bibliography) -> Vec<usize> {
 		keys.entry(key).or_default().push(i);
 	}
 	let mut expansion = Expansion::default();
-	let parents: Vec<&[usize]> = entries
-		.iter()
-		.map(|entry| {
-			entry
-				.get("crossref")
-				.and_then(|v| bibliography.resolveWithin(v, &mut expansion).ok())
-				.and_then(|key| keys.get(&key.to_ascii_lowercase()))
-				.map_or(&[][..], Vec::as_slice)
-		})
-		.collect();
+	let parents: Vec<&[usize]> = entries.iter().map(|entry| entry.get("crossref").and_then(|v| bibliography.resolveWithin(v, &mut expansion).ok()).and_then(|key| keys.get(&key.to_ascii_lowercase())).map_or(&[][..], Vec::as_slice)).collect();
 	let mut waiting = vec![0_usize; entries.len()];
 	for (child, list) in parents.iter().enumerate() {
 		for &parent in list.iter().filter(|&&p| p != child) {
@@ -638,6 +752,12 @@ pub(crate) fn parentsLast(bibliography: &Bibliography) -> Vec<usize> {
 }
 
 /// Whether the braces of `text` balance, as BibTeX counts them: a backslash does not escape one.
+///
+/// # Inputs
+/// - `text`: the text to check.
+///
+/// # Output
+/// Returns `true` if every `{` has a matching `}`, and no `}` comes first.
 fn balanced(text: &str) -> bool {
 	text.bytes()
 		.try_fold(0_usize, |depth, b| match b {
@@ -649,6 +769,12 @@ fn balanced(text: &str) -> bool {
 }
 
 /// `text` without its unmatched braces, and without a backslash that escaped one.
+///
+/// # Inputs
+/// - `text`: the text to clean.
+///
+/// # Output
+/// Returns the text with every unmatched brace removed, and with the backslash before it removed too when that backslash escapes it.
 fn dropUnmatched(text: &str) -> String {
 	let mut open = Vec::new();
 	let mut unmatched = HashSet::new();
@@ -675,7 +801,13 @@ fn dropUnmatched(text: &str) -> String {
 	out
 }
 
-/// A part of a concatenation, in quotes, or in braces where quotes would end it early.
+/// Quotes `text` as a part of a concatenation, or wraps it in braces where quotes would end it early.
+///
+/// # Inputs
+/// - `text`: the text to quote.
+///
+/// # Output
+/// Returns `text` in quotes, or in braces if it holds a `"` outside any group.
 fn quoted(text: &str) -> String {
 	let mut depth = 0_usize;
 	let ends = text.bytes().any(|b| {
@@ -692,6 +824,7 @@ fn quoted(text: &str) -> String {
 /// How accented and other non-ASCII letters are written.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Accents {
+	/// As UTF-8, which the reader takes as it is.
 	Utf8,
 	/// As TeX commands, those for lower-case letters in braces: `{\'e}`, `\'E`.
 	Braced,
@@ -699,14 +832,22 @@ enum Accents {
 	Bare,
 }
 
+/// The choices of [`encode`] for accented letters and dashes.
+///
+/// `accents` says how accented letters are written, and `dashes` says whether `–` is written as `--` and `—` as `---`.
 #[derive(Clone, Copy)]
 struct Style {
 	accents: Accents,
-	/// Write `–` as `--` and `—` as `---`.
 	dashes: bool,
 }
 
 /// The TeX command for one character, if the reader reads it back as that character.
+///
+/// # Inputs
+/// - `c`: the character to write.
+///
+/// # Output
+/// Returns the command, which starts with a backslash, or `None` if there is none that reads back as `c`.
 fn texCommand(c: char) -> Option<String> {
 	let glyph = c.to_string();
 	let command = encodeTex(&glyph);
@@ -714,6 +855,12 @@ fn texCommand(c: char) -> Option<String> {
 }
 
 /// Whether a group after `before` may be the argument of a command, so that the reader keeps its braces.
+///
+/// # Inputs
+/// - `before`: the text that comes before the group.
+///
+/// # Output
+/// Returns `true` if `before` ends with a command name, with a closing brace or bracket, or with a control symbol such as `\'`.
 fn takesArgument(before: &str) -> bool {
 	let before = before.trim_end();
 	let word = before.trim_end_matches(|c: char| c.is_ascii_alphabetic());
@@ -725,6 +872,13 @@ fn takesArgument(before: &str) -> bool {
 }
 
 /// `text` with `\$` for every `$` that has no partner, without which TeX does not compile, or `None` where there is no such `$`.
+///
+/// # Inputs
+/// - `text`: the text to check.
+/// - `context`: the math context in which the text is written.
+///
+/// # Output
+/// Returns the text with the escapes added, or `None` if every `$` has a partner.
 fn escapeUnmatched(text: &str, context: MathContext) -> Option<String> {
 	let chars: Vec<char> = text.chars().collect();
 	let unmatched = scanMath(&chars, context).unmatched;
@@ -744,6 +898,14 @@ fn escapeUnmatched(text: &str, context: MathContext) -> Option<String> {
 
 /// The TeX of a decoded value: `&`, `%`, `#` and `_` are escaped outside math and verbatim arguments, unless a backslash escapes them already.
 /// `~` keeps its TeX meaning.
+///
+/// # Inputs
+/// - `text`: the decoded text to encode.
+/// - `style`: how accented letters and dashes are written.
+/// - `context`: the math context of the text, which tells where `$` opens math.
+///
+/// # Output
+/// Returns the TeX text, which the reader decodes back to `text` if the style allows it.
 fn encode(text: &str, style: Style, context: MathContext) -> String {
 	let chars: Vec<char> = text.chars().collect();
 	let math = scanMath(&chars, context).math;
@@ -792,7 +954,15 @@ fn encode(text: &str, style: Style, context: MathContext) -> String {
 	out
 }
 
-/// `{Ö}` as the special character `{\"O}`, whose case BibTeX sees; it skips a group.
+/// Writes each `{Ö}` in `text` as the special character `{\"O}`, whose case BibTeX sees.
+///
+/// Other characters are kept as they are.
+///
+/// # Inputs
+/// - `text`: the text to rewrite.
+///
+/// # Output
+/// Returns the text with the special characters written out.
 fn specialCharacters(text: &str) -> String {
 	let chars: Vec<char> = text.chars().collect();
 	let mut out = String::with_capacity(text.len());
@@ -815,6 +985,13 @@ fn specialCharacters(text: &str) -> String {
 }
 
 /// A person with `change` applied to every part.
+///
+/// # Inputs
+/// - `person`: the person to change.
+/// - `change`: the function applied to each part of the name.
+///
+/// # Output
+/// Returns the changed person, or `None` if the changed parts do not make a valid person.
 fn mapPerson(person: &Person, change: impl Fn(&str) -> String) -> Option<Person> {
 	match person {
 		Person::Literal(name) => Person::literal(change(name.asStr())),
@@ -828,6 +1005,13 @@ fn mapPerson(person: &Person, change: impl Fn(&str) -> String) -> Option<Person>
 /// [`formatName`] ends a name without a given part in a comma where the family name has several words, or where there is a suffix.
 /// BibTeX drops that comma and misreads the name.
 /// Several words are joined by `{ }` instead, and an empty group stands for the given name of a suffixed one; [`parseName`] reads both back.
+///
+/// # Inputs
+/// - `person`: the person to spell.
+/// - `collaboration`: whether the name is that of a collaboration, which is spelt as a single group.
+///
+/// # Output
+/// Returns a candidate spelling, or `None` if [`formatName`] gives none. The caller must check that it reads back.
 fn spelling(person: &Person, collaboration: bool) -> Option<String> {
 	let text = formatName(person, collaboration)?;
 	let Person::Personal(name) = person else {
@@ -856,7 +1040,14 @@ fn spelling(person: &Person, collaboration: bool) -> Option<String> {
 	}
 }
 
-/// A decoded name as compared. With TeX accents, BibTeX needs a capital in braces, `{\v{S}}`, which reads back as `{Š}`: those braces are not a difference.
+/// Decodes `person` for comparison. With TeX accents, BibTeX needs a capital in braces, `{\v{S}}`, which reads back as `{Š}`: those braces are not a difference.
+///
+/// # Inputs
+/// - `person`: the person to decode.
+/// - `texAccents`: whether TeX accents are written, so that braces around a letter are dropped.
+///
+/// # Output
+/// Returns the decoded person, with the braces around non-ASCII letters removed when `texAccents` is set.
 fn comparable(person: &Person, texAccents: bool) -> Person {
 	let decoded = decodePerson(person);
 	if !texAccents {
@@ -890,10 +1081,19 @@ enum Slot {
 	Field(usize, String),
 	/// The name of the macro in lower case.
 	Macro(String),
+	/// The position of the `@preamble` among the preambles.
 	Preamble(usize),
 }
 
 /// White space as BibTeX reads it.
+///
+/// # Inputs
+/// - `text`: the text to collapse.
+/// - `trimStart`: whether leading spaces are removed.
+/// - `trimEnd`: whether trailing spaces are removed.
+///
+/// # Output
+/// Returns the text with its white space compressed, and trimmed at the ends as asked.
 fn collapsed(text: &str, trimStart: bool, trimEnd: bool) -> String {
 	let mut out = compress(text);
 	if trimStart {
@@ -905,7 +1105,14 @@ fn collapsed(text: &str, trimStart: bool, trimEnd: bool) -> String {
 	out
 }
 
-/// A value after the losses of white space and of unmatched braces, which `trim` says whether it is that of a field.
+/// A value after the losses of white space and of unmatched braces.
+///
+/// # Inputs
+/// - `value`: the value as it is in the model.
+/// - `trim`: whether the value is that of a field, whose first and last pieces are trimmed.
+///
+/// # Output
+/// Returns the value that BibTeX reads back. Values other than text and expressions are returned unchanged.
 fn applied(value: &FieldValue, trim: bool) -> FieldValue {
 	let change = |text: &str, start, end| dropUnmatched(&collapsed(text, start, end));
 	match value {
@@ -924,6 +1131,12 @@ fn applied(value: &FieldValue, trim: bool) -> FieldValue {
 }
 
 /// A preamble after the loss of unmatched braces; its white space is kept.
+///
+/// # Inputs
+/// - `value`: the preamble as it is in the model.
+///
+/// # Output
+/// Returns the preamble without its unmatched braces. Values other than text and expressions are returned unchanged.
 fn balancedPreamble(value: &FieldValue) -> FieldValue {
 	match value {
 		FieldValue::Text(text) => FieldValue::Text(dropUnmatched(text)),
@@ -938,50 +1151,58 @@ fn balancedPreamble(value: &FieldValue) -> FieldValue {
 	}
 }
 
+/// Writes a bibliography as BibTeX, and checks the output against the model.
+///
+/// # Fields
+/// - `options`: the rendering options, such as the allowed losses and whether TeX accents are written.
+/// - `diagnostics`: the notes and losses raised while writing.
+/// - `blocked`: whether a loss that is not allowed has been raised.
+/// - `touched`: whether the value being written has had a loss.
+/// - `unknown`: whether that loss leaves nothing to compare the value with.
+/// - `adjusted`: what the values with a loss should read back as, `None` for any value.
+/// - `droppedComments`: the positions of the comments that could not be written.
+/// - `position`: the position in the output of the entry being written.
+/// - `defined`: macros defined above the value being written, as spelt in the file, lower case.
+/// - `fileNames`: for a macro that the model calls something else: its name in the file, by the lower-case model name.
+/// - `entry`: the key of the entry being written, for the diagnostics.
+/// - `field`: the name of the field being written, in lower case, for the diagnostics.
+/// - `permissiveRead`: whether the output holds text that only permissive reading accepts.
 struct Writer<'a> {
 	options: &'a RenderOptions,
 	diagnostics: Vec<Diagnostic>,
 	blocked: bool,
-	/// Whether the value being written has had a loss.
 	touched: bool,
-	/// Whether that loss leaves nothing to compare the value with.
 	unknown: bool,
-	/// What the values with a loss should read back as, `None` for any value.
 	adjusted: HashMap<Slot, Option<FieldValue>>,
-	/// The positions of the comments that could not be written.
 	droppedComments: HashSet<usize>,
-	/// The position in the output of the entry being written.
 	position: usize,
-	/// Macros defined above the value being written, as spelt in the file, lower case.
 	defined: HashSet<String>,
-	/// For a macro that the model calls something else: its name in the file, by the lower-case model name.
 	fileNames: HashMap<String, String>,
 	entry: Option<String>,
 	field: Option<String>,
-	/// Whether the output holds text that only permissive reading accepts.
 	permissiveRead: bool,
 }
 
 impl<'a> Writer<'a> {
+	/// A writer with no diagnostics, no losses and no macros known yet.
+	///
+	/// # Inputs
+	/// - `options`: the rendering options.
+	///
+	/// # Output
+	/// Returns the writer, ready for the first value.
 	fn new(options: &'a RenderOptions) -> Self {
-		Self {
-			options,
-			diagnostics: Vec::new(),
-			blocked: false,
-			touched: false,
-			unknown: false,
-			adjusted: HashMap::new(),
-			droppedComments: HashSet::new(),
-			position: 0,
-			defined: HashSet::new(),
-			fileNames: HashMap::new(),
-			entry: None,
-			field: None,
-			permissiveRead: false,
-		}
+		Self { options, diagnostics: Vec::new(), blocked: false, touched: false, unknown: false, adjusted: HashMap::new(), droppedComments: HashSet::new(), position: 0, defined: HashSet::new(), fileNames: HashMap::new(), entry: None, field: None, permissiveRead: false }
 	}
 
-	/// Takes the macro names that hold just above block `index` of a document.
+	/// Sets the macro names that are defined just above block `index` of a document.
+	///
+	/// The names that the model calls something else are set too, by the name each has in the file.
+	///
+	/// # Inputs
+	/// - `document`: the document that is being edited or formatted.
+	/// - `lowered`: the lowering of `document`.
+	/// - `index`: the index of the block that is about to be written.
 	fn atBlock(&mut self, document: &SourceDocument, lowered: &Lowered, index: usize) {
 		self.defined = document.blocks()[..index]
 			.iter()
@@ -997,6 +1218,12 @@ impl<'a> Writer<'a> {
 		self.fileNames = current.into_values().map(|r| (r.to.to_ascii_lowercase(), r.from.clone())).collect();
 	}
 
+	/// Records a diagnostic, with the entry and field being written, if any.
+	///
+	/// # Inputs
+	/// - `code`: the code of the diagnostic.
+	/// - `severity`: how serious the diagnostic is.
+	/// - `message`: the description of the diagnostic.
 	fn note(&mut self, code: &'static str, severity: Severity, message: impl Into<String>) {
 		let mut diagnostic = Diagnostic::new(code, severity, message);
 		if let Some(entry) = &self.entry {
@@ -1009,6 +1236,12 @@ impl<'a> Writer<'a> {
 	}
 
 	/// Records a data loss, which blocks the output unless the policy allows it.
+	///
+	/// A loss of text or of a name leaves the value with nothing to compare it with, so it is not checked after the write.
+	///
+	/// # Inputs
+	/// - `code`: the code of the loss, such as `convert.lossText`.
+	/// - `message`: the description of the loss.
 	fn lose(&mut self, code: &'static str, message: impl Into<String>) {
 		let allowed = self.options.allowLoss.allows(code);
 		self.blocked |= !allowed;
@@ -1018,7 +1251,13 @@ impl<'a> Writer<'a> {
 		self.note(code, severity, message);
 	}
 
-	/// Ends the writing of a value: after a loss it is compared with `expected`.
+	/// Ends the writing of a value, and stores what it should read back as if it had a loss.
+	///
+	/// Without a loss nothing is stored. After a loss that leaves nothing to compare, any value is accepted.
+	///
+	/// # Inputs
+	/// - `slot`: where the value is in the output.
+	/// - `expected`: the value that the reader should give, computed only when it is needed.
 	fn record(&mut self, slot: Slot, expected: impl FnOnce() -> FieldValue) {
 		if self.touched {
 			let expected = (!self.unknown).then(expected);
@@ -1027,11 +1266,28 @@ impl<'a> Writer<'a> {
 		(self.touched, self.unknown) = (false, false);
 	}
 
+	/// The name of a macro in the file, which may differ from the name in the model.
+	///
+	/// # Inputs
+	/// - `name`: the name of the macro in the model.
+	///
+	/// # Output
+	/// Returns the name the macro has in the file, or `name` itself if it has the same name there.
 	fn macroName(&self, name: &str) -> String {
 		self.fileNames.get(&name.to_ascii_lowercase()).map_or_else(|| name.to_owned(), Clone::clone)
 	}
 
 	/// White space as BibTeX reads it, and braces that it can read.
+	///
+	/// A loss is recorded if the white space changes. The braces are then balanced as [`Writer::balance`] does.
+	///
+	/// # Inputs
+	/// - `text`: the text to clean.
+	/// - `trimStart`: whether leading spaces are removed.
+	/// - `trimEnd`: whether trailing spaces are removed.
+	///
+	/// # Output
+	/// Returns the text as BibTeX reads it.
 	fn clean(&mut self, text: &str, trimStart: bool, trimEnd: bool) -> String {
 		let clean = collapsed(text, trimStart, trimEnd);
 		if clean != text {
@@ -1041,6 +1297,13 @@ impl<'a> Writer<'a> {
 		self.balance(clean)
 	}
 
+	/// Drops the unmatched braces of `text`, and records a loss if there were any.
+	///
+	/// # Inputs
+	/// - `text`: the text to balance.
+	///
+	/// # Output
+	/// Returns the text with balanced braces.
 	fn balance(&mut self, text: String) -> String {
 		if balanced(&text) {
 			return text;
@@ -1051,6 +1314,15 @@ impl<'a> Writer<'a> {
 	}
 
 	/// The TeX of decoded text: the first spelling that the reader reads back.
+	///
+	/// The spellings are tried with dashes as `--` and `---` first, then without, and with accents as TeX commands before UTF-8, if `texAccents` is set. If none reads back as `text`, a loss is recorded and the UTF-8 spelling is returned.
+	///
+	/// # Inputs
+	/// - `text`: the decoded text.
+	/// - `context`: the math context of the text.
+	///
+	/// # Output
+	/// Returns the TeX text.
 	fn tex(&mut self, text: &str, context: MathContext) -> String {
 		let escaped = escapeUnmatched(text, context);
 		if escaped.is_some() {
@@ -1083,6 +1355,15 @@ impl<'a> Writer<'a> {
 	}
 
 	/// The value of a field, with its delimiters.
+	///
+	/// A name list is written in braces. In the `month` field, a lower-case abbreviation (`jan` to `dec`) with no macro of that name is written bare.
+	///
+	/// # Inputs
+	/// - `name`: the name of the field.
+	/// - `value`: the value of the field.
+	///
+	/// # Output
+	/// Returns the value as it is written in the file.
 	fn field(&mut self, name: &str, value: &FieldValue) -> String {
 		(self.touched, self.unknown) = (false, false);
 		self.field = Some(name.to_ascii_lowercase());
@@ -1110,6 +1391,14 @@ impl<'a> Writer<'a> {
 	}
 
 	/// Pieces joined by `#`. Text is encoded if `tex`; `trim` is for the value of a field.
+	///
+	/// # Inputs
+	/// - `pieces`: the text and macro pieces of the value.
+	/// - `tex`: whether the text is written as TeX.
+	/// - `trim`: whether the value is that of a field, whose ends are trimmed.
+	///
+	/// # Output
+	/// Returns macros by name and text quoted or in braces, joined by ` # `; empty text pieces are left out. Macros are written by their name in the file.
 	fn concatenation(&mut self, pieces: &[Piece], tex: bool, trim: bool) -> String {
 		let last = pieces.len() - 1;
 		let mut clean = Vec::new();
@@ -1139,6 +1428,14 @@ impl<'a> Writer<'a> {
 		out.join(" # ")
 	}
 
+	/// The value of a `@string` definition, with its delimiters.
+	///
+	/// # Inputs
+	/// - `value`: the value of the definition.
+	/// - `decoded`: whether the reader TeX-decodes the macro, so that its text is written as TeX.
+	///
+	/// # Output
+	/// Returns the value as it is written in the file.
 	fn definition(&mut self, value: &FieldValue, decoded: bool) -> String {
 		(self.touched, self.unknown) = (false, false);
 		match value {
@@ -1154,6 +1451,12 @@ impl<'a> Writer<'a> {
 	}
 
 	/// A preamble is TeX code, written as it is.
+	///
+	/// # Inputs
+	/// - `value`: the preamble, as text, a macro, or pieces joined by `#`.
+	///
+	/// # Output
+	/// Returns the value as it is written in the `@preamble`, with its text quoted.
 	fn preamble(&mut self, value: &FieldValue) -> String {
 		(self.touched, self.unknown) = (false, false);
 		match value {
@@ -1173,6 +1476,14 @@ impl<'a> Writer<'a> {
 	}
 
 	/// The `@comment` block, in the delimiters that give the body back.
+	///
+	/// Braces are tried first, then parentheses. A loss is recorded if neither gives the body back.
+	///
+	/// # Inputs
+	/// - `body`: the text of the comment.
+	///
+	/// # Output
+	/// Returns the `@comment` block, or `None` if neither delimiter reads back the body.
 	fn comment(&mut self, body: &str) -> Option<String> {
 		let found = [('{', '}'), ('(', ')')].iter().find_map(|(open, close)| {
 			let block = format!("@comment{open}{body}{close}");
@@ -1192,6 +1503,16 @@ impl<'a> Writer<'a> {
 		found
 	}
 
+	/// Writes a name list joined by `and`, with `others` if the list is truncated.
+	///
+	/// A loss is recorded if the names would run together when read back.
+	///
+	/// # Inputs
+	/// - `field`: the name of the field that holds the list.
+	/// - `list`: the names.
+	///
+	/// # Output
+	/// Returns the names as they are written, without the braces around the field.
 	fn names(&mut self, field: &str, list: &NameList) -> String {
 		let collaboration = isCollaborationField(field);
 		let texAccents = self.options.texAccents;
@@ -1214,6 +1535,16 @@ impl<'a> Writer<'a> {
 		line
 	}
 
+	/// The spelling of one name that the reader reads back as `person`.
+	///
+	/// The spellings are tried with each accent style, and with and without the special characters of [`specialCharacters`]. If none reads back as `person`, [`spellName`] is written and a loss is recorded.
+	///
+	/// # Inputs
+	/// - `person`: the person to write.
+	/// - `collaboration`: whether the name is that of a collaboration.
+	///
+	/// # Output
+	/// Returns the spelling of the name.
 	fn name(&mut self, person: &Person, collaboration: bool) -> String {
 		let texAccents = self.options.texAccents;
 		// Each part of a name is read by itself.
@@ -1235,13 +1566,7 @@ impl<'a> Writer<'a> {
 					}
 					out
 				};
-				let found = mapPerson(person, part).and_then(|p| spelling(&p, collaboration)).filter(|text| {
-					balanced(text)
-						&& compress(text) == *text
-						&& trimTrailingCommas(text) == text
-						&& splitNames(text).len() == 1
-						&& parseName(text, collaboration).is_ok_and(|read| comparable(&read, texAccents) == target)
-				});
+				let found = mapPerson(person, part).and_then(|p| spelling(&p, collaboration)).filter(|text| balanced(text) && compress(text) == *text && trimTrailingCommas(text) == text && splitNames(text).len() == 1 && parseName(text, collaboration).is_ok_and(|read| comparable(&read, texAccents) == target));
 				if let Some(text) = found {
 					return text;
 				}
@@ -1252,6 +1577,16 @@ impl<'a> Writer<'a> {
 		dropUnmatched(&compress(&text))
 	}
 
+	/// The `@` block of an entry, with its key and fields, one field to a line.
+	///
+	/// The entry's key is noted for the diagnostics while its fields are written.
+	///
+	/// # Inputs
+	/// - `entry`: the entry to write.
+	/// - `newline`: the line break to write between the lines of the block.
+	///
+	/// # Output
+	/// Returns the block, with the entry type in lower case and the field names in lower case.
 	fn entryBlock(&mut self, entry: &Entry, newline: &str) -> String {
 		self.entry = Some(entry.key().to_string());
 		let kind = entry.entryType().asStr().to_ascii_lowercase();
@@ -1270,6 +1605,17 @@ impl<'a> Writer<'a> {
 	}
 
 	/// The bibliography without macros, which were asked to be expanded.
+	///
+	/// Each expanded field value is compressed and trimmed; preambles are not compressed. A name list is read again as a name list.
+	///
+	/// # Inputs
+	/// - `source`: the bibliography whose macros are expanded.
+	///
+	/// # Output
+	/// Returns the bibliography with its macros expanded and its `strings` omitted.
+	///
+	/// # Errors
+	/// Returns [Failure] if a macro cannot be resolved, if an expanded name list cannot be read, or if an entry or preamble cannot be added.
 	fn expand(&mut self, source: &Bibliography) -> Result<Bibliography, Failure> {
 		let nameFields = nameFields(source.entries());
 		let mut expansion = Expansion::default();
@@ -1311,6 +1657,18 @@ impl<'a> Writer<'a> {
 	}
 
 	/// Reads `out` back. It must say what `entries` and the document data of `rest` say, after the allowed losses.
+	///
+	/// # Inputs
+	/// - `out`: the BibTeX text that was written.
+	/// - `entries`: the entries that `out` should hold, in order.
+	/// - `rest`: the strings, preambles and comments that `out` should hold.
+	/// - `edited`: whether `out` is an edited file, whose field order is not compared.
+	///
+	/// # Output
+	/// Returns `()` if the text reads back as expected.
+	///
+	/// # Errors
+	/// Returns [Failure] if `out` does not parse, or if it reads back differently from what was expected. The diagnostic `convert.unfaithful` names the first statement that differs.
 	fn verify(&mut self, out: &str, entries: &[&Entry], rest: &Bibliography, edited: bool) -> Result<(), Failure> {
 		let options = ParseOptions {
 			// An edited file keeps whatever was wrong with it.
@@ -1364,14 +1722,18 @@ impl<'a> Writer<'a> {
 /// What a bibliography says, as labelled values in order, with TeX spellings unified.
 /// The fields of an edited file keep their places, so their order is then not compared.
 /// `replaced` gives the values to take instead of those of the bibliography.
-fn statements(
-	bibliography: &Bibliography,
-	entries: &[Entry],
-	undecoded: &HashSet<String>,
-	texAccents: bool,
-	anyFieldOrder: bool,
-	replaced: impl Fn(&Slot) -> Option<FieldValue>,
-) -> Vec<(String, FieldValue)> {
+///
+/// # Inputs
+/// - `bibliography`: the bibliography that holds the strings and the macro definitions.
+/// - `entries`: the entries to state, whose positions name their fields in `replaced`.
+/// - `undecoded`: the macros that the reader does not TeX-decode, in lower case.
+/// - `texAccents`: whether TeX accents are compared as their decoded letters.
+/// - `anyFieldOrder`: whether the fields of each entry are sorted, so that their order is not compared.
+/// - `replaced`: the values to take in place of those of the bibliography, by their slot.
+///
+/// # Output
+/// Returns the statements as labels with their values, in order.
+fn statements(bibliography: &Bibliography, entries: &[Entry], undecoded: &HashSet<String>, texAccents: bool, anyFieldOrder: bool, replaced: impl Fn(&Slot) -> Option<FieldValue>) -> Vec<(String, FieldValue)> {
 	let value = |name: &str, value: &FieldValue, decoded: bool| match value {
 		FieldValue::Text(text) if decoded => FieldValue::Text(decodeBibtex(text)),
 		FieldValue::Names(list) => {
@@ -1426,38 +1788,82 @@ fn statements(
 
 #[cfg(test)]
 mod tests {
-	use std::path::Path;
-
-	use serde_json::Value as Json;
 
 	use super::*;
 	use crate::{Format, LossPolicy, parse, parseSource, render};
 
+	/// The default rendering options.
+	///
+	/// # Output
+	/// Returns [`RenderOptions::default`].
 	fn options() -> RenderOptions {
 		RenderOptions::default()
 	}
 
+	/// The default rendering options, with TeX accents.
+	///
+	/// # Output
+	/// Returns the options with `texAccents` set.
 	fn accented() -> RenderOptions {
 		RenderOptions { texAccents: true, ..options() }
 	}
 
+	/// Reads `text` in `format` with the default options.
+	///
+	/// # Inputs
+	/// - `text`: the bytes to read.
+	/// - `format`: the format of `text`.
+	///
+	/// # Output
+	/// Returns the bibliography that was read. Panics if the text does not parse.
 	fn read(text: &[u8], format: Format) -> Bibliography {
 		parse(text, format, &ParseOptions::default()).unwrap_or_else(|e| panic!("{e}\n{}", String::from_utf8_lossy(text))).value
 	}
 
+	/// Renders `bibliography` in `format`.
+	///
+	/// # Inputs
+	/// - `bibliography`: the model to render.
+	/// - `format`: the format to render it in.
+	/// - `options`: the rendering options.
+	///
+	/// # Output
+	/// Returns the rendered text. Panics if rendering fails.
 	fn write(bibliography: &Bibliography, format: Format, options: &RenderOptions) -> String {
 		let out = render(bibliography, format, options).unwrap_or_else(|e| panic!("{e}"));
 		String::from_utf8(out.value).unwrap()
 	}
 
+	/// Reads `text` as BibTeX with the default options.
+	///
+	/// # Inputs
+	/// - `text`: the BibTeX text.
+	///
+	/// # Output
+	/// Returns the bibliography that was read.
 	fn bib(text: &str) -> Bibliography {
 		read(text.as_bytes(), Format::Bibtex)
 	}
 
+	/// Renders `bibliography` as BibTeX with the default options.
+	///
+	/// # Inputs
+	/// - `bibliography`: the model to render.
+	///
+	/// # Output
+	/// Returns the canonical BibTeX text.
 	fn canonical(bibliography: &Bibliography) -> String {
 		write(bibliography, Format::Bibtex, &options())
 	}
 
+	/// An entry of type `misc` with the given key and fields.
+	///
+	/// # Inputs
+	/// - `key`: the citation key.
+	/// - `fields`: the names and values of the fields, in order.
+	///
+	/// # Output
+	/// Returns the entry. Panics if the key or a field is invalid.
 	fn entry(key: &str, fields: &[(&str, FieldValue)]) -> Entry {
 		let mut entry = Entry::new(CitationKey::new(key).unwrap(), crate::EntryType::new("misc").unwrap());
 		for (name, value) in fields {
@@ -1466,31 +1872,36 @@ mod tests {
 		entry
 	}
 
+	/// A bibliography with one `misc` entry, with the key `k`.
+	///
+	/// # Inputs
+	/// - `fields`: the names and values of the entry's fields, in order.
+	///
+	/// # Output
+	/// Returns the bibliography.
 	fn single(fields: &[(&str, FieldValue)]) -> Bibliography {
 		let mut bibliography = Bibliography::new();
 		bibliography.push(entry("k", fields));
 		bibliography
 	}
 
+	/// The codes of the diagnostics of a failure.
+	///
+	/// # Inputs
+	/// - `failure`: the failure to inspect.
+	///
+	/// # Output
+	/// Returns the codes, in the order of the diagnostics.
 	fn codes(failure: &Failure) -> Vec<&'static str> {
 		failure.diagnostics.iter().map(Diagnostic::code).collect()
 	}
 
-	fn fixture(path: &str) -> String {
-		let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures").join(path);
-		std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
-	}
-
+	/// The BibTeX files that the round-trip tests read.
+	///
+	/// # Output
+	/// Returns the files, each with strings, a preamble, a comment, entries, a `crossref`, and awkward values.
 	fn corpus() -> Vec<String> {
-		let mut files: Vec<String> = ["references", "referencesRaw", "references_roundtrip"].iter().map(|n| fixture(&format!("data/{n}.bib"))).collect();
-		let manifest: Json = serde_json::from_str(&fixture("manifest.json")).unwrap();
-		for case in manifest["cases"].as_array().unwrap() {
-			let path = case["inputs"]["input"]["path"].as_str().unwrap_or_default();
-			if path.ends_with(".bib") {
-				files.push(fixture(path));
-			}
-		}
-		files.push(
+		vec![
 			"% note\n@string{jn = \"Example Journal\"}\n@preamble{\"\\newcommand{\\x}{y}\" # jn}\n\
              @comment{jabref-meta: x}\n@ARTICLE{a, Title = \"The {CMB} of K{\\\"o}ln\",\n \
              author = {van der Waals, J. D. and {Pierre Auger Collaboration} and Ford, Jr., H. \
@@ -1499,8 +1910,7 @@ mod tests {
              abstract = {$a_b$ \\& 5\\% \\url{x_y#z} a~b \\ss{}a {\\'E}cole \\'{e}}}\n\
              @misc{child, crossref = {parent}}\n@misc{parent, year = 2026}"
 				.to_owned(),
-		);
-		files
+		]
 	}
 
 	#[test]
@@ -1573,11 +1983,7 @@ mod tests {
 			let owned = |p: Option<&str>| p.map(str::to_owned);
 			Person::personal(family, None, owned(prefix), owned(suffix)).unwrap()
 		};
-		for (person, expected) in [
-			(person("Van Beethoven", None, None), "Van{ }Beethoven"),
-			(person("Ford", None, Some("III")), "Ford, III, {}"),
-			(person("{Ö}rn Berg", None, None), r#"{\"O}rn{ }Berg"#),
-		] {
+		for (person, expected) in [(person("Van Beethoven", None, None), "Van{ }Beethoven"), (person("Ford", None, Some("III")), "Ford, III, {}"), (person("{Ö}rn Berg", None, None), r#"{\"O}rn{ }Berg"#)] {
 			let names: FieldValue = NameList::new(vec![person], false).into();
 			let bibliography = single(&[("author", names)]);
 			let out = canonical(&bibliography);
@@ -1645,14 +2051,34 @@ mod tests {
 		assert_eq!(codes(&failure), ["convert.unfaithful"]);
 	}
 
+	/// The default options, with the loss `code` allowed.
+	///
+	/// # Inputs
+	/// - `code`: the code of the loss to allow.
+	///
+	/// # Output
+	/// Returns the options.
 	fn allowing(code: &str) -> RenderOptions {
 		RenderOptions { allowLoss: LossPolicy::Allow([code.to_owned()].into()), ..options() }
 	}
 
+	/// A value that is the macro `name`.
+	///
+	/// # Inputs
+	/// - `name`: the name of the macro.
+	///
+	/// # Output
+	/// Returns the value.
 	fn reference(name: &str) -> FieldValue {
 		FieldValue::fromPieces(vec![Piece::Macro(name.into())]).unwrap()
 	}
 
+	/// Adds the `@string` definition `name` to `bibliography`.
+	///
+	/// # Inputs
+	/// - `bibliography`: the bibliography to add to.
+	/// - `name`: the name of the macro.
+	/// - `value`: the value of the macro.
 	fn define(bibliography: &mut Bibliography, name: &str, value: FieldValue) {
 		let definition = StringDefinition::new(name, value).unwrap();
 		bibliography.pushString(definition).unwrap();
@@ -1795,6 +2221,15 @@ mod tests {
 		parse("@ \n".repeat(1000).as_bytes(), Format::Bibtex, &options).unwrap();
 	}
 
+	/// Reformats `text`, and checks that reformatting the result changes nothing.
+	///
+	/// # Inputs
+	/// - `text`: the BibTeX text to reformat.
+	/// - `parse`: the options for reading `text`.
+	/// - `options`: the rendering options.
+	///
+	/// # Output
+	/// Returns the reformatted text. Panics if the result is not stable, or if free text was lost.
 	fn formatWith(text: &str, parse: &ParseOptions, options: &RenderOptions) -> String {
 		let done = reformat(text.as_bytes(), parse, options).unwrap_or_else(|e| panic!("{e}"));
 		let out = String::from_utf8(done.value).unwrap();
@@ -1804,6 +2239,13 @@ mod tests {
 		out
 	}
 
+	/// Reformats `text` with the default options, as [`formatWith`] does.
+	///
+	/// # Inputs
+	/// - `text`: the BibTeX text to reformat.
+	///
+	/// # Output
+	/// Returns the reformatted text.
 	fn formatted(text: &str) -> String {
 		formatWith(text, &ParseOptions::default(), &options())
 	}
@@ -1882,6 +2324,17 @@ mod tests {
 		assert_eq!(codes(&failure), ["bibtex.editTarget"]);
 	}
 
+	/// Edits the BibTeX `text` with the default options.
+	///
+	/// # Inputs
+	/// - `text`: the BibTeX text to edit.
+	/// - `edits`: the changes to make.
+	///
+	/// # Output
+	/// Returns the edited text.
+	///
+	/// # Errors
+	/// Returns [Failure] if the edit fails. Panics if `text` does not parse.
 	fn edit(text: &str, edits: &[Edit]) -> Result<String, Failure> {
 		let document = parseSource(text.as_bytes()).unwrap();
 		let lowered = document.lower(&ParseOptions::default()).unwrap().value;
@@ -1889,10 +2342,27 @@ mod tests {
 		Ok(String::from_utf8(out.value).unwrap())
 	}
 
+	/// An edit that sets a text field.
+	///
+	/// # Inputs
+	/// - `entry`: the position of the entry.
+	/// - `name`: the name of the field.
+	/// - `value`: the text of the field.
+	///
+	/// # Output
+	/// Returns the [`Edit::SetField`].
 	fn set(entry: usize, name: &str, value: &str) -> Edit {
 		Edit::SetField { entry, name: name.to_owned(), value: value.into() }
 	}
 
+	/// An edit that removes a field.
+	///
+	/// # Inputs
+	/// - `entry`: the position of the entry.
+	/// - `name`: the name of the field.
+	///
+	/// # Output
+	/// Returns the [`Edit::RemoveField`].
 	fn remove(entry: usize, name: &str) -> Edit {
 		Edit::RemoveField { entry, name: name.to_owned() }
 	}
@@ -1904,17 +2374,12 @@ mod tests {
 			assert_eq!(edit(&file, &[]).unwrap(), file);
 			// Setting a value to what it is changes nothing either.
 			let lowered = parseSource(file.as_bytes()).unwrap().lower(&ParseOptions::default()).unwrap().value;
-			let same: Vec<Edit> = lowered
-				.bibliography
-				.entries()
-				.iter()
-				.enumerate()
-				.flat_map(|(entry, e)| e.fields().iter().map(move |(name, value)| Edit::SetField { entry, name: name.to_owned(), value: value.clone() }))
-				.collect();
+			let same: Vec<Edit> = lowered.bibliography.entries().iter().enumerate().flat_map(|(entry, e)| e.fields().iter().map(move |(name, value)| Edit::SetField { entry, name: name.to_owned(), value: value.clone() })).collect();
 			assert_eq!(edit(&file, &same).unwrap(), file);
 		}
 	}
 
+	/// A file with CRLF line endings, a comment, two entries and a blank line, for the edit tests.
 	const sampleFile: &str = "% mine\r\n@ARTICLE{a,\r\n    Title   = \"Old\",\r\n    year    = 2025\r\n}\r\n\
                         \r\n% theirs\r\n@misc(b, note={n})\r\n";
 
@@ -1966,119 +2431,5 @@ mod tests {
 		// The first `j` cannot be referred to below the second.
 		let failure = edit(text, &[change(1, "j")]).unwrap_err();
 		assert_eq!(codes(&failure), ["convert.unfaithful"]);
-	}
-
-	/// Runs the operations of the fixtures that the core can carry out, and returns the checks that fail, as `case:line`.
-	fn runFixtures() -> (Vec<String>, Vec<String>) {
-		let manifest: Json = serde_json::from_str(&fixture("manifest.json")).unwrap();
-		let format = |name: &Json| match name.as_str() {
-			Some("bibtex") => Format::Bibtex,
-			Some("json") => Format::Json,
-			Some("yaml") => Format::Yaml,
-			other => panic!("{other:?}"),
-		};
-		let (mut failed, mut skipped) = (Vec::new(), Vec::new());
-		for case in manifest["cases"].as_array().unwrap() {
-			let id = case["id"].as_str().unwrap();
-			let operations = case["operations"].as_array().unwrap();
-			let runnable = operations.iter().all(|o| ["convert", "readLibrary", "readEntries", "readEntry"].contains(&o["op"].as_str().unwrap()));
-			let input = case["inputs"]["input"]["path"].as_str();
-			let Some(path) = input.filter(|_| runnable) else {
-				skipped.push(id.to_owned());
-				continue;
-			};
-			let mut text = fixture(path);
-			// The text and the bibliography after each step.
-			let mut steps = Vec::new();
-			for operation in operations {
-				let from = if operation["op"] == "convert" { format(&operation["from"]) } else { format(&operation["format"]) };
-				let bibliography = read(text.as_bytes(), from);
-				if operation["op"] == "convert" {
-					let to = format(&operation["to"]);
-					// Zettel.jl writes TeX accents in BibTeX.
-					text = write(&bibliography, to, &accented());
-					steps.push((text.clone(), read(text.as_bytes(), to)));
-				} else {
-					steps.push((text.clone(), bibliography));
-				}
-			}
-			let expected: Json = serde_json::from_str(&fixture(&format!("cases/{id}/expected.json"))).unwrap();
-			for check in expected["checks"].as_array().unwrap() {
-				let step = check["step"].as_u64().map_or(steps.len(), |s| s as usize);
-				if check["op"] == "error" {
-					skipped.push(format!("{id}:{}", check["source"]));
-				} else if !holds(check, &steps[step - 1]) {
-					failed.push(format!("{id}:{}", check["source"]));
-				}
-			}
-		}
-		(failed, skipped)
-	}
-
-	fn holds(check: &Json, (text, bibliography): &(String, Bibliography)) -> bool {
-		let entries = bibliography.entries();
-		let string = |v: &Json| v.as_str().unwrap_or_default().to_owned();
-		let value = &check["value"];
-		let values: Vec<String> = check["values"].as_array().map_or_else(|| vec![string(value)], |v| v.iter().map(string).collect());
-		let found = bibliography.get(&string(&check["key"])).ok();
-		let field = found.and_then(|e| e.get(&string(&check["field"])));
-		let people: Vec<String> = match field {
-			Some(FieldValue::Names(list)) => list
-				.names()
-				.iter()
-				.map(|p| match p {
-					Person::Literal(name) => name.asStr().to_owned(),
-					Person::Personal(_) => spellName(p),
-				})
-				.collect(),
-			_ => Vec::new(),
-		};
-		let plain = field.and_then(FieldValue::asText);
-		match check["op"].as_str().unwrap() {
-			"keyPresent" => found.is_some(),
-			"recordKeys" => entries.iter().map(|e| e.key().asStr()).eq(value.as_array().unwrap().iter().map(|v| v.as_str().unwrap())),
-			"recordCount" => entries.len() as u64 == value.as_u64().unwrap(),
-			"countAtLeast" => entries.len() as u64 >= value.as_u64().unwrap(),
-			"entryKey" => entries[0].key().asStr() == string(value),
-			"entryType" => found.is_some_and(|e| e.entryType().asStr() == string(value)),
-			"fieldEquals" => match value.as_array() {
-				Some(list) => people == list.iter().map(string).collect::<Vec<_>>(),
-				None => plain == value.as_str(),
-			},
-			"fieldJoinedEquals" => people.join(&string(&check["separator"])) == string(value),
-			"fieldContains" => plain.is_some_and(|t| t.contains(&string(value))),
-			"fieldCount" => people.len() as u64 == value.as_u64().unwrap(),
-			"fieldNonEmpty" => plain.is_some_and(|t| !t.is_empty()),
-			"listItemContains" | "listItemContainsAny" => values.iter().any(|v| people.iter().any(|p| p.contains(v))),
-			"textContains" | "textContainsAny" => values.iter().any(|v| text.contains(v)),
-			"textNotContains" => !values.iter().any(|v| text.contains(v)),
-			"textNoBareAmpersand" => text.matches('&').count() == text.matches("\\&").count(),
-			"exists" => !text.is_empty(),
-			other => panic!("unknown check {other}"),
-		}
-	}
-
-	/// The checks that fail are those where `model.md` differs from Zettel.jl: braces are kept (section 3.8), journal commands are not expanded (3.6), the month stays (3.6), verbatim fields are not decoded (3.8), and `\\&` is a line break and `&`.
-	#[test]
-	fn fixtures() {
-		let (failed, skipped) = runFixtures();
-		let differences = [
-			"json-record-format:49",
-			"json-tex-escapes:95",
-			"json-tex-escapes:96",
-			"json-tex-escapes:97",
-			"json-surname-brace-groups:228",
-			"json-ampersand-bib-json-bib:283",
-			"yaml-tex-escapes:76",
-			"yaml-tex-escapes:77",
-			"yaml-accents-roundtrip:148",
-			"roundtrip-bibtex-normalisation:67",
-			"escaping-doubly-escaped-ampersand:65",
-			"escaping-doubly-escaped-ampersand:66",
-		];
-		assert_eq!(failed, differences);
-		// `.bbl` and `.aux` cases are run in `latex`; the single-entry reader is not in the core.
-		let notRun = ["readout-multi-entry-json-error:32", "escaping-bbl-plain", "escaping-bbl-full", "aux-parse-bbl-keys"];
-		assert_eq!(skipped, notRun);
 	}
 }

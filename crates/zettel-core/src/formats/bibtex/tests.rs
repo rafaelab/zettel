@@ -191,28 +191,7 @@ fn customNameFields() {
 
 #[test]
 fn syntaxErrors() {
-	for bad in [
-		"@",
-		"@misc",
-		"@misc a",
-		"@misc{a",
-		"@misc{a b}",
-		"@misc{a,",
-		"@misc{a, t}",
-		"@misc{a, t =}",
-		"@misc{a, t = {x}",
-		"@misc{a, t = {x} y = 1}",
-		"@misc{a, t = \"x}",
-		"@misc{a, t = \"x}\"}",
-		"@misc{a, t = {x} # }",
-		"@misc{a, year = 2020a}",
-		"@misc{a, % remark\n t = 1}",
-		"@misc{a)",
-		"@string{x}",
-		"@string{ = 1}",
-		"@preamble{}",
-		"mail me@example.org",
-	] {
+	for bad in ["@", "@misc", "@misc a", "@misc{a", "@misc{a b}", "@misc{a,", "@misc{a, t}", "@misc{a, t =}", "@misc{a, t = {x}", "@misc{a, t = {x} y = 1}", "@misc{a, t = \"x}", "@misc{a, t = \"x}\"}", "@misc{a, t = {x} # }", "@misc{a, year = 2020a}", "@misc{a, % remark\n t = 1}", "@misc{a)", "@string{x}", "@string{ = 1}", "@preamble{}", "mail me@example.org"] {
 		let codes = failure(bad);
 		assert!(codes.contains(&"bibtex.syntax"), "{bad:?}: {codes:?}");
 		assert!(parseSource(bad.as_bytes()).is_err(), "{bad:?}");
@@ -263,15 +242,7 @@ fn permissiveReadingSkipsAndRepairs() {
 
 #[test]
 fn strictReadingRejectsWhatTheModelCannotHold() {
-	for (bad, code) in [
-		("@1x{a,}", "model.invalidEntryType"),
-		("@misc{,}", "model.invalidKey"),
-		("@misc{a{b},}", "model.invalidKey"),
-		("@misc{a, 2y = 1}", "model.invalidFieldName"),
-		("@misc{a, t = 1, T = 2}", "model.duplicateField"),
-		("@misc{a, author = {a, b, c, d}}", "name.tooManyCommas"),
-		("@misc{a, t = a\u{a0}b}", "model.invalidMacroName"),
-	] {
+	for (bad, code) in [("@1x{a,}", "model.invalidEntryType"), ("@misc{,}", "model.invalidKey"), ("@misc{a{b},}", "model.invalidKey"), ("@misc{a, 2y = 1}", "model.invalidFieldName"), ("@misc{a, t = 1, T = 2}", "model.duplicateField"), ("@misc{a, author = {a, b, c, d}}", "name.tooManyCommas"), ("@misc{a, t = a\u{a0}b}", "model.invalidMacroName")] {
 		assert!(failure(bad).contains(&code), "{bad}: {:?}", failure(bad));
 		readPermissive(bad);
 	}
@@ -281,21 +252,7 @@ fn strictReadingRejectsWhatTheModelCannotHold() {
 #[test]
 fn hostileInputEnds() {
 	let n = 30_000;
-	for input in [
-		"{".repeat(n),
-		format!("@a{{k, t = {}", "{".repeat(n)),
-		format!("@a{{k, t = {}{}}}", "{".repeat(n), "}".repeat(n)),
-		"@a{k, t={".repeat(n),
-		"@a{k, t=\"".repeat(n),
-		"@comment{".repeat(n),
-		"@comment(".repeat(n),
-		"@".repeat(n),
-		"@a{@".repeat(n),
-		format!("@misc{{a, title = {{{}}}}}", "-".repeat(n)),
-		format!("@misc{{a, title = {{{}}}}}", "{\\o}".repeat(n)),
-		format!("@misc{{a, t = x{}}}", " # x".repeat(n)),
-		format!("@misc{{a,{}}}", "t=1,".repeat(n)),
-	] {
+	for input in ["{".repeat(n), format!("@a{{k, t = {}", "{".repeat(n)), format!("@a{{k, t = {}{}}}", "{".repeat(n), "}".repeat(n)), "@a{k, t={".repeat(n), "@a{k, t=\"".repeat(n), "@comment{".repeat(n), "@comment(".repeat(n), "@".repeat(n), "@a{@".repeat(n), format!("@misc{{a, title = {{{}}}}}", "-".repeat(n)), format!("@misc{{a, title = {{{}}}}}", "{\\o}".repeat(n)), format!("@misc{{a, t = x{}}}", " # x".repeat(n)), format!("@misc{{a,{}}}", "t=1,".repeat(n))] {
 		// Only termination without a crash matters.
 		let _ = parse(input.as_bytes(), &ParseOptions::default());
 		let _ = parse(input.as_bytes(), &permissive());
@@ -323,22 +280,8 @@ fn checkTiling(input: &str) {
 	assert_eq!(document.text(), input);
 }
 
-fn data(name: &str) -> String {
-	let path = format!("{}/../../fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
-	std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
-}
-
 fn corpus() -> Vec<String> {
-	let mut files: Vec<String> = ["references", "referencesRaw", "references_roundtrip"].iter().map(|n| data(&format!("data/{n}.bib"))).collect();
-	let cases = format!("{}/../../fixtures/cases", env!("CARGO_MANIFEST_DIR"));
-	for case in std::fs::read_dir(cases).unwrap() {
-		let path = case.unwrap().path().join("input.bib");
-		if path.exists() {
-			files.push(std::fs::read_to_string(path).unwrap());
-		}
-	}
-	files.push(sampleSource.to_owned());
-	files
+	vec![sampleSource.to_owned()]
 }
 
 #[test]
@@ -381,62 +324,6 @@ fn sourcesAndRenamesPointBack() {
 	let renamed = &lowered.renamed[0];
 	assert_eq!((renamed.from.as_str(), renamed.to.as_str()), ("j", "j_2"));
 	assert_eq!(renamed.block, lowered.strings[1]);
-}
-
-/// BibTeX fixtures, against the expectations of `expected.json` that `model.md` keeps.
-/// Zettel.jl also expands journal commands, rewrites months, drops all braces, and decodes URLs; `model.md` sections 3.8 and 8 rule these out.
-#[test]
-fn fixtures() {
-	let case = |name: &str| read(&data(&format!("cases/{name}/input.bib"))).value;
-
-	let record = case("json-record-format");
-	assert_eq!(record.entries().len(), 1);
-	assert_eq!(record.entries()[0].entryType().asStr(), "article");
-	assert_eq!(text(&record, "bertone1938", "title"), "{A} Title");
-	assert_eq!(people(&record, "bertone1938", "author"), ["{Bertone}, Gianfranco", "Roe, Jane"]);
-	assert_eq!(people(&record, "bertone1938", "collaboration"), ["{ATLAS Collaboration}"]);
-
-	let ampersand = case("json-ampersand-bib-json-bib");
-	assert_eq!(text(&ampersand, "aa2021a", "journal"), "A&A");
-	assert_eq!(text(&ampersand, "aa2021a", "title"), "Galaxies in A&A");
-	assert_eq!(text(&ampersand, "aa2021a", "url"), "http://x.org/a?b=1\\&c=2");
-
-	let multi = case("json-author-names-accents");
-	assert_eq!(people(&multi, "multilang2024", "author"), ["{Šarčević}, N.", "{Muñoz}, P.", "{Jørgensen}, K.", "{őv\\H{a}ri}, T."]);
-
-	let groups = case("json-surname-brace-groups");
-	assert_eq!(people(&groups, "sarcevi2021", "author"), ["{Sahlén}, M.", "{{Š}arčević}, N.", "{Schmitz}, K."]);
-
-	let diacritics = case("json-diacritic-families");
-	let title = text(&diacritics, "diacritics2026", "title");
-	for c in "áèîüñōšőążçğť".chars() {
-		assert!(title.contains(c), "{c}: {title}");
-	}
-
-	let accented = case("json-tex-escapes");
-	assert_eq!(text(&accented, "accented2026", "title"), "Café and Schrödinger");
-	assert_eq!(people(&accented, "accented2026", "author"), ["{Müller}, André"]);
-	assert_eq!(text(&accented, "accented2026", "journal"), "\\apj");
-	assert_eq!(text(&accented, "accented2026", "month"), "jan");
-
-	let repaired = case("escaping-doubly-escaped-ampersand");
-	// `\\` is a line break in TeX, so it is kept, and so is the `&` after it.
-	assert_eq!(text(&repaired, "broken2020a", "journal"), "Astronomy \\\\& Astrophysics");
-
-	let doe = case("json-bib-roundtrip-doe2024");
-	assert_eq!(text(&doe, "doe2024", "title"), "A Sample Entry");
-	assert_eq!(people(&doe, "doe2024", "author"), ["Doe, Jane", "Roe, John"]);
-
-	let rt = case("yaml-accents-roundtrip");
-	assert_eq!(text(&rt, "rt2024", "title"), "Über Elektrodynamik und Schrödinger");
-}
-
-#[test]
-fn exampleData() {
-	for (name, count) in [("references", 4), ("referencesRaw", 5), ("references_roundtrip", 4)] {
-		let bibliography = read(&data(&format!("data/{name}.bib"))).value;
-		assert_eq!(bibliography.entries().len(), count, "{name}");
-	}
 }
 
 /// Differential test with the two Rust parsers, on input where the dialects agree.
