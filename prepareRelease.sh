@@ -14,9 +14,11 @@ mkdir -p $BUILD_DIR/include
 
 mdbook build docs/book
 cargo doc --workspace --no-deps --locked
+cargo metadata --locked
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo build --release --workspace --locked
+
 
 RUSTFLAGS="-C link-arg=-Wl,-install_name,@rpath/libzettel.dylib" \
 	cargo build --release --locked -p zettel-ffi
