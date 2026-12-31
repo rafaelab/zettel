@@ -2,6 +2,15 @@
 
 
 ---
+## 0.1.3 - 2026-12-31
+
+### Releases
+
+- Releases also carry the C library for macOS (arm64) and for Windows (arm64).
+- Better support for Zettel.jl
+
+
+---
 ## 0.1.2 - 2026-12-31
 
 - Fixed: the repository could not be checked out on Windows, where `aux.rs` is a reserved file name; both files are now `auxFile.rs`.
@@ -27,7 +36,7 @@
 
 ### Releases
 
-- Each release now carries the C library prebuilt for macOS and Linux (x86-64 and ARM64) and for Windows (x86-64), with the header, the licence, and a `SHA256SUMS` file.
+- Each release now carries the C library prebuilt for Linux (x86-64 and ARM64) and for Windows (x86-64), with the header, the licence, and a `SHA256SUMS` file.
 
 
 ---
