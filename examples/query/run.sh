@@ -43,8 +43,8 @@ status=0; z search library.bib --case-sensitive --field author=schrodinger || st
 echo '== get by key'
 z get library.bib --key finsler-thesis
 
-echo '== get: keep TeX accents'
-z get library.bib --key finsler-thesis --tex-accents
+echo '== get: letters as they are'
+z get library.bib --key finsler-thesis --utf8
 
 echo '== get by position, as YAML'
 z get library.bib --position 0 --to yaml
