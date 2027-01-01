@@ -110,7 +110,7 @@ $ cat library.bib
 
 @phdthesis{finsler1918a,
 	author = {Finsler, Paul},
-	title = {\"Uber Kurven und Fl{\"a}chen in allgemeinen R{\"a}umen},
+	title = {{\"U}ber Kurven und Fl{\"a}chen in allgemeinen R{\"a}umen},
 	year = {1918},
 	type = {Dissertation},
 	address = {G{\"o}ttingen, Germany},

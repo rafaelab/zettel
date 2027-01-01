@@ -57,7 +57,7 @@ $ zettel cited paper.bbl refs.bib -o cited.bib
 warning[cli.absent]: the cited key "nobody1900a" is in no library
 $ cat cited.bib
 @article{schroedinger1926a,
-	author = {Schrödinger, E.},
+	author = {Schr{\"o}dinger, E.},
 	title = {Quantisierung als Eigenwertproblem},
 	doi = {10.1002/andp.19263840602},
 	number = {6},
@@ -71,7 +71,7 @@ $ cat cited.bib
 
 @article{einstein1905a,
 	author = {Einstein, A.},
-	title = {Zur Elektrodynamik bewegter Körper},
+	title = {Zur Elektrodynamik bewegter K{\"o}rper},
 	doi = {10.1002/andp.19053221004},
 	number = {10},
 	pages = {891--921},

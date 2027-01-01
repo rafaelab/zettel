@@ -5,7 +5,7 @@ Classic works; the macro annphys is added for this example.
 
 @article{einstein1905a,
 	author = {Einstein, A.},
-	title = {Zur Elektrodynamik bewegter Körper},
+	title = {Zur Elektrodynamik bewegter K{\"o}rper},
 	doi = {10.1002/andp.19053221004},
 	number = {10},
 	pages = {891--921},
@@ -18,10 +18,10 @@ Classic works; the macro annphys is added for this example.
 
 @phdthesis{finsler1918a,
 	author = {Finsler, Paul},
-	title = {Über Kurven und Flächen in allgemeinen Räumen},
+	title = {{\"U}ber Kurven und Fl{\"a}chen in allgemeinen R{\"a}umen},
 	type = {Dissertation},
-	address = {Göttingen, Germany},
-	school = {Universität Göttingen},
+	address = {G{\"o}ttingen, Germany},
+	school = {Universit{\"a}t G{\"o}ttingen},
 	year = {1918}
 }
 ## BibTeX to JSON
@@ -115,12 +115,12 @@ entries:
     address: "Göttingen, Germany"
     school: "Universität Göttingen"
     year: "1918"
-## YAML to BibTeX with TeX accents
+## YAML to BibTeX with letters in UTF-8
 @string{annphys = "Annalen der Physik"}
 
 @article{einstein1905a,
 	author = {Einstein, A.},
-	title = {Zur Elektrodynamik bewegter K{\"o}rper},
+	title = {Zur Elektrodynamik bewegter Körper},
 	doi = {10.1002/andp.19053221004},
 	number = {10},
 	pages = {891--921},
@@ -133,17 +133,17 @@ entries:
 
 @phdthesis{finsler1918a,
 	author = {Finsler, Paul},
-	title = {\"Uber Kurven und Fl{\"a}chen in allgemeinen R{\"a}umen},
+	title = {Über Kurven und Flächen in allgemeinen Räumen},
 	type = {Dissertation},
-	address = {G{\"o}ttingen, Germany},
-	school = {Universit{\"a}t G{\"o}ttingen},
+	address = {Göttingen, Germany},
+	school = {Universität Göttingen},
 	year = {1918}
 }
 ## Standard input needs --from
 @preamble{"\providecommand{\exampleonly}{}"}
 
 @article{schroedinger1926a,
-	author = {Schrödinger, E.},
+	author = {Schr{\"o}dinger, E.},
 	title = {Quantisierung als Eigenwertproblem},
 	doi = {10.1002/andp.19263840602},
 	number = {6},

@@ -5,7 +5,7 @@ exit 1
 warning[resolve.removed]: entry 3 ("andp") is removed in favour of entry 0 ("andp") (entry andp)
 warning[resolve.removed]: entry 5 ("ginzburg1969a") is removed in favour of entry 1 ("ginzburg1969a") (entry ginzburg1969a)
 @article{andp,
-	title = {Zur Elektrodynamik bewegter Körper},
+	title = {Zur Elektrodynamik bewegter K{\"o}rper},
 	pages = {891--921},
 @book{ginzburg1969a,
 	title = {The origin of cosmic rays},
@@ -13,7 +13,7 @@ warning[resolve.removed]: entry 5 ("ginzburg1969a") is removed in favour of entr
 @inproceedings{axford1977a,
 	title = {The acceleration of cosmic rays by shock waves},
 @article{Einstein:1905,
-	title = {Zur Elektrodynamik bewegter Körper},
+	title = {Zur Elektrodynamik bewegter K{\"o}rper},
 	adsurl = {https://ui.adsabs.harvard.edu/abs/1905AnP...322..891E},
 @inproceedings{Axford:1977,
 	title = {The acceleration of cosmic rays by shock waves},
@@ -27,7 +27,7 @@ warning[resolve.removed]: entry 1 ("ginzburg1969a") is removed in favour of entr
 	title = {Quantisierung als Eigenwertproblem},
 	pages = {489--527},
 @article{Einstein:1905,
-	title = {Zur Elektrodynamik bewegter Körper},
+	title = {Zur Elektrodynamik bewegter K{\"o}rper},
 	adsurl = {https://ui.adsabs.harvard.edu/abs/1905AnP...322..891E},
 @book{ginzburg1969a,
 	title = {The Origin of Cosmic Rays},
@@ -41,7 +41,7 @@ warning[merge.renamed]: input 2: "ginzburg1969a" is renamed ginzburg1969b (entry
 info[cli.renamed]: citations to "andp" should now use "andp_2" (entry at position 3)
 info[cli.renamed]: citations to "ginzburg1969a" should now use "ginzburg1969b" (entry at position 5)
 @article{andp,
-	title = {Zur Elektrodynamik bewegter Körper},
+	title = {Zur Elektrodynamik bewegter K{\"o}rper},
 	pages = {891--921},
 @book{ginzburg1969a,
 	title = {The origin of cosmic rays},
@@ -52,7 +52,7 @@ info[cli.renamed]: citations to "ginzburg1969a" should now use "ginzburg1969b" (
 	title = {Quantisierung als Eigenwertproblem},
 	pages = {489--527},
 @article{Einstein:1905,
-	title = {Zur Elektrodynamik bewegter Körper},
+	title = {Zur Elektrodynamik bewegter K{\"o}rper},
 	adsurl = {https://ui.adsabs.harvard.edu/abs/1905AnP...322..891E},
 @book{ginzburg1969b,
 	title = {The Origin of Cosmic Rays},
@@ -140,7 +140,7 @@ info[cli.renamed]: citations to "ginzburg1969b" should now use "ginzburg1969a" (
 info[cli.renamed]: citations to "Axford:1977" should now use "axford1977a" (entry at position 6)
 @article{andp,
 	author = {Einstein, A.},
-	title = {Zur Elektrodynamik bewegter Körper},
+	title = {Zur Elektrodynamik bewegter K{\"o}rper},
 	doi = {10.1002/andp.19053221004},
 	number = {10},
 	pages = {891--921},
@@ -172,7 +172,7 @@ info[cli.renamed]: citations to "Axford:1977" should now use "axford1977a" (entr
 }
 
 @article{andp_2,
-	author = {Schrödinger, E.},
+	author = {Schr{\"o}dinger, E.},
 	title = {Quantisierung als Eigenwertproblem},
 	doi = {10.1002/andp.19263840602},
 	number = {6},

@@ -33,19 +33,19 @@ exit 0
 == get by key
 @phdthesis{finsler-thesis,
 	author = {Finsler, Paul},
+	title = {{\"U}ber Kurven und Fl{\"a}chen in allgemeinen R{\"a}umen},
+	type = {Dissertation},
+	address = {G{\"o}ttingen, Germany},
+	school = {Universit{\"a}t G{\"o}ttingen},
+	year = {1918}
+}
+== get: letters as they are
+@phdthesis{finsler-thesis,
+	author = {Finsler, Paul},
 	title = {Über Kurven und Flächen in allgemeinen Räumen},
 	type = {Dissertation},
 	address = {Göttingen, Germany},
 	school = {Universität Göttingen},
-	year = {1918}
-}
-== get: keep TeX accents
-@phdthesis{finsler-thesis,
-	author = {Finsler, Paul},
-	title = {\"Uber Kurven und Fl{\"a}chen in allgemeinen R{\"a}umen},
-	type = {Dissertation},
-	address = {G{\"o}ttingen, Germany},
-	school = {Universit{\"a}t G{\"o}ttingen},
 	year = {1918}
 }
 == get by position, as YAML
