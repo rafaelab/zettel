@@ -16,8 +16,8 @@ echo '## JSON to YAML'
 "$zettel" convert "$tmp/refs.json" -o "$tmp/refs.yaml"
 cat "$tmp/refs.yaml"
 
-echo '## YAML to BibTeX with TeX accents'
-"$zettel" convert "$tmp/refs.yaml" --to bib --tex-accents
+echo '## YAML to BibTeX with letters in UTF-8'
+"$zettel" convert "$tmp/refs.yaml" --to bib --utf8
 
 echo '## Standard input needs --from'
 "$zettel" convert - --from bib --to bib --macros expand < preamble.bib
