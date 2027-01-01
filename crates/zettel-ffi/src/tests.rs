@@ -44,7 +44,7 @@ fn parse(input: &[u8], format: &CStr) -> (i32, String, Value) {
 /// Calls [`zettelRender`] and takes its result.
 fn render(input: &[u8], format: &CStr) -> (i32, String, Value) {
 	// SAFETY: the slice and the string outlive the call.
-	return take(unsafe { zettelRender(input.as_ptr(), input.len(), format.as_ptr()) });
+	return take(unsafe { zettelRender(input.as_ptr(), input.len(), format.as_ptr(), texAccentsAuto) });
 }
 
 
@@ -135,7 +135,7 @@ fn badArgumentsAreRefused() {
 		assert_eq!(getCodes(&diagnostics), ["request.invalid"]);
 	}
 	// SAFETY: null pointers are what is tested, and an excessive length is refused before anything is read.
-	let refused = unsafe { [zettelParse(b"x".as_ptr(), 1, ptr::null()), zettelParse(ptr::null(), 1, c"json".as_ptr()), zettelRender(ptr::null(), 1, c"json".as_ptr()), zettelExecute(ptr::null(), 1), zettelExecute(b"x".as_ptr(), maxInputLength + 1), zettelExecute(ptr::null(), usize::MAX)] };
+	let refused = unsafe { [zettelParse(b"x".as_ptr(), 1, ptr::null()), zettelParse(ptr::null(), 1, c"json".as_ptr()), zettelRender(ptr::null(), 1, c"json".as_ptr(), texAccentsAuto), zettelExecute(ptr::null(), 1), zettelExecute(b"x".as_ptr(), maxInputLength + 1), zettelExecute(ptr::null(), usize::MAX)] };
 	let expected = ["request.invalid", "request.invalid", "request.invalid", "request.invalid", "request.tooLarge", "request.tooLarge"];
 	for (result, code) in refused.into_iter().zip(expected) {
 		let (status, _, diagnostics) = take(result);
@@ -335,3 +335,25 @@ fn aResultOfZerosMayBeReleased() {
 
 
 // --------------------------------------------------------------------------------------------- //
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+#[test]
+fn accentsOfBibtexOutputAreChosenByTheArgument() {
+	let input = br#"{"schemaVersion":1,"entries":[{"key":"a","type":"misc","fields":{"title":"\u00e1 \u00e7 $\\alpha$"}}]}"#;
+	let render = |texAccents| {
+		// SAFETY: the slice and the string outlive the call.
+		return take(unsafe { zettelRender(input.as_ptr(), input.len(), c"bibtex".as_ptr(), texAccents) });
+	};
+	for (texAccents, expected) in [(texAccentsAuto, r"{\'a} {\c{c}} $\alpha$"), (texAccentsAlways, r"{\'a} {\c{c}} $\alpha$"), (texAccentsNever, r"á ç $\alpha$")] {
+		let (status, output, diagnostics) = render(texAccents);
+		assert_eq!(status, 0, "{diagnostics}");
+		assert!(output.contains(expected), "{output}");
+	}
+	for texAccents in [-1, 3] {
+		let (status, output, diagnostics) = render(texAccents);
+		assert_eq!((status, output.as_str()), (2, ""));
+		assert_eq!(getCodes(&diagnostics), ["request.invalid"]);
+	}
+}

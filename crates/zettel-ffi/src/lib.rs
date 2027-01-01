@@ -65,6 +65,14 @@ const maxFormatLength: usize = 16;
 
 
 // --------------------------------------------------------------------------------------------- //
+//
+/// The values of the argument `texAccents`: accents as the input has them, always as TeX commands, or always in UTF-8.
+pub const texAccentsAuto: i32 = 0;
+pub const texAccentsAlways: i32 = 1;
+pub const texAccentsNever: i32 = 2;
+
+
+// --------------------------------------------------------------------------------------------- //
 //                                             types                                             //
 // --------------------------------------------------------------------------------------------- //
 
@@ -451,11 +459,12 @@ pub unsafe extern "C" fn zettelParse(input: *const u8, length: usize, format: *c
 
 // --------------------------------------------------------------------------------------------- //
 //
-/// Writes a JSON bibliography in the given format, with the default options, which allow no data loss.
+/// Writes a JSON bibliography in the given format, allowing no data loss.
 ///
 /// # Inputs
 /// - `input`, `length`: a JSON document, in either layout.
 /// - `format`: the NUL-terminated name of the output format: `bibtex`, `json`, or `yaml`.
+/// - `texAccents`: [`texAccentsAuto`], [`texAccentsAlways`], or [`texAccentsNever`], for the accents of BibTeX output.
 ///
 /// # Output
 /// Returns the written bibliography and the diagnostics, as a [`ZettelResult`].
@@ -463,13 +472,20 @@ pub unsafe extern "C" fn zettelParse(input: *const u8, length: usize, format: *c
 /// # Safety
 /// As for [`zettelParse`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn zettelRender(input: *const u8, length: usize, format: *const c_char) -> ZettelResult {
+pub unsafe extern "C" fn zettelRender(input: *const u8, length: usize, format: *const c_char, texAccents: i32) -> ZettelResult {
 	return runAtBoundary(|| {
 		// SAFETY: the contract of this function is that of both readers.
 		let (input, format) = unsafe { (getInputBytes(input, length)?, getFormatName(format)?) };
+		let texAccents = match texAccents {
+			texAccentsAuto => None,
+			texAccentsAlways => Some(true),
+			texAccentsNever => Some(false),
+			_ => return Err(buildRefusal("request.invalid", "`texAccents` is not one of the zettelTexAccents values")),
+		};
 		return Ok(move || {
 			let mut request = Request::new(Operation::Render(NoOptions {}), vec![Input { format: FormatName::Json, data: getText(input)? }]);
 			request.output.format = Some(format);
+			request.output.texAccents = texAccents;
 			return computeOutput(&request);
 		});
 	});

@@ -68,6 +68,16 @@ enum {
 	zettelInternal = 5     /* the library failed */
 };
 
+/*
+ * The values of the argument `texAccents`: how BibTeX output spells accented letters.
+ * JSON, JSON Lines, and YAML are always UTF-8.
+ */
+enum {
+	zettelTexAccentsAuto = 0,   /* TeX commands such as {\'a}, unless a BibTeX input typed letters in UTF-8 */
+	zettelTexAccentsAlways = 1, /* TeX commands */
+	zettelTexAccentsNever = 2   /* UTF-8 */
+};
+
 /* Bytes that belong to the library: `length` of them, starting at `data`. */
 typedef struct {
 	uint8_t *data;
@@ -95,8 +105,10 @@ ZettelResult zettelParse(const uint8_t *input, size_t length, const char *format
  * Writes the JSON bibliography of `length` bytes at `input` in the format `format`, which is the format of `output`.
  * The input may have either JSON layout: the versioned document, or the list that Zettel.jl reads.
  * Nothing may be lost: a conversion that would drop information gives zettelBlocked.
+ * `texAccents` is one of the zettelTexAccents values, and chooses the accents of BibTeX output; any other value gives zettelUsage.
+ * It has no effect on the other formats. Since the input is JSON, zettelTexAccentsAuto writes TeX commands.
  */
-ZettelResult zettelRender(const uint8_t *input, size_t length, const char *format);
+ZettelResult zettelRender(const uint8_t *input, size_t length, const char *format, int32_t texAccents);
 
 /*
  * Does any operation of zettel (sort, search, merge, and the others), with all their options.
@@ -106,6 +118,9 @@ ZettelResult zettelRender(const uint8_t *input, size_t length, const char *forma
  *    "inputs": [{"format": "bibtex", "data": "@misc{a, year = 2026}"}]}
  *
  * The operations and options are listed in the documentation of zettel-core, module `operations::execute` (file crates/zettel-core/src/operations/execute.rs).
+ *
+ * The accents of BibTeX output are chosen with "output": {"texAccents": true} (TeX commands) or false (UTF-8).
+ * Without that member they are those of zettelTexAccentsAuto, which also applies to BibTeX inputs.
  *
  * On success, `output` is the response, a JSON object {"protocolVersion", "output", "report", "diagnostics"}, where absent parts are left out. `diagnostics` of the result repeats those of the response.
  */

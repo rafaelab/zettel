@@ -67,8 +67,17 @@ static void parse(const char *text, const char *format, int32_t status, const ch
 static void renderTo(const char *text, const char *format, int32_t status, const char *inOutput, const char *inDiagnostics) {
 	size_t length;
 	uint8_t *input = exact(text, &length);
-	expect(zettelRender(input, length, format), status, inOutput, inDiagnostics);
+	expect(zettelRender(input, length, format, zettelTexAccentsAuto), status, inOutput, inDiagnostics);
 	free(input);
+}
+
+static void accents(void) {
+	const char *typed = "{\"schemaVersion\":1,\"entries\":[{\"key\":\"a\",\"type\":\"misc\",\"fields\":{\"title\":\"\\u00e9\"}}]}";
+	const uint8_t *input = (const uint8_t *)typed;
+	expect(zettelRender(input, strlen(typed), "bibtex", zettelTexAccentsAuto), zettelSuccess, "{\\'e}", "[]");
+	expect(zettelRender(input, strlen(typed), "bibtex", zettelTexAccentsAlways), zettelSuccess, "{\\'e}", "[]");
+	expect(zettelRender(input, strlen(typed), "bibtex", zettelTexAccentsNever), zettelSuccess, "{\xc3\xa9}", "[]");
+	expect(zettelRender(input, strlen(typed), "bibtex", 3), zettelUsage, "", "request.invalid");
 }
 
 static void execute(const char *text, int32_t status, const char *inOutput, const char *inDiagnostics) {
@@ -150,10 +159,10 @@ static void malformed(void) {
 
 static void emptyAndNull(void) {
 	expect(zettelParse(NULL, 0, "bibtex"), zettelSuccess, "\"entries\"", "[]");
-	expect(zettelRender(NULL, 0, "bibtex"), zettelInvalidData, "", "\"error\"");
+	expect(zettelRender(NULL, 0, "bibtex", zettelTexAccentsAuto), zettelInvalidData, "", "\"error\"");
 	expect(zettelExecute(NULL, 0), zettelUsage, "", "request.invalid");
 	expect(zettelParse(NULL, 4, "bibtex"), zettelUsage, "", "request.invalid");
-	expect(zettelRender(NULL, 4, "bibtex"), zettelUsage, "", "request.invalid");
+	expect(zettelRender(NULL, 4, "bibtex", zettelTexAccentsAuto), zettelUsage, "", "request.invalid");
 	expect(zettelExecute(NULL, 4), zettelUsage, "", "request.invalid");
 
 	uint8_t byte = 'x';
@@ -166,7 +175,8 @@ static void emptyAndNull(void) {
 
 static void *repeated(void *rounds) {
 	for (int i = 0; i < *(const int *)rounds; i++) {
-		ordinary();
+		accents();
+	ordinary();
 		malformed();
 		doi();
 	}
