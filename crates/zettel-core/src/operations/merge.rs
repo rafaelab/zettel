@@ -244,6 +244,7 @@ fn _concatenate(inputs: &[Bibliography], prefer: Option<Prefer>, diagnostics: &m
 	taken.extend(inputs.iter().flat_map(Bibliography::getStrings).map(|d| d.getName().to_ascii_lowercase()));
 
 	let mut out = Bibliography::new();
+	out.setUtf8Source(inputs.iter().any(Bibliography::isUtf8Source));
 	let mut origin = Vec::new();
 	// The definitions written so far, by the name they had in their input.
 	let mut written: HashMap<String, Vec<StringDefinition>> = HashMap::new();

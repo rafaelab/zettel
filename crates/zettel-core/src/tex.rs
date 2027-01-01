@@ -3,13 +3,14 @@
 //!
 //! Reading BibTeX already decodes the text fields, so you need this module only for text from elsewhere, or to produce TeX.
 //!
-//! - [`decodeBibtex`]: what the BibTeX reader does. It decodes accent and letter commands, `\&`, `--`, and `---`, and keeps every brace, every math region, and every other command as written, so that the protection of capital letters survives.
+//! - [`decodeBibtex`]: what the BibTeX reader does. It decodes accent, letter, and text symbol commands, `\&`, `--`, and `---`, rewrites `\ensuremath` as plain math, and keeps the content of math, protective braces, and every other command as written, so that the protection of capital letters survives.
 //! - [`decodeTex`]: the full conversion to Unicode, which also rewrites what [`decodeBibtex`] leaves alone.
 //! - [`encodeTex`]: from Unicode to TeX commands.
 //!
 //! Start with [`decodeBibtex`].
 //!
 //! One deliberate difference from the Julia code: no decoder here rewrites `--` or `---` inside a DOI or a URL.
+//! Unlike the Julia code, the module also knows the letters of the T1 encoding (`\oe`, `\dj`, `\th`, and their like), `\textcommabelow`, text symbol commands, stacked accents, and accents followed by a space (`\v s`), and [`encodeTex`] protects a capital in braces.
 //! Everything else in the full conversion follows `encoding.jl`, including the ambiguous mapping of `~` on encoding (see [`encodeTex`]).
 //!
 //! Inside the module, each rewrite of the Julia code is a *matcher*: a function that, at one position, either claims a match and returns the index after it with its replacement, or declines.
@@ -17,6 +18,8 @@
 //! Commands and their Unicode equivalents are kept in tables.
 
 use std::collections::HashMap;
+
+use unicode_normalization::UnicodeNormalization;
 
 
 // --------------------------------------------------------------------------------------------- //
@@ -39,7 +42,19 @@ const symbolAccents: &[char] = &['\'', '`', '^', '"', '~', '='];
 //
 /// Letter commands without an argument.
 /// The trailing `{}` is only a terminator, so `\l`, `\l{}` and `{\l}` all give `ł`.
-const letterCommands: &[(&str, char)] = &[("ss", 'ß'), ("i", 'ı'), ("j", 'ȷ'), ("ae", 'æ'), ("AE", 'Æ'), ("o", 'ø'), ("O", 'Ø'), ("aa", 'å'), ("AA", 'Å'), ("l", 'ł'), ("L", 'Ł')];
+const letterCommands: &[(&str, char)] = &[("ss", 'ß'), ("i", 'ı'), ("j", 'ȷ'), ("ae", 'æ'), ("AE", 'Æ'), ("o", 'ø'), ("O", 'Ø'), ("aa", 'å'), ("AA", 'Å'), ("l", 'ł'), ("L", 'Ł'), ("oe", 'œ'), ("OE", 'Œ'), ("ng", 'ŋ'), ("NG", 'Ŋ'), ("th", 'þ'), ("TH", 'Þ'), ("dh", 'ð'), ("DH", 'Ð'), ("dj", 'đ'), ("DJ", 'Đ')];
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Commands for one punctuation mark or symbol in running text, which take no argument.
+const textSymbols: &[(&str, char)] = &[("textendash", '–'), ("textemdash", '—'), ("textquoteleft", '‘'), ("textquoteright", '’'), ("textquotedblleft", '“'), ("textquotedblright", '”'), ("textellipsis", '…'), ("ldots", '…'), ("dots", '…'), ("textdegree", '°'), ("textregistered", '®'), ("textcopyright", '©'), ("texttrademark", '™'), ("textpm", '±'), ("texttimes", '×')];
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// The letters that `\textcommabelow` gives, as `(base letter, composed)`.
+const commaBelow: &[(char, char)] = &[('S', 'Ș'), ('s', 'ș'), ('T', 'Ț'), ('t', 'ț')];
 
 
 // --------------------------------------------------------------------------------------------- //
@@ -52,7 +67,7 @@ const punctuation: &[(&str, char)] = &[("---", '—'), ("--", '–'), ("``", '�
 //
 /// Characters with a fixed TeX form on encoding (`utf8ToTex`).
 /// Two keys of `tex2utf8` give `~`, and Julia's reverse dictionary ends up with `\textasciitilde{}`; this table keeps that result.
-const specialToTex: &[(char, &str)] = &[('ß', "\\ss{}"), ('ı', "\\i{}"), ('ȷ', "\\j{}"), ('æ', "\\ae{}"), ('Æ', "\\AE{}"), ('ø', "\\o{}"), ('Ø', "\\O{}"), ('å', "\\aa{}"), ('Å', "\\AA{}"), ('ł', "\\l{}"), ('Ł', "\\L{}"), ('~', "\\textasciitilde{}"), ('—', "---"), ('–', "--"), ('“', "``"), ('”', "''")];
+const specialToTex: &[(char, &str)] = &[('ß', "\\ss{}"), ('ı', "\\i{}"), ('ȷ', "\\j{}"), ('æ', "\\ae{}"), ('Æ', "\\AE{}"), ('ø', "\\o{}"), ('Ø', "\\O{}"), ('å', "\\aa{}"), ('Å', "\\AA{}"), ('ł', "\\l{}"), ('Ł', "\\L{}"), ('~', "\\textasciitilde{}"), ('—', "---"), ('–', "--"), ('“', "``"), ('”', "''"), ('œ', "\\oe{}"), ('Œ', "\\OE{}"), ('ŋ', "\\ng{}"), ('Ŋ', "\\NG{}"), ('þ', "\\th{}"), ('Þ', "\\TH{}"), ('ð', "\\dh{}"), ('Ð', "\\DH{}"), ('đ', "\\dj{}"), ('Đ', "\\DJ{}"), ('Ș', "\\textcommabelow{S}"), ('ș', "\\textcommabelow{s}"), ('Ț', "\\textcommabelow{T}"), ('ț', "\\textcommabelow{t}")];
 
 
 // --------------------------------------------------------------------------------------------- //
@@ -472,6 +487,7 @@ pub fn decodeTex(input: &str) -> String {
 	let text = _rewriteStr(&text, _matchGroupAccentBracedLetter);
 	let text = _rewriteStr(&text, _matchGroupAccentLetter);
 	let text = _rewriteStr(&text, _matchGroupDotless);
+	let text = _rewriteStr(&text, _matchBeyondJulia);
 	let text = _rewriteStr(&text, _matchAccentBracedLetter);
 	let text = _rewriteStr(&text, _matchLetterCommand);
 	let text = _rewriteStr(&text, _matchTildeCommand);
@@ -721,6 +737,28 @@ fn _matchAccentBracedLetter(chars: &[char], i: usize) -> Option<(usize, String)>
 }
 
 
+/// The commands that the Julia code does not know: text symbols, `\textcommabelow`, stacked accents, and a letter accent followed by a space.
+///
+/// # Inputs
+/// - `chars`: the text being scanned.
+/// - `i`: the index where a match may start.
+///
+/// # Output
+/// Returns `Some((end, replacement))` with the index after the match and the character, or `None` when there is no match at `i`.
+fn _matchBeyondJulia(chars: &[char], i: usize) -> Option<(usize, String)> {
+	let start = take(chars, i, '\\')?;
+	let endName = findLetterRunEnd(chars, start);
+	let name: String = chars[start .. endName].iter().collect();
+	let spaced = endName == start + 1 && chars.get(endName).is_some_and(|&c| _isRegexSpace(c));
+	let known = name == "textcommabelow" || textSymbols.iter().any(|(n, _)| *n == name);
+	if known || spaced {
+		return decodeLimitedCommand(chars, i).map(|(text, end)| (end, text));
+	}
+	let command = *chars.get(start)?;
+	return _readStackedAccent(chars, command, i + 2).map(|(glyph, end)| (end, glyph.to_string()));
+}
+
+
 /// `\ss`, `\l{}` and the other letter commands, which take no argument.
 ///
 /// # Inputs
@@ -863,6 +901,10 @@ fn _matchGroupAroundGlyph(chars: &[char], i: usize) -> Option<(usize, String)> {
 /// The `~` character is written as `\textasciitilde{}`, as the Julia code writes it.
 /// Two keys of `tex2utf8` give `~`, so the result depends on the dictionary and is not a rule of TeX; a BibTeX writer should review it.
 ///
+/// Unlike the Julia code, a letter that opens a brace group gets a group of its own, `{Ö}` giving `{{\"O}}`, when it is all the group holds or the group is outermost.
+/// BibTeX changes the case of `{\"O}`, and [`decodeBibtex`] removes its braces.
+/// The braces of a command argument, as in `\emph{é}`, are left alone.
+///
 /// # Inputs
 /// - `input`: the Unicode text to convert.
 ///
@@ -871,8 +913,25 @@ fn _matchGroupAroundGlyph(chars: &[char], i: usize) -> Option<(usize, String)> {
 pub fn encodeTex(input: &str) -> String {
 	let mut out = String::with_capacity(input.len());
 	let mut backslashes = 0usize;
-	for ch in input.chars() {
-		if let Some((_, tex)) = specialToTex.iter().find(|(c, _)| *c == ch) {
+	let chars: Vec<char> = input.chars().collect();
+	let arguments = findArgumentPositions(&chars);
+	let mut depth = 0usize;
+	for (i, &ch) in chars.iter().enumerate() {
+		let escaped = backslashes % 2 == 1;
+		if ch == '{' && ! escaped {
+			depth += 1;
+		} else if ch == '}' && ! escaped {
+			depth = depth.saturating_sub(1);
+		}
+		if ch.is_alphabetic() && ! ch.is_ascii() && endsWithAccentCommand(&out) {
+			// `\'é` must not become `\'\'e`, which does not compile: the letter stays as typed.
+			out.push(ch);
+		} else if ch.is_alphabetic() && ! ch.is_ascii() {
+			let closes = chars.get(i + 1) == Some(&'}');
+			// `{` must open a group here, and not be `\{`.
+			let opens = i > 0 && chars[i - 1] == '{' && ! arguments[i - 1] && (i < 2 || chars[i - 2] != '\\');
+			_encodeLetter(&mut out, ch, opens && (closes || depth == 1), closes);
+		} else if let Some((_, tex)) = specialToTex.iter().find(|(c, _)| *c == ch) {
 			out.push_str(tex);
 		} else if ch == '&' {
 			// An odd run of backslashes escapes the `&`; an even run is a line break and does not.
@@ -892,6 +951,56 @@ pub fn encodeTex(input: &str) -> String {
 }
 
 
+/// Whether `before` ends with an accent command that still waits for its argument, such as `\'` or `\c`.
+///
+/// # Inputs
+/// - `before`: the TeX that precedes a letter.
+///
+/// # Output
+/// Returns `true` if the next token is the argument of an accent.
+pub(crate) fn endsWithAccentCommand(before: &str) -> bool {
+	let mut rest = before.trim_end().chars();
+	let Some(command) = rest.next_back() else {
+		return false;
+	};
+	let backslashes = rest.as_str().len() - rest.as_str().trim_end_matches('\\').len();
+	return backslashes % 2 == 1 && getAccentMark(command).is_some();
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Writes a non-ASCII letter for [`encodeTex`], in a group of its own if `group` is set.
+///
+/// The `{}` that ends a letter command is left out before a `}`.
+///
+/// # Inputs
+/// - `out`: the TeX written so far, to which the letter is appended.
+/// - `ch`: the letter.
+/// - `group`: whether to put a command in braces.
+/// - `closes`: whether a `}` follows the letter in the input.
+fn _encodeLetter(out: &mut String, ch: char, group: bool, closes: bool) {
+	let tex = match specialToTex.iter().find(|(c, _)| *c == ch) {
+		Some(&(_, tex)) => tex.to_owned(),
+		None => _encodeAccentFallback(ch),
+	};
+	let group = group && tex.starts_with('\\');
+	let tex = match tex.strip_suffix("{}") {
+		Some(word) if group || closes => word,
+		_ => &tex,
+	};
+	if group {
+		out.push('{');
+		out.push_str(tex);
+		out.push('}');
+	} else {
+		out.push_str(tex);
+	}
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// The TeX accent that spells `ch` as an ASCII letter with one combining mark, as in `\v{t}`.
 ///
 /// The symbol accents of [`symbolAccents`] are written without braces, as in `\'a`.
@@ -1215,20 +1324,27 @@ fn decodeLimitedCommand(chars: &[char], i: usize) -> Option<(String, usize)> {
 	if let '&' | '%' | '#' | '_' = next {
 		return Some((next.to_string(), i + 2));
 	}
-	if next == '.' || symbolAccents.contains(&next) {
-		let (end, letter) = _readBibtexAccentArgument(chars, i + 2, true)?;
-		return decodeAccent(next, letter).map(|glyph| (glyph.to_string(), end));
-	}
-	if ! next.is_ascii_alphabetic() {
-		return None;
-	}
 	let endName = findLetterRunEnd(chars, i + 1);
-	if endName == i + 2 && getAccentMark(next).is_some() {
-		let (end, letter) = _readBibtexAccentArgument(chars, i + 2, false)?;
-		return decodeAccent(next, letter).map(|glyph| (glyph.to_string(), end));
+	let accent = ! next.is_ascii_alphabetic() || endName == i + 2;
+	if accent && getAccentMark(next).is_some() {
+		let found = _readSimpleAccent(chars, i).or_else(|| _readStackedAccent(chars, next, i + 2));
+		if let Some((glyph, end)) = found {
+			return Some((glyph.to_string(), end));
+		}
 	}
 	let name: String = chars[i + 1 .. endName].iter().collect();
-	let (_, glyph) = letterCommands.iter().find(|(n, _)| *n == name)?;
+	if name == "textcommabelow" {
+		let spaced = chars.get(endName).is_some_and(|&c| _isRegexSpace(c));
+		let start = skipSpace(chars, endName);
+		let (end, letter) = if spaced && chars.get(start) != Some(&'{') {
+			(start + 1, getAsciiLetterAt(chars, start)?)
+		} else {
+			readAccentArgument(chars, endName, false)?
+		};
+		let (_, glyph) = commaBelow.iter().find(|(base, _)| *base == letter)?;
+		return Some((glyph.to_string(), end));
+	}
+	let (_, glyph) = letterCommands.iter().chain(textSymbols).find(|(n, _)| *n == name)?;
 	let end = if hasPrefixAt(chars, endName, "{}") {
 		endName + 2
 	} else {
@@ -1236,6 +1352,55 @@ fn decodeLimitedCommand(chars: &[char], i: usize) -> Option<(String, usize)> {
 		endName + chars[endName ..].iter().take_while(|c| c.is_whitespace()).count()
 	};
 	return Some((glyph.to_string(), end));
+}
+
+
+/// One accent command at `i` on one ASCII letter or on a dotless `\i` or `\j`.
+///
+/// White space may separate the command from its argument, so `\v s` and `\' e` are read as `\v{s}` and `\'e`.
+///
+/// # Inputs
+/// - `chars`: the text being scanned.
+/// - `i`: the index of the backslash.
+///
+/// # Output
+/// Returns `Some((glyph, end))` with the precomposed letter and the index after the argument, or `None` when there is no such accent at `i`.
+fn _readSimpleAccent(chars: &[char], i: usize) -> Option<(char, usize)> {
+	let command = getCommandAt(chars, i)?;
+	getAccentMark(command)?;
+	let k = i + 2;
+	// A letter-named accent takes a bare letter only after a space: `\vs` is another command.
+	let bare = ! command.is_ascii_alphabetic() || chars.get(k).is_some_and(|&c| _isRegexSpace(c));
+	if command.is_ascii_alphabetic() && getAsciiLetterAt(chars, k).is_some() {
+		return None;
+	}
+	let j = skipSpace(chars, k);
+	let start = if bare && chars.get(j) != Some(&'{') { j } else { k };
+	let (end, letter) = _readBibtexAccentArgument(chars, start, bare)?;
+	return decodeAccent(command, letter).map(|glyph| (glyph, end));
+}
+
+
+/// An accent on an accented letter, as in `\~{\^e}` or `\d{ê}`, with the argument in braces.
+///
+/// # Inputs
+/// - `chars`: the text being scanned.
+/// - `command`: the character that names the outer accent.
+/// - `i`: the index just after the outer accent command.
+///
+/// # Output
+/// Returns `Some((glyph, end))` when Unicode has one precomposed letter for the pair, with the index after the closing brace, and `None` otherwise.
+fn _readStackedAccent(chars: &[char], command: char, i: usize) -> Option<(char, usize)> {
+	let mark = getAccentMark(command)?;
+	let inside = skipSpace(chars, take(chars, skipSpace(chars, i), '{')?);
+	let (letter, end) = _readSimpleAccent(chars, inside).or_else(|| {
+		let letter = chars.get(inside).copied().filter(|c| c.is_alphabetic() && ! c.is_ascii())?;
+		return Some((letter, inside + 1));
+	})?;
+	let end = take(chars, skipSpace(chars, end), '}')?;
+	let mut composed = [letter, mark].into_iter().nfc();
+	let glyph = composed.next()?;
+	return composed.next().is_none().then_some((glyph, end));
 }
 
 
@@ -1269,6 +1434,10 @@ fn _readBibtexAccentArgument(chars: &[char], i: usize, bare: bool) -> Option<(us
 /// # Output
 /// Returns `Some((end, letter))` with the index after the command, including an empty `{}` after it, and the letter `i` or `j`, or `None` when there is no such command at `i`.
 fn _readDotless(chars: &[char], i: usize) -> Option<(usize, char)> {
+	// The dotless letter may also be typed as such, as in `\'ı`.
+	if let Some(&typed @ ('ı' | 'ȷ')) = chars.get(i) {
+		return Some((i + 1, if typed == 'ı' { 'i' } else { 'j' }));
+	}
 	let letter = getCommandAt(chars, i).filter(|c| matches!(c, 'i' | 'j'))?;
 	let end = i + 2;
 	if findLetterRunEnd(chars, i + 1) != end {
@@ -1281,11 +1450,14 @@ fn _readDotless(chars: &[char], i: usize) -> Option<(usize, char)> {
 // --------------------------------------------------------------------------------------------- //
 //
 /// Decodes the TeX of a BibTeX field for the reader.
-/// It decodes accent and letter commands, `\&`, `\%`, `\#`, `\_`, and `--` and `---`, and nothing else.
+/// It decodes accent, letter, and text symbol commands, `\&`, `\%`, `\#`, `\_`, and `--` and `---`, and rewrites `\ensuremath`.
 ///
-/// Braces are kept, except around a single command for a lower-case letter: `{\"o}` becomes `ö`, but `{\"O}` becomes `{Ö}`, so that the braces still protect the capital from a style that changes case.
+/// A group that opens with a backslash and holds one command for a letter or a text symbol loses its braces: `{\"O}` becomes `Ö`.
+/// BibTeX treats such a group as a special character, whose case `change.case$` still changes, so the braces protect nothing.
+/// Other braces are kept, so that `{{\"O}}` becomes `{Ö}`, and so are the braces of a command argument, as in `\emph{\'e}`.
 /// An accent on a dotless `\i` or `\j` gives the accented letter.
-/// Math (`$..$`, `$$..$$`, `\(..\)`, `\[..\]`) is kept as written, where a delimiter without a partner is ordinary text, and so are unknown commands such as `\aap` and the arguments of `\ensuremath`, `\url`, `\href`, `\doi`, `\label`, `\ref`, citation commands, and their like.
+/// Outside math, `\ensuremath{X}` becomes `$X$`, in braces unless a group already surrounds it; inside math only the word `\ensuremath` is removed, so that the argument stays grouped.
+/// Math (`$..$`, `$$..$$`, `\(..\)`, `\[..\]`) is otherwise kept as written, where a delimiter without a partner is ordinary text, and so are unknown commands such as `\aap` and the arguments of `\url`, `\href`, `\doi`, `\label`, `\ref`, citation commands, and their like.
 /// Dashes in a DOI or a URL are kept.
 ///
 /// # Inputs
@@ -1311,7 +1483,10 @@ pub fn decodeBibtex(input: &str) -> String {
 pub(crate) fn decodeBibtexIn(input: &str, context: MathContext) -> String {
 	let chars: Vec<char> = input.chars().collect();
 	let mut out = String::with_capacity(input.len());
-	let math = scanMath(&chars, context).math;
+	let scan = scanMath(&chars, context);
+	let math = scan.math;
+	let arguments = findArgumentPositions(&chars);
+	let mut depth = 0_usize;
 	let mut verbatim = 0 .. 0;
 	// The end of the last token examined for a DOI or URL, and the verdict: examining a token once keeps the time linear.
 	let mut token = (0, false);
@@ -1322,12 +1497,29 @@ pub(crate) fn decodeBibtexIn(input: &str, context: MathContext) -> String {
 			out.extend(&chars[verbatim.clone()]);
 			i = verbatim.end;
 		} else if math[i] {
-			out.push(c);
-			i += 1;
+			if let Some(start) = _findEnsuremathInMath(&chars, i) {
+				i = start;
+			} else if c == '\\' {
+				out.extend(chars[i ..].iter().take(2));
+				i += 2;
+			} else {
+				out.push(c);
+				i += 1;
+			}
 		} else if c == '{'
-			&& let Some((text, end)) = _decodeLoneLowercaseGroup(&chars, i)
+			&& ! arguments[i]
+			&& let Some((text, end)) = _decodeLoneGroup(&chars, i)
 		{
 			out.push_str(&text);
+			i = end;
+		} else if c == '\\'
+			&& isEnsuremathStart(&chars, i)
+			&& let Some((argument, end)) = getEnsuremathArgument(&chars, i)
+			&& ! _hasDollar(argument)
+		{
+			// A `$` without a partner in the same group would pair with a new one.
+			let braces = depth == 0 || ! scan.unmatched.is_empty();
+			_writeEnsuremath(&mut out, argument, braces, chars.get(end) == Some(&'$'));
 			i = end;
 		} else if c == '\\' {
 			if let Some(argument) = getVerbatimArgument(&chars, i) {
@@ -1363,11 +1555,93 @@ pub(crate) fn decodeBibtexIn(input: &str, context: MathContext) -> String {
 				i += 1;
 			}
 		} else {
+			match c {
+				'{' => depth += 1,
+				'}' => depth = depth.saturating_sub(1),
+				_ => {}
+			}
 			out.push(c);
 			i += 1;
 		}
 	}
 	return out;
+}
+
+
+/// The index of the argument of an `\ensuremath` at `i`, which lies in math, where the command itself does nothing.
+///
+/// # Inputs
+/// - `chars`: the text being scanned.
+/// - `i`: the index to test.
+///
+/// # Output
+/// Returns `Some(start)` with the index of the `{` or `\` that starts the argument, or `None` when there is no `\ensuremath` with such an argument at `i`.
+fn _findEnsuremathInMath(chars: &[char], i: usize) -> Option<usize> {
+	if ! isEnsuremathStart(chars, i) {
+		return None;
+	}
+	let start = _skipSpaceAny(chars, i + ensureMathCommand.len());
+	return matches!(chars.get(start), Some('{' | '\\')).then_some(start);
+}
+
+
+/// Whether `argument` has a `$` that is not escaped.
+///
+/// # Inputs
+/// - `argument`: the argument of an `\ensuremath`.
+///
+/// # Output
+/// Returns `true` when there is such a `$`.
+fn _hasDollar(argument: &[char]) -> bool {
+	let mut i = 0;
+	while i < argument.len() {
+		match argument[i] {
+			'$' => return true,
+			'\\' => i += 2,
+			_ => i += 1,
+		}
+	}
+	return false;
+}
+
+
+/// Writes the argument of an `\ensuremath` found in running text as `$..$`.
+///
+/// Any `\ensuremath` inside the argument is removed.
+/// An empty argument writes nothing.
+///
+/// # Inputs
+/// - `out`: the text written so far, to which the math is appended.
+/// - `argument`: the argument, without its braces.
+/// - `braces`: whether to put the math in a brace group, which protects its case.
+/// - `dollarFollows`: whether a `$` comes right after the invocation.
+fn _writeEnsuremath(out: &mut String, argument: &[char], braces: bool, dollarFollows: bool) {
+	if argument.iter().all(|c| c.is_whitespace()) {
+		return;
+	}
+	// `{}` keeps two adjacent `$` from reading as `$$`.
+	if braces {
+		out.push('{');
+	} else if out.ends_with('$') && ! out.ends_with("\\$") {
+		out.push_str("{}");
+	}
+	out.push('$');
+	let mut i = 0;
+	while i < argument.len() {
+		if let Some(start) = _findEnsuremathInMath(argument, i) {
+			i = start;
+			continue;
+		}
+		let length = if argument[i] == '\\' { 2 } else { 1 };
+		out.extend(argument[i ..].iter().take(length));
+		i += length;
+	}
+	out.push('$');
+	if braces {
+		out.push('}');
+	} else if dollarFollows {
+		out.push_str("{}");
+	}
 }
 
 
@@ -1388,33 +1662,86 @@ fn _isInLocator(chars: &[char], i: usize) -> bool {
 }
 
 
-/// Decodes `{\command}` at `i` when the braces can go: the command gives one lower-case letter, which case changing leaves alone, and the group is not the argument of another command.
+/// Decodes `{\command}` at `i` when the braces can go: the command gives a letter or a text symbol.
+///
+/// The caller checks that the group is not the argument of another command, see [`findArgumentPositions`].
 ///
 /// # Inputs
 /// - `chars`: the text being scanned.
 /// - `i`: the index of the opening brace.
 ///
 /// # Output
-/// Returns `Some((text, end))` with the decoded letter and the index after the closing brace, or `None` when the braces must stay.
-fn _decodeLoneLowercaseGroup(chars: &[char], i: usize) -> Option<(String, usize)> {
+/// Returns `Some((text, end))` with the decoded character and the index after the closing brace, or `None` when the braces must stay.
+fn _decodeLoneGroup(chars: &[char], i: usize) -> Option<(String, usize)> {
 	if chars.get(i + 1) != Some(&'\\') {
 		return None;
 	}
 	let (text, end) = decodeLimitedCommand(chars, i + 1)?;
-	if chars.get(end) != Some(&'}') || ! text.chars().all(char::is_lowercase) {
+	// An escaped `&`, `%`, `#`, or `_` keeps its group.
+	if text.starts_with(['&', '%', '#', '_']) {
 		return None;
 	}
-	let before = &chars[.. i];
-	let last = before.iter().rposition(|c| ! c.is_whitespace());
-	let argument = last.is_some_and(|j| {
-		let name = before[..= j].iter().rposition(|c| ! c.is_ascii_alphabetic());
-		return match before[j] {
-			'}' | ']' => true,
-			c if c.is_ascii_alphabetic() => name.is_some_and(|k| before[k] == '\\'),
-			_ => j > 0 && before[j - 1] == '\\',
-		};
-	});
-	return (! argument).then_some((text, end + 1));
+	let end = take(chars, skipSpace(chars, end), '}')?;
+	return Some((text, end));
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Finds where a brace group would be the argument of a command.
+///
+/// That is after a command word, except those for letters and text symbols, and after further arguments of the same command, with any `*` or `[..]` between them.
+/// An accent command takes one argument only.
+/// The scan is linear in the length of the text.
+///
+/// # Inputs
+/// - `chars`: the text to scan.
+///
+/// # Output
+/// Returns, for each character, whether a group starting there would be an argument.
+fn findArgumentPositions(chars: &[char]) -> Vec<bool> {
+	let mut positions = vec![false; chars.len()];
+	let mut outer = Vec::new();
+	let mut argument = false;
+	// Whether the command takes more than the one group.
+	let mut several = false;
+	let mut brackets = 0_usize;
+	let mut i = 0;
+	while i < chars.len() {
+		positions[i] = argument;
+		match chars[i] {
+			'\\' => {
+				let end = findLetterRunEnd(chars, i + 1);
+				let name: String = chars[i + 1 .. end].iter().collect();
+				if brackets == 0 {
+					let mut letters = name.chars();
+					let accent = match (letters.next(), letters.next()) {
+						(None, _) => chars.get(i + 1).is_some_and(|&c| c == '.' || symbolAccents.contains(&c)),
+						(Some(c), None) => getAccentMark(c).is_some(),
+						_ => name == "textcommabelow",
+					};
+					several = ! accent && ! name.is_empty() && ! letterCommands.iter().chain(textSymbols).any(|(n, _)| *n == name);
+					argument = accent || several;
+				}
+				i = end.max(i + 2);
+				continue;
+			}
+			'{' => {
+				outer.push((argument && several, several, brackets));
+				argument = false;
+				brackets = 0;
+			}
+			'}' => (argument, several, brackets) = outer.pop().unwrap_or((false, false, 0)),
+			'[' if argument => brackets += 1,
+			']' if brackets > 0 => brackets -= 1,
+			'*' => {}
+			c if c.is_whitespace() => {}
+			_ if brackets > 0 => {}
+			_ => argument = false,
+		}
+		i += 1;
+	}
+	return positions;
 }
 
 
@@ -1506,28 +1833,28 @@ mod tests {
 	#[test]
 	fn decodeBibtexKeepsBracesAndMath() {
 		assert_eq!(decodeBibtex("M\\\"uller"), "Müller");
-		assert_eq!(decodeBibtex("{\\\"O}"), "{Ö}");
+		assert_eq!(decodeBibtex("{\\\"O}"), "Ö");
+		assert_eq!(decodeBibtex("{{\\\"O}}"), "{Ö}");
 		assert_eq!(decodeBibtex("{\\ss}"), "ß");
 		assert_eq!(decodeBibtex("K{\\\"o}rper {\\'{e}}"), "Körper é");
 		assert_eq!(decodeBibtex("\\emph{\\'e} \\emph {\\o}"), "\\emph{é} \\emph {ø}");
 		assert_eq!(decodeBibtex("J\\o rgensen S{\\o }ren"), "Jørgensen Søren");
 		assert_eq!(decodeBibtex("5\\% \\#1 a\\_b $\\%$"), "5% #1 a_b $\\%$");
 		assert_eq!(decodeBibtex("\\url{http://x.org/a\\_b--c} 1--2"), "\\url{http://x.org/a\\_b--c} 1–2");
-		assert_eq!(decodeBibtex("{\\v{S}}ar{\\v{c}}evi{\\'c}"), "{Š}arčević");
-		assert_eq!(decodeBibtex("Sakall{\\i}, {\\.I}."), "Sakallı, {İ}.");
+		assert_eq!(decodeBibtex("{\\v{S}}ar{\\v{c}}evi{\\'c}"), "Šarčević");
+		assert_eq!(decodeBibtex("Sakall{\\i}, {\\.I}."), "Sakallı, İ.");
 		assert_eq!(decodeBibtex("A\\&A"), "A&A");
 		assert_eq!(decodeBibtex("pp. 1--3, 5---7"), "pp. 1–3, 5—7");
 		assert_eq!(decodeBibtex("$\\'a$"), "$\\'a$");
 		assert_eq!(decodeBibtex("\\$5 \\'a"), "\\$5 á");
 		assert_eq!(decodeBibtex("\\aap \\apj"), "\\aap \\apj");
-		assert_eq!(decodeBibtex("\\ensuremath{\\beta}"), "\\ensuremath{\\beta}");
-		assert_eq!(decodeBibtex("\\v c"), "\\v c");
+		assert_eq!(decodeBibtex("\\v c"), "č");
 		assert_eq!(decodeBibtex("\\'{a}"), "á");
 	}
 
 	#[test]
 	fn decodeBibtexKnowsEveryMathDelimiter() {
-		for math in [r"$$50 \% x$$", r"\(a \& b--c\)", r"\[a \_ b\]", r"\ensuremath{50 \%}", r"\ensuremath {\'a}", r"$x$$y \%$"] {
+		for math in [r"$$50 \% x$$", r"\(a \& b--c\)", r"\[a \_ b\]", r"$x$$y \%$"] {
 			assert_eq!(decodeBibtex(math), math);
 			let after = format!(r"{math} \%");
 			assert_eq!(decodeBibtex(&after), format!("{math} %"));
@@ -1557,6 +1884,227 @@ mod tests {
 		assert_eq!(decodeBibtex("http://x.org/a--b"), "http://x.org/a--b");
 		assert_eq!(decodeBibtex("10.1000/a--b"), "10.1000/a--b");
 		assert_eq!(decodeBibtex("1--2 http://x--y"), "1–2 http://x--y");
+	}
+
+	/// Checks `decodeBibtex` on each input, and that decoding twice changes nothing more.
+	fn checkDecoding(cases: &[(&str, &str)]) {
+		for (input, expected) in cases {
+			assert_eq!(decodeBibtex(input), *expected, "decodeBibtex({input:?})");
+			assert_eq!(decodeBibtex(expected), *expected, "decodeBibtex is not idempotent on {expected:?}");
+		}
+	}
+
+	#[test]
+	fn decodeBibtexReadsNamesOfManyLanguages() {
+		checkDecoding(&[
+			(r"{\O}stg{\aa}rd", "Østgård"),
+			(r"{\L}ukasz {\'S}wi{\k a}tek, {\.Z}{\'o}{\l}{\'c}", "Łukasz Świątek, Żółć"),
+			(r"{\'A}lvarez-Mu{\~n}iz", "Álvarez-Muñiz"),
+			(r"Ne{\v s}et{\v{r}}il, Dvo\v r\'ak, K\r{u}{\v n}", "Nešetřil, Dvořák, Kůň"),
+			(r"Erd{\H o}s Sz{\H{u}}cs Gy\H ongy", "Erdős Szűcs Győngy"),
+			(r"{\c C}elik {\c{S}}ahin Do{\u g}an {\u{g}} {\.I}{\c s}{\i}k", "Çelik Şahin Doğan ğ İşık"),
+			(r#"Bj{\o}rn {\AA}str{\"o}m, {\AE}gir, {\th}{\'o}r {\TH}, Gu{\dh}mundsson {\DH}"#, "Bjørn Åström, Ægir, þór Þ, Guðmundsson Ð"),
+			(r#"Gro{\ss}e J{\"u}rgen"#, "Große Jürgen"),
+			(r"Fran{\c{c}}ois L'H{\^o}pital {\OE}uvre c{\oe}ur", "François L'Hôpital Œuvre cœur"),
+			(r"Jos{\'e} Jo{\~a}o Gon{\c c}alves N{\'u}{\~n}ez", "José João Gonçalves Núñez"),
+			(r"\c{S}tef\u{a}nescu, \textcommabelow{S}tefan {\textcommabelow t}ar\u a", "Ştefănescu, Ștefan țară"),
+			(r"Nguy\~{\^e}n Ph\d{a}m {\`{\u a}} \d{\^{o}} \'{ơ}", "Nguyễn Phạm ằ ộ ớ"),
+			(r"Hor{\v{c}}i{\'c} {\DJ}okovi{\'c} {\dj}ur{\dj}evi{\'c} E\ng{} {\NG}", "Horčić Đoković đurđević Eŋ Ŋ"),
+			(r"Mart\'{\i}n Ji{\v{r}}{\'\i} {\v{\i}} \' e \`{ a }", "Martín Jiří ǐ é à"),
+		]);
+	}
+
+	#[test]
+	fn decodeBibtexKeepsOnlyProtectiveBraces() {
+		checkDecoding(&[
+			(r#"{\"O}zg{\"u}r"#, "Özgür"),
+			(r#"{{\"O}}zg{\"u}r"#, "{Ö}zgür"),
+			(r#"{ \"O}"#, "{ Ö}"),
+			(r#"{\'E }cole {NASA} {\LaTeX} {\aap}"#, "École {NASA} {\\LaTeX} {\\aap}"),
+			(r#"{\L}{\'o}d{\'z}"#, "Łódź"),
+			(r#"{NASA} {\'E}"#, "{NASA} É"),
+			(r#"\emph{\'e} \textsc {\O} \frac{a}{\'e} \makebox[1em]{\'e} \emph{{\'e}}"#, "\\emph{é} \\textsc {Ø} \\frac{a}{é} \\makebox[1em]{é} \\emph{é}"),
+			(r"{\o e} {\&} {\'x}", r"{øe} {&} {\'x}"),
+		]);
+	}
+
+	#[test]
+	fn decodeBibtexReadsTextSymbols() {
+		checkDecoding(&[
+			(r"Higgs{\textendash}boson \textemdash{} O{\textquoteright}Neill", "Higgs–boson — O’Neill"),
+			(r"\textquotedblleft X\textquotedblright\ldots", "“X”…"),
+			(r"\textit{Fermi} \mbox{LAT} $\textendash \ldots$", r"\textit{Fermi} \mbox{LAT} $\textendash \ldots$"),
+		]);
+	}
+
+	#[test]
+	fn decodeBibtexRewritesEnsuremath() {
+		checkDecoding(&[
+			(r"\ensuremath{B^0_s} decays", "{$B^0_s$} decays"),
+			(r"{\ensuremath{\gamma}} rays", "{$\\gamma$} rays"),
+			(r"{Search for \ensuremath{Z'} bosons}", "{Search for $Z'$ bosons}"),
+			(r"\ensuremath\nu\ensuremath{}", r"{$\nu$}"),
+			(r"{a \ensuremath{x}\ensuremath{y}$z$}", "{a $x${}$y${}$z$}"),
+			(r"$\sqrt{s_{\ensuremath{NN}}} \ensuremath {\'a}$", r"$\sqrt{s_{{NN}}} {\'a}$"),
+			(r"\ensuremath{\ensuremath{\mu}^+}", r"{${\mu}^+$}"),
+			(r"$\ensuremath\beta$ \url{\ensuremath{x}}", r"$\beta$ \url{\ensuremath{x}}"),
+		]);
+	}
+
+	#[test]
+	fn encodeTexRoundTripsDecodedText() {
+		for text in ["{Ö}zgür", "{Ø}rsted", "{Ø}", "Østgård", "Łódź", "{NASA} É", "\\emph{é} \\emph{Ø}", "Đoković þ ð ŋ œ Œ Ștefan ț", "Nguyễn"] {
+			let tex = encodeTex(text);
+			assert_eq!(decodeBibtex(&tex), text, "encodeTex gave {tex:?}");
+		}
+		assert_eq!(encodeTex("{Ö}"), "{{\\\"O}}");
+		assert_eq!(encodeTex("{Ø}"), "{{\\O}}");
+		assert_eq!(encodeTex("\\emph{Ø}"), "\\emph{\\O}");
+	}
+
+	/// Every spelling of `í`, `Í`, `ç`, and `Ç` that LaTeX accepts.
+	#[test]
+	fn everySpellingOfAnAccentedLetterIsDecoded() {
+		let cases: &[(&str, &[&str])] = &[
+			("í", &[r"\'i", r"\'{i}", r"\'{\i}", r"\'\i", r"\'\i{}", r"\'{\i{}}", r"\' i", r"\' \i", r"\' {\i}", r"{\'i}", r"{\'{i}}", r"{\'\i}", r"{\'{\i}}", r"{\' i}"]),
+			("Í", &[r"\'I", r"\'{I}", r"\' I", r"{\'I}", r"{\'{I}}", r"{\' I}"]),
+			("ç", &[r"\c c", r"\c  c", r"\c{c}", r"\c {c}", r"{\c c}", r"{\c{c}}", r"{\c {c}}"]),
+			("Ç", &[r"\c C", r"\c{C}", r"\c {C}", r"{\c C}", r"{\c{C}}"]),
+		];
+		for &(letter, spellings) in cases {
+			for &spelling in spellings {
+				assert_eq!(decodeBibtex(spelling), letter, "{spelling}");
+				// One pair of braces makes a special character, which BibTeX does not protect; two pairs protect it.
+				if ! spelling.starts_with('{') {
+					assert_eq!(decodeBibtex(&format!("{{{spelling}}}")), letter, "{{{spelling}}}");
+					assert_eq!(decodeBibtex(&format!("{{{{{spelling}}}}}")), format!("{{{letter}}}"), "{{{{{spelling}}}}}");
+				}
+			}
+		}
+	}
+
+	#[test]
+	fn neighbouringAccentsAreAllDecoded() {
+		let cases = [
+			(r"Mart\'{\i}nez", "Martínez"),
+			(r"Fran\c{c}ois", "François"),
+			(r"Gon\c calves", "Gonçalves"),
+			(r"Concei\c{c}\~ao", "Conceição"),
+			(r"Concei{\c{c}}{\~a}o", "Conceição"),
+			(r"A\c{c}a\'{\i} \'Indice", "Açaí Índice"),
+			(r"{\'I}{\~n}igo {\c{C}}elik", "Íñigo Çelik"),
+			(r"\'{\i}\'{\i}\c{c}\c{c}", "ííçç"),
+		];
+		for (tex, text) in cases {
+			assert_eq!(decodeBibtex(tex), text, "{tex}");
+		}
+	}
+
+	/// A backslash that does not start an accent command is left alone, and `\\` does not escape what follows it.
+	#[test]
+	fn otherBackslashesAreKept() {
+		let unchanged = [r"a \\ b", r"a\\b", r"\\'i", r"\\c c", r"a\ b", r"a\,b", r"\-", r"\/", r"\@", r"\$5", r"\{x\}", r"\textbackslash{}", r"{\textbackslash}", r"\'{}", r"\'{ab}", r"\c", r"$\'i \c{c} \\ x$", r"\url{a\_b\'i}", "\\"];
+		for text in unchanged {
+			assert_eq!(decodeBibtex(text), text, "{text}");
+		}
+		assert_eq!(decodeBibtex(r"a\\\'i"), r"a\\í");
+		assert_eq!(decodeBibtex(r"a\\\c{C}"), r"a\\Ç");
+		assert_eq!(decodeBibtex(r"\& \% \# \_"), "& % # _");
+	}
+
+	#[test]
+	fn accentsAndBackslashesSurviveEncoding() {
+		for text in ["í Í ç Ç", "Martínez Gonçalves Íñigo", r"a \\ b", r"a\\í", r"a\\Ç", r"\$5 \{í\}", "{Í}{ç}", r"\emph{í} $x\,y$"] {
+			let tex = encodeTex(text);
+			assert!(tex.is_ascii(), "{tex:?}");
+			assert_eq!(decodeBibtex(&tex), text, "encodeTex gave {tex:?}");
+		}
+	}
+
+	#[test]
+	fn doubleBracesKeepTheProtection() {
+		let cases = [
+			(r"{{\'i}}", "{í}"),
+			(r"{{\c{C}}}elik", "{Ç}elik"),
+			(r#"{{\"O}zg{\"u}r}"#, "{Özgür}"),
+			(r"{{{\~n}}}", "{{ñ}}"),
+			(r"a {{Pb}}--{{Pb}}", "a {{Pb}}–{{Pb}}"),
+			(r"{{\ensuremath{\nu}}}", r"{{$\nu$}}"),
+		];
+		for (tex, text) in cases {
+			assert_eq!(decodeBibtex(tex), text, "{tex}");
+		}
+		for text in ["{{é}}", "{{NASA}}", "{{{x}}}", "{{}}", "{{a} {b}}", r"\{{a}\}", r"{{$x_{{1}}$}}", r"{{\LaTeX}}", r"{{\emph{ç}}}"] {
+			assert_eq!(decodeBibtex(text), text);
+		}
+	}
+
+	#[test]
+	fn lineBreaksStayApartFromWhatFollows() {
+		let cases = [
+			(r"a\\b", r"a\\b"),
+			(r"a\\\\b", r"a\\\\b"),
+			(r"a\\[2pt]b", r"a\\[2pt]b"),
+			(r"a\\~b", r"a\\~b"),
+			(r"a\\\~n", r"a\\ñ"),
+			(r"a\\{\'i}", r"a\\í"),
+			(r"a\\\c{c}", r"a\\ç"),
+			(r"a\\{{Pb}}", r"a\\{{Pb}}"),
+			(r"a\\\%b", r"a\\%b"),
+			(r"a\\--b", r"a\\–b"),
+			(r"ç\\Ç~í", r"ç\\Ç~í"),
+		];
+		for (tex, text) in cases {
+			assert_eq!(decodeBibtex(tex), text, "{tex}");
+		}
+	}
+
+	/// A tie is kept, and `\~` is the accent.
+	#[test]
+	fn tildesAreTiesOrAccents() {
+		let cases = [
+			(r"Fig.~1", "Fig.~1"),
+			(r"a~~b{~}c", "a~~b{~}c"),
+			(r"\~a \~{a} {\~a} \~ n \~{\i}", "ã ã ã ñ ĩ"),
+			(r"Jo\~ao~Gon\c{c}alves", "João~Gonçalves"),
+			(r"\~a~\~o", "ã~õ"),
+			(r"\~{} a\~{}b \~", r"\~{} a\~{}b \~"),
+			(r"\textasciitilde{} $a~b$", r"\textasciitilde{} $a~b$"),
+			(r"\url{http://x.org/~u}", r"\url{http://x.org/~u}"),
+		];
+		for (tex, text) in cases {
+			assert_eq!(decodeBibtex(tex), text, "{tex}");
+		}
+	}
+
+	#[test]
+	fn typedAndTexAccentsMix() {
+		let cases = [
+			(r"Gonçalves Gon\c{c}alves Gon\c calves", "Gonçalves Gonçalves Gonçalves"),
+			(r"Martínez Mart\'{\i}nez Mart\'inez", "Martínez Martínez Martínez"),
+			(r"Íñ{\'I}{\~n}", "ÍñÍñ"),
+			(r"\'ı \'{ı} {\'ı} \' ı", "í í í í"),
+			(r"\'{ê} \~{ê}", "ế ễ"),
+			(r"{\o}Ø \ss ß", "øØ ßß"),
+			(r"$é \'e$ é", r"$é \'e$ é"),
+			// An accent on a letter that already has one has no single letter, and is kept.
+			(r"Mart\'ínez \'é \~é \c ç", r"Mart\'ínez \'é \~é \c ç"),
+		];
+		for (tex, text) in cases {
+			assert_eq!(decodeBibtex(tex), text, "{tex}");
+		}
+	}
+
+	/// `\'é` must not be written as `\'\'e`, which does not compile.
+	#[test]
+	fn encodingDoesNotStackAccentCommands() {
+		for text in [r"Mart\'ínez", r"\'é \`à \^ô", r"\c ç \v š", r"a\\'é"] {
+			let tex = encodeTex(text);
+			assert_eq!(decodeBibtex(&tex), text, "encodeTex gave {tex:?}");
+		}
+		assert_eq!(encodeTex(r"\'é é"), r"\'é \'e");
+		assert_eq!(encodeTex(r"Mart\'ínez \c ç"), r"Mart\'ínez \c ç");
+		assert_eq!(encodeTex(r"a\\é"), r"a\\\'e");
 	}
 
 	/// Deep nesting is left as written instead of exhausting the stack.

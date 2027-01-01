@@ -19,7 +19,7 @@
 //!     "inputs": [{"format": "bibtex", "data": "@misc{a, year = 2026}"}],
 //!     "parse": {"permissive": false, "nameFields": ["advisor"]},
 //!     "output": {"format": "json", "profile": "version1", "macros": "keep",
-//!                "allowLoss": [], "texAccents": false}
+//!                "allowLoss": [], "texAccents": null}
 //! }
 //! ```
 //!
@@ -203,7 +203,8 @@ impl Default for AllowLoss {
 /// - `profile`: shape of JSON and YAML output, as a [`ProfileName`].
 /// - `macros`: treatment of `@string` macros on output, as a [`MacroName`].
 /// - `allowLoss`: data losses that writing may incur, as an [`AllowLoss`].
-/// - `texAccents`: whether non-ASCII characters are encoded as TeX commands in BibTeX output.
+/// - `texAccents`: whether non-ASCII letters are written as TeX commands in BibTeX output.
+///   When absent, they are, unless a BibTeX input typed letters in UTF-8 (see [`RenderOptions::texAccents`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct WriteOptions {
@@ -211,7 +212,7 @@ pub struct WriteOptions {
 	pub profile: ProfileName,
 	pub macros: MacroName,
 	pub allowLoss: AllowLoss,
-	pub texAccents: bool,
+	pub texAccents: Option<bool>,
 }
 
 

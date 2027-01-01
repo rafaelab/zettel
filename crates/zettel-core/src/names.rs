@@ -19,7 +19,10 @@
 //!
 //! A known name is never matched by its start, so that `Virgo Smith` is a person, and bare `Pierre Auger` is the physicist.
 //! A name with a comma is read as a person, unless each of its pieces names a collaboration as below, and so is one whose words are joined by `{ }`.
-//! In the collaboration fields, every name without a comma is kept whole.
+//!
+//! In the collaboration fields, a name is never that of a person: the whole of it is kept, as a literal name.
+//! Such a field lists several of them with `and` or with commas, as in `LIGO Scientific, Virgo`.
+//! Neither separates inside braces or parentheses.
 //!
 //! Collaborations may share a plural noun, as in `ATLAS, CMS, and LHCb Collaborations`.
 //! [`parseNameList`] then gives each its own name, such as `ATLAS Collaboration`, and drops a leading "the", "for the", or "on behalf of".
@@ -33,6 +36,11 @@
 //! The capitals of a name are never changed; only the recognition ignores them.
 //!
 //! Parts keep their TeX spelling and braces: turning TeX into letters is the business of the readers.
+//!
+//! # Differences from BibTeX
+//!
+//! A space that TeX swallows does not end a word, as in `Garc\'\i a` or `Fran\c cois`, where BibTeX would split the name.
+//! The case of an accented letter outside braces, as in `\v{S}`, is that of the letter, not of the command.
 
 use std::borrow::Cow;
 
@@ -167,7 +175,7 @@ pub(crate) fn parseBibtexNameList(field: &str, line: &str, options: NameOptions,
 pub(crate) fn splitNameList<'a>(field: &str, line: &'a str) -> Vec<Cow<'a, str>> {
 	let takesSingleWords = isCollaborationField(field);
 	let mut names: Vec<Cow<'a, str>> = Vec::new();
-	let parts = splitNames(line);
+	let parts = if takesSingleWords { _splitCollaborationField(line) } else { splitNames(line) };
 	for (i, &part) in parts.iter().enumerate() {
 		if let Some((first, shared)) = _shareNoun(&names, part, takesSingleWords) {
 			names.truncate(first);
@@ -182,6 +190,69 @@ pub(crate) fn splitNameList<'a>(field: &str, line: &'a str) -> Vec<Cow<'a, str>>
 		}
 	}
 	_dropIntroductionsInPlace(&mut names);
+	return names;
+}
+
+
+/// The names of a collaboration field: split at `and` as [`splitNames`] does, and at commas, but neither inside braces nor parentheses.
+/// Unmatched parentheses are ordinary characters.
+///
+/// # Inputs
+/// - `line`: text of the field.
+///
+/// # Output
+/// Returns the names, in order, as trimmed slices of `line`.
+/// The empty pieces that commas leave are dropped; an empty name between two `and` stays.
+fn _splitCollaborationField(line: &str) -> Vec<&str> {
+	// Parentheses are hidden only if they pair up outside braces.
+	let mut open = 0_usize;
+	let isBalanced = iterateTopLevel(line).all(|(_, c)| {
+		match c {
+			'(' => open += 1,
+			')' if open == 0 => return false,
+			')' => open -= 1,
+			_ => {}
+		}
+		return true;
+	}) && open == 0;
+	let mut parentheses = 0_usize;
+	let mut hidden = Vec::new();
+	for (i, c) in iterateTopLevel(line).filter(|_| isBalanced) {
+		match c {
+			'(' => parentheses += 1,
+			')' => parentheses -= 1,
+			_ if parentheses > 0 => hidden.push(i),
+			_ => {}
+		}
+	}
+
+	let isHidden = |i: usize| hidden.binary_search(&i).is_ok();
+	let offset = |part: &str| part.as_ptr() as usize - line.as_ptr() as usize;
+	let mut names = Vec::new();
+	let mut start = 0;
+	let parts = splitNames(line);
+	for (k, part) in parts.iter().enumerate() {
+		// A separating `and` inside parentheses is taken back.
+		if k + 1 < parts.len() && isHidden(offset(part) + part.len()) {
+			continue;
+		}
+		let joined = line[start .. offset(part) + part.len()].trim();
+		start = parts.get(k + 1).map_or(line.len(), |&next| offset(next));
+		let base = offset(joined);
+		let mut from = 0;
+		let commas = iterateTopLevel(joined).filter(|&(i, c)| c == ',' && ! isHidden(base + i));
+		let count = names.len();
+		for (i, _) in commas.chain([(joined.len(), ',')]) {
+			let piece = joined[from .. i].trim();
+			if ! piece.is_empty() {
+				names.push(piece);
+			}
+			from = i + 1;
+		}
+		if names.len() == count {
+			names.push("");
+		}
+	}
 	return names;
 }
 
@@ -447,7 +518,7 @@ impl NameListBuilder {
 	/// Returns `Some(())` when the item was stored, or `None` when an error was reported and nothing was stored.
 	pub(crate) fn readItem(&mut self, field: &str, text: &str, options: NameOptions, report: &mut impl FnMut(Severity, &'static str, String)) -> Option<()> {
 		let text = text.trim();
-		let isCommaList = _splitCollaborationList(text).is_some();
+		let isCommaList = if isCollaborationField(field) { _splitCollaborationField(&format!(" {text} ")).len() > 1 && ! hasBareAnd(text) } else { _splitCollaborationList(text).is_some() };
 		if ! hasBareAnd(text) && ! isCommaList {
 			return self.read(field, text, options, report);
 		}
@@ -699,7 +770,7 @@ fn hasComma(text: &str) -> bool {
 fn splitWords(text: &str) -> Vec<(usize, usize)> {
 	let mut words = Vec::new();
 	let mut start = 0;
-	let separators = iterateTopLevel(text).filter(|&(_, c)| c.is_whitespace() || c == '~');
+	let separators = iterateTopLevel(text).filter(|&(i, c)| (c == '~' && ! text[.. i].ends_with('\\')) || (c.is_whitespace() && ! _isSwallowed(&text[.. i], &text[i ..])));
 	// A sentinel after the text closes the last word.
 	for (i, c) in separators.chain([(text.len(), ' ')]) {
 		if i > start {
@@ -708,6 +779,41 @@ fn splitWords(text: &str) -> Vec<(usize, usize)> {
 		start = i + c.len_utf8();
 	}
 	return words;
+}
+
+
+/// Whether TeX swallows the white space between `before` and `after`, so that it does not end a word.
+/// That is so after an accent, whose argument follows, and after a command for a letter that the word goes on with, as in `\i a`.
+///
+/// # Inputs
+/// - `before`: the text up to the white space.
+/// - `after`: the text from the white space on.
+///
+/// # Output
+/// Returns `true` if the two sides belong to one word.
+fn _isSwallowed(before: &str, after: &str) -> bool {
+	const particles: [&str; 14] = ["von", "van", "de", "der", "den", "del", "della", "di", "da", "du", "la", "le", "y", "und"];
+	let after = after.trim_start();
+	let Some(first) = after.chars().next() else {
+		return false;
+	};
+	let stem = before.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+	let command = &before[stem.len() ..];
+	if command.is_empty() {
+		// A control symbol such as `\'`.
+		return first.is_alphabetic() && before.ends_with(['\'', '`', '^', '"', '=', '.']) && before[.. before.len() - 1].ends_with('\\');
+	}
+	if ! stem.ends_with('\\') {
+		return false;
+	}
+	return match command {
+		"b" | "c" | "d" | "H" | "k" | "r" | "t" | "u" | "v" => first.is_alphabetic(),
+		"i" | "j" | "o" | "O" | "l" | "L" | "ss" | "ae" | "AE" | "oe" | "OE" | "aa" | "AA" => {
+			let next = after.split(|c: char| ! c.is_alphabetic()).next().unwrap_or_default();
+			first.is_lowercase() && ! particles.contains(&next)
+		}
+		_ => false,
+	};
 }
 
 
@@ -750,7 +856,7 @@ fn _isUnbracedCollaboration(text: &str) -> bool {
 //
 /// Reads one name in one of BibTeX's forms, `First von Last`, `von Last, First`, or `von Last, Jr, First`.
 /// A name wholly in braces is literal.
-/// So is a name without a comma that is recognised as a collaboration (see [the module](self)), and any name without a comma when `collaboration` is set (see [`isCollaborationField`]).
+/// So is a name without a comma that is recognised as a collaboration (see [the module](self)), and any name at all when `collaboration` is set (see [`isCollaborationField`]).
 /// So is a text whose pieces between commas each name a collaboration, such as `A Collaboration, B Collaboration`.
 /// A literal name read without braces is kept verbatim.
 ///
@@ -768,22 +874,22 @@ fn _isUnbracedCollaboration(text: &str) -> bool {
 /// # Errors
 /// Returns [`NameError::TooManyCommas`] when there are more than two commas, and [`NameError::Model`] when the parts do not make a valid name, such as a blank family name.
 pub fn parseName(text: &str, collaboration: bool) -> Result<Person, NameError> {
-	let text = text.trim();
+	let text = _trimSeparators(text);
 	if let Some(inner) = getBracedContent(text) {
 		return Person::buildLiteral(inner).map_err(NameError::Model);
 	}
 	// A list of collaborations is never `Family, Given`; where one name is wanted, it stays whole.
 	let isList = _splitCollaborationList(text).is_some();
-	if isList || (! hasComma(text) && (collaboration || _isUnbracedCollaboration(text))) {
+	if collaboration || isList || (! hasComma(text) && _isUnbracedCollaboration(text)) {
 		return Person::buildLiteral(text).map_err(NameError::Model);
 	}
 	let mut parts = Vec::new();
 	let mut start = 0;
 	for (i, _) in iterateTopLevel(text).filter(|&(_, c)| c == ',') {
-		parts.push(text[start .. i].trim());
+		parts.push(_trimSeparators(&text[start .. i]));
 		start = i + 1;
 	}
-	parts.push(text[start ..].trim());
+	parts.push(_trimSeparators(&text[start ..]));
 
 	let (given, prefix, family, suffix) = match parts[..] {
 		[name] => {
@@ -817,6 +923,28 @@ pub fn parseName(text: &str, collaboration: bool) -> Result<Person, NameError> {
 }
 
 
+/// Removes the white space and the ties at both ends of a name or of one of its parts.
+/// A tilde after a backslash is the accent command `\~` and is kept.
+///
+/// # Inputs
+/// - `text`: the text to trim.
+///
+/// # Output
+/// Returns the trimmed slice of `text`.
+fn _trimSeparators(text: &str) -> &str {
+	let mut text = text.trim_start_matches(|c: char| c == '~' || c.is_whitespace());
+	loop {
+		text = text.trim_end();
+		match text.strip_suffix('~') {
+			Some(rest) if ! rest.ends_with('\\') => text = rest,
+			_ => return text,
+		}
+	}
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Whether BibTeX counts the word as lower case, which marks the "von" part: the first letter outside braces decides, or that of a `{\command ...}` group.
 ///
 /// # Inputs
@@ -834,6 +962,7 @@ fn _isLower(word: &str) -> bool {
 			}
 			'{' => depth += 1,
 			'}' => depth = depth.saturating_sub(1),
+			'\\' if depth == 0 => return _isCommandLower(&word[i + 1 ..]),
 			_ if depth == 0 && c.is_alphabetic() => return c.is_lowercase(),
 			_ => {}
 		}
@@ -842,10 +971,10 @@ fn _isLower(word: &str) -> bool {
 }
 
 
-/// The case of the group that follows `{\`: that of the command if it stands for a letter, else of the first letter before the group closes.
+/// The case of the command that follows a backslash: that of the command if it stands for a letter, else of the first letter before the group closes.
 ///
 /// # Inputs
-/// - `group`: the text after `{\`, starting with the command name.
+/// - `group`: the text after the backslash, starting with the command name.
 ///
 /// # Output
 /// Returns `true` for lower case, and `false` otherwise.
@@ -964,7 +1093,7 @@ pub fn formatName(person: &Person, collaboration: bool) -> Option<String> {
 		}
 	};
 	return candidates.into_iter().find(|text| {
-		let isOneName = text.trim() == text && text != "others" && splitNames(text).len() == 1 && ! hasBareAnd(text);
+		let isOneName = text.trim() == text && text != "others" && splitNames(text).len() == 1 && ! hasBareAnd(text) && (! collaboration || _splitCollaborationField(text) == [text.as_str()]);
 		return isOneName && parseName(text, collaboration).is_ok_and(|read| read == expected);
 	});
 }
@@ -1080,6 +1209,42 @@ mod tests {
 		assert_eq!(makeParts("Muhammad al-Khwarizmi"), "|al-Khwarizmi||Muhammad");
 		assert_eq!(makeParts("Van Beethoven,"), "|Van Beethoven||");
 		assert_eq!(makeParts("Ford, III,"), "|Ford|III|");
+	}
+
+	#[test]
+	fn spacesThatTexSwallowsDoNotSplitWords() {
+		assert_eq!(makeParts(r"M. C. Gonz\'alez-Garc\'\i a"), r"|Gonz\'alez-Garc\'\i a||M. C.");
+		assert_eq!(makeParts(r"Fran\c cois Ren\' e"), r"|Ren\' e||Fran\c cois");
+		assert_eq!(makeParts(r"Anna Gro\ss mann"), r"|Gro\ss mann||Anna");
+		assert_eq!(makeParts(r"Gau\ss von Berg"), r"von|Berg||Gau\ss");
+		assert_eq!(makeParts(r"\L ukasz Nowak"), r"|Nowak||\L ukasz");
+		assert_eq!(makeParts(r"Jos\'e Mu\~noz"), r"|Mu\~noz||Jos\'e");
+	}
+
+	#[test]
+	fn accentedLettersGiveTheirCase() {
+		assert_eq!(makeParts(r"\v{S}imkovic Jones, F."), r"|\v{S}imkovic Jones||F.");
+		assert_eq!(makeParts(r"Ana \'{E}mile Berg"), r"|Berg||Ana \'{E}mile");
+		assert_eq!(makeParts(r"Gerard 't Hooft"), r"'t|Hooft||Gerard");
+		assert_eq!(makeParts(r"David d'Enterria"), r"|d'Enterria||David");
+	}
+
+	#[test]
+	fn collaborationFieldsNeverHoldPersons() {
+		let literal = |text: &str| Person::buildLiteral(text).unwrap();
+		for (line, expected) in [
+			("LIGO Scientific, Virgo", &["LIGO Scientific", "Virgo"][..]),
+			("A, B and C, D", &["A", "B", "C", "D"]),
+			("GW-EM, DWF (Deeper, Wider and Faster Program), H.E.S.S.,", &["GW-EM", "DWF (Deeper, Wider and Faster Program)", "H.E.S.S."]),
+			("{A, B and C} and D", &["{A, B and C}", "D"]),
+			("Odd ( name, E", &["Odd ( name", "E"]),
+		] {
+			assert_eq!(splitNameList("collaboration", line), expected, "{line}");
+		}
+		assert_eq!(parseName("LIGO Scientific, Virgo", true), Ok(literal("LIGO Scientific, Virgo")));
+		let list = parseNameList("collaborationauthor", "LIGO Scientific, Virgo", NameOptions::default(), |_, code, _| panic!("{code}")).unwrap();
+		assert_eq!(list.getNames(), [literal("LIGO Scientific"), literal("Virgo")]);
+		assert_eq!(formatName(&literal("A, B"), true).as_deref(), Some("{A, B}"));
 	}
 
 	#[test]
@@ -1255,12 +1420,14 @@ mod tests {
 	fn writtenNamesReadBack() {
 		let people = [makePerson("Waals", Some("J."), Some("van der"), None), makePerson("Ford", Some("H."), None, Some("Jr.")), makePerson("Ford", None, None, Some("III")), makePerson("Van Beethoven", None, None, None), Person::buildLiteral("Pierre Auger Collaboration").unwrap(), Person::buildLiteral("Barnes and Noble").unwrap(), Person::buildLiteral("NASA").unwrap(), Person::buildLiteral("{CMS}").unwrap(), Person::buildLiteral(r"\'Ecole Polytechnique").unwrap()];
 		for collaboration in [false, true] {
-			for p in &people {
+			// A collaboration field holds no persons.
+			for p in people.iter().filter(|p| ! collaboration || matches!(p, Person::Literal(_))) {
 				let text = formatName(p, collaboration).unwrap();
 				assert_eq!(&parseName(&text, collaboration).unwrap(), p, "{text}");
 			}
 		}
 		assert_eq!(formatName(&people[6], true).as_deref(), Some("NASA"), "braces only where needed");
+		assert_eq!(formatName(&people[0], true), None);
 		let odd = makePerson("Beethoven", Some("L."), Some("Van"), None);
 		assert_eq!(formatName(&odd, false), None);
 		assert_eq!(spellName(&odd), "Van Beethoven, L.");
