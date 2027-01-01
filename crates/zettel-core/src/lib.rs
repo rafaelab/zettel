@@ -180,13 +180,15 @@ impl Default for LossPolicy {
 /// - `profile`: shape of JSON and YAML output, as a [`Profile`].
 /// - `macros`: treatment of `@string` macros on output, as a [`MacroMode`].
 /// - `allowLoss`: which data losses are allowed, as a [`LossPolicy`].
-/// - `texAccents`: encode non-ASCII characters as TeX commands in BibTeX output.
+/// - `texAccents`: whether BibTeX output writes non-ASCII letters as TeX commands, such as `{\'a}`.
+///   `Some(true)` does, and `Some(false)` keeps UTF-8.
+///   `None`, the default, does unless the bibliography was read from BibTeX that typed letters in UTF-8 ([`Bibliography::isUtf8Source`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RenderOptions {
 	pub profile: Profile,
 	pub macros: MacroMode,
 	pub allowLoss: LossPolicy,
-	pub texAccents: bool,
+	pub texAccents: Option<bool>,
 }
 
 

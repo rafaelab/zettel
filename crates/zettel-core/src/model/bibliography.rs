@@ -127,14 +127,28 @@ pub enum LookupError {
 /// - `preambles`: the `@preamble` values, in order.
 /// - `comments`: the bodies of the `@comment` blocks.
 /// - `extensions`: namespaced data for the whole document, which BibTeX cannot express.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// - `utf8Source`: whether the BibTeX that was read typed some letters in UTF-8.
+///   It only chooses how BibTeX output spells accents, so two bibliographies that differ in it are equal.
+#[derive(Debug, Clone, Default)]
 pub struct Bibliography {
 	entries: Vec<Entry>,
 	strings: Vec<StringDefinition>,
 	preambles: Vec<FieldValue>,
 	comments: Vec<String>,
 	extensions: Extensions,
+	utf8Source: bool,
 }
+
+
+impl PartialEq for Bibliography {
+	fn eq(&self, other: &Self) -> bool {
+		return self.entries == other.entries && self.strings == other.strings && self.preambles == other.preambles && self.comments == other.comments && self.extensions == other.extensions;
+	}
+}
+
+
+impl Eq for Bibliography {}
+
 
 impl Bibliography {
 	/// Creates an empty bibliography.
@@ -143,6 +157,24 @@ impl Bibliography {
 	/// Returns the bibliography.
 	pub fn new() -> Self {
 		return Self::default();
+	}
+
+	/// Whether the BibTeX that was read typed some letters in UTF-8, as `é`.
+	///
+	/// BibTeX output then keeps them in UTF-8, unless [`crate::RenderOptions::texAccents`] says otherwise.
+	///
+	/// # Output
+	/// Returns `false` for a bibliography read from JSON or YAML, or built by hand.
+	pub fn isUtf8Source(&self) -> bool {
+		return self.utf8Source;
+	}
+
+	/// Records how the source spelled its letters.
+	///
+	/// # Inputs
+	/// - `utf8Source`: whether some letters were typed in UTF-8.
+	pub(crate) fn setUtf8Source(&mut self, utf8Source: bool) {
+		self.utf8Source = utf8Source;
 	}
 
 	/// Returns the entries, in order.

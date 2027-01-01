@@ -469,3 +469,15 @@ fn combineRefusesDifferentWorks() {
 	let failed = run("merge", json!({"policy": "combine", "prefer": "last"}), &[first, second]).unwrap_err();
 	assert_eq!(getCodes(&failed.diagnostics), ["combine.distinctWorks"]);
 }
+
+/// A merge keeps UTF-8 if any BibTeX input typed its accents, and writes TeX otherwise.
+#[test]
+fn mergedOutputFollowsTheBibtexInputs() {
+	let spelt = "@misc{a, title = {K\\\"orper}}";
+	for (other, expected) in [("@misc{b, title = {é}}", "{Körper}"), ("@misc{b, title = {e}}", "{K{\\\"o}rper}")] {
+		let request = json!({"protocolVersion": 1, "operation": "merge", "options": {"policy": "keepFirst"}, "inputs": [{"format": "bibtex", "data": spelt}, {"format": "bibtex", "data": other}]});
+		let response = execute(&serde_json::from_value(request).unwrap()).unwrap();
+		let out = response.output.unwrap();
+		assert!(out.contains(expected), "{out}");
+	}
+}
