@@ -146,7 +146,7 @@ JSON to BibTeX and YAML to BibTeX give the same canonical file:
 }
 ```
 
-Non-ASCII characters are written as UTF-8 by default; `texAccents` re-encodes them as TeX commands for classic 8-bit BibTeX. A second round trip must be a fixed point: render, parse, and render again must give identical bytes.
+By default, non-ASCII letters are written as TeX commands, for classic 8-bit BibTeX, unless a BibTeX source typed some of them in UTF-8 (`Bibliography::isUtf8Source`); `texAccents` forces either spelling. JSON and YAML are always UTF-8. A second round trip must be a fixed point: render, parse, and render again must give identical bytes.
 
 With `macros = expand`, `journal` becomes `"Example Journal B"` and `strings` is omitted; this is a reported, explicitly requested loss.
 
@@ -213,9 +213,10 @@ Any field name is accepted and kept. Unknown fields are `Text`, never interprete
 
 - BibTeX reading applies BibTeX's three forms (`First von Last`, `von Last, First`, `von Last, Jr, First`) and its brace-depth rules.
 - A name wholly enclosed in braces is `Literal`. Writing a `Literal` adds the braces back whenever the text would otherwise be split; BibTeX output braces it in every field but the collaboration ones.
-- A name without a comma is also `Literal`, verbatim, if it has the word `collaboration` or `consortium` (or a plural), if it ends in `team`, `experiment`, `project`, or `group` after at least one other word, or if the whole of it (ignoring case, hyphens, and a leading `The`) is in the table of known collaborations. Bare `Pierre Auger` is the exception, and a name joined by `{ }` is never taken. In `collaboration` and `collaborationauthor`, every name without a comma is `Literal`. The tables are shared with key generation (`crates/zettel-core/src/collaborations.rs`).
+- A name without a comma is also `Literal`, verbatim, if it has the word `collaboration` or `consortium` (or a plural), if it ends in `team`, `experiment`, `project`, or `group` after at least one other word, or if the whole of it (ignoring case, hyphens, and a leading `The`) is in the table of known collaborations. Bare `Pierre Auger` is the exception, and a name joined by `{ }` is never taken. `collaboration` and `collaborationauthor` never hold persons: a BibTeX value there is split at `and` and at commas (outside braces and parentheses), and every piece is `Literal`. The tables are shared with key generation (`crates/zettel-core/src/collaborations.rs`).
 - A plural noun (`Collaborations`, `Consortia`) that several collaborations share is given out when a name line is split: `the ATLAS and CMS Collaborations` gives `ATLAS Collaboration` and `CMS Collaboration`. A preceding name (before `and`, or before a comma) takes the noun only if it is recognised as above (bare `Pierre Auger` included), starts with `the`, or is an acronym; a single word also does in a collaboration field. Names in braces, items of a name array that hold one name, and structured names are not changed.
 - A part of a name line whose pieces between commas each carry a collaboration word is a list of names, not `Family, Given`; wherever one name is wanted, it is kept as one literal. In a series of two or more such collaborations, each loses a leading `the`, `for the`, or `on behalf of (the)`. Capitals are never changed.
+- Two departures from BibTeX when splitting names: a TeX space inside a word (`Garc\'\i a`) does not split it, and the lower-case test for the `von` part uses the accented letter, not the command name (`\v{S}imkovic` is upper case). `\~` is an accent, not a tie.
 - `given` is one string. BibTeX has no middle-name concept; `middleName` in `PersonName` is a Julia-side view.
 - Parsing a free string is heuristic. A JSON or YAML name given as a string (legacy form) is parsed as one BibTeX name, with a diagnostic when it has no comma and more than one word.
 
@@ -250,7 +251,17 @@ A text value is **Unicode with TeX markup**:
 - `&`, `%`, `#`, and `_` outside math are literal characters, escaped by the BibTeX writer and unescaped by the reader;
 - *verbatim fields* (`doi`, `url`, `adsurl`, `file`, `eprint`, and unknown fields) are never decoded or escaped.
 
-The reader decodes only unambiguous accent and letter commands (`\"o`, `\ss`), plus `--` and `---` in text fields. Everything else, including protective braces and math, is kept as written. This is close to what Zettel.jl users already have in their JSON and YAML files, and avoids claiming a general LaTeX-to-Unicode conversion that cannot be reversible. A group such as `{\"O}` may protect case in a BibTeX style, so the decoder keeps a brace pair where removing it would change case protection (`{Ö}`). This rule differs from `decodeTex` and needs a fixture.
+The reader decodes only what is unambiguous in text:
+
+- accent commands, including letter accents followed by a space (`\v s`, `\c C`), accents on a dotless `\i` or `\j`, stacked accents (`\~{\^e}`), and `\textcommabelow`;
+- letter commands (`\o`, `\ss`, `\oe`, `\dj`, `\th`, `\ng`, and their like) and text symbol commands (`\textendash`, `\textquoteright`, `\ldots`, and their like);
+- `--` and `---`.
+
+`\ensuremath{X}` outside math becomes `$X$`, in braces unless a group already surrounds it, so that the case of `X` stays protected. Inside math only the word `\ensuremath` is removed, so that the argument stays grouped. Everything else, including other commands and the content of math, is kept as written. This avoids claiming a general LaTeX-to-Unicode conversion that cannot be reversible.
+
+Braces follow the rule of BibTeX's `change.case$`. A group that opens at the outermost level of a value with a backslash, such as `{\"O}`, is a *special character*: its case is still changed, so it protects nothing. The reader therefore removes the braces of a group that opens with a backslash and holds one command for a letter or a text symbol (`{\"O}` becomes `Ö`), at any depth, since an inner group adds no protection to the group around it. All other braces are kept (`{{\"O}}` becomes `{Ö}`, and `{NASA}` stays), and so are the braces of a command argument (`\emph{\'e}`). Conversely, `encodeTex` writes `{Ö}` as `{{\"O}}`.
+
+This differs from `decodeTex`. Decoding is idempotent.
 
 ### 3.9 Duplicate keys
 
@@ -512,7 +523,7 @@ pub fn parseSource(input: &[u8]) -> Result<SourceDocument, Failure>;
 
 **CLI.** A thin mapping of the core: `--from`, `--to`, `--profile`, `--macros keep|expand`, `--allow-loss <codes>`, `--permissive`, `--diagnostics text|json`. Suggested exit codes: 0 success; 1 invalid input; 2 usage error; 3 conversion blocked by the loss policy; 4 input or output failure. Writing to the input file requires `--in-place`.
 
-**C ABI.** `crates/zettel-ffi/include/zettel.h` is authoritative. ABI version 1 has five functions: `zettelAbiVersion`, `zettelParse`, `zettelRender`, `zettelExecute`, and `zettelResultFree`. `zettelParse` and `zettelRender` take no options and are strict; all options go through `zettelExecute`. Diagnostics accompany success as well as failure, always as a JSON array:
+**C ABI.** `crates/zettel-ffi/include/zettel.h` is authoritative. ABI version 1 has seven functions: `zettelAbiVersion`, `zettelParse`, `zettelRender`, `zettelExecute`, `zettelBuildDoiRequest`, `zettelParseDoiResponse`, and `zettelResultFree`. `zettelParse` and `zettelRender` are strict; the only option is the choice of accents of `zettelRender` (`zettelTexAccents*`), and all other options go through `zettelExecute`. Diagnostics accompany success as well as failure, always as a JSON array:
 
 ```c
 typedef struct {
@@ -569,7 +580,7 @@ Less costly, but still open:
 
 | Question | Options | Recommendation |
 |---|---|---|
-| Default output encoding in BibTeX | UTF-8; TeX commands | UTF-8, with `texAccents` option |
+| Default output encoding in BibTeX | UTF-8; TeX commands | TeX commands, unless the BibTeX source typed UTF-8 letters; `texAccents` overrules |
 | biblatex support in v1 | full; pass-through | pass-through: fields kept, not interpreted |
 | Citation rendering | Julia; Rust; dropped | stays in Julia for now |
 | Non-UTF-8 input | reject; transcode on request | reject |
