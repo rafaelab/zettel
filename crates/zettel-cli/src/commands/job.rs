@@ -206,7 +206,7 @@ pub fn readOptions(parse: &ParseArgs) -> ReadOptions {
 pub fn writeOptions(write: &WriteArgs, format: FormatName) -> WriteOptions {
 	use zettel_core::operations::execute::AllName;
 	let allowLoss = if write.allowLoss.iter().any(|code| code == "all") { AllowLoss::All(AllName::All) } else { AllowLoss::Codes(write.allowLoss.iter().cloned().collect()) };
-	return WriteOptions { format: Some(format), profile: write.profile.map(Into::into).unwrap_or_default(), macros: write.macros.into(), allowLoss, texAccents: write.texAccents };
+	return WriteOptions { format: Some(format), profile: write.profile.map(Into::into).unwrap_or_default(), macros: write.macros.into(), allowLoss, texAccents: (write.texAccents || write.utf8).then_some(write.texAccents) };
 }
 
 

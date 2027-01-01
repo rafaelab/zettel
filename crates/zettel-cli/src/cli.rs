@@ -289,9 +289,15 @@ pub struct WriteArgs {
 	#[arg(verbatim_doc_comment, long, value_name = "CODES", value_delimiter = ',')]
 	pub allowLoss: Vec<String>,
 
-	/// In BibTeX output, write accented letters such as ö as TeX commands
-	#[arg(long)]
+	/// In BibTeX output, always write accented letters such as ö as TeX commands
+	///
+	/// This is what happens anyway, unless a .bib file being read types them as ö.
+	#[arg(verbatim_doc_comment, long, conflicts_with = "utf8")]
 	pub texAccents: bool,
+
+	/// In BibTeX output, keep accented letters such as ö as they are
+	#[arg(long)]
+	pub utf8: bool,
 }
 
 

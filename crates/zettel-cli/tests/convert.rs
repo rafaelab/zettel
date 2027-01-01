@@ -63,6 +63,31 @@ fn unknownOutputExtensionNeedsTo() {
 
 
 #[test]
+fn accentsInBibtexOutputFollowTheInputUnlessChosen() {
+	let dir = Scratch::new("accents");
+	let spelt = dir.write("spelt.bib", "@misc{a, title = {K\\\"orper $\\alpha$}}\n");
+	let typed = dir.write("typed.bib", "@misc{a, title = {Körper $\\alpha$}}\n");
+	let json = dir.write("refs.json", "[{\"key\": \"a\", \"type\": \"misc\", \"fields\": {\"title\": \"Körper á ç $\\\\alpha$\"}}]");
+	let cases: [(&[&str], &str); 7] = [
+		(&["convert", &spelt], "K{\\\"o}rper $\\alpha$"),
+		(&["convert", &spelt, "--utf8"], "Körper $\\alpha$"),
+		(&["convert", &typed], "Körper $\\alpha$"),
+		(&["convert", &typed, "--tex-accents"], "K{\\\"o}rper $\\alpha$"),
+		(&["convert", &json, "--to", "bib"], "K{\\\"o}rper {\\'a} {\\c{c}} $\\alpha$"),
+		(&["convert", &spelt, "--to", "json"], "Körper $\\\\alpha$"),
+		(&["convert", &spelt, "--to", "yaml"], "Körper $\\\\alpha$"),
+	];
+	for (arguments, expected) in cases {
+		let run = runZettel(dir.getPath(), arguments);
+		expectStatus(&run, 0);
+		assert!(run.stdout.contains(expected), "{arguments:?}: {}", run.stdout);
+	}
+	let run = runZettel(dir.getPath(), &["convert", &spelt, "--utf8", "--tex-accents"]);
+	expectStatus(&run, 2);
+}
+
+
+#[test]
 fn unknownFormatNameIsAUsageError() {
 	let dir = Scratch::new("unknown-format");
 	let input = dir.write("refs.bib", sampleLibrary);
