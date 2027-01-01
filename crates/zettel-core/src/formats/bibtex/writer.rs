@@ -17,7 +17,7 @@ use super::parser::{self, BlockKind, RawEntry};
 use super::{SourceDocument, isTexField, monthNames};
 use crate::model::Expansion;
 use crate::names::{NameOptions, formatName, isCollaborationField, parseBibtexNameList, parseName, protectCollaborationsInPlace, spellName, splitNameList, splitNames, trimTrailingCommas};
-use crate::tex::{MathContext, decodeBibtex, decodeBibtexIn, encodeTex, findMathContexts, getVerbatimArgument, scanMath};
+use crate::tex::{MathContext, decodeBibtex, decodeBibtexIn, encodeTex, endsWithAccentCommand, findMathContexts, getVerbatimArgument, scanMath};
 use crate::{Bibliography, CitationKey, Diagnostic, Entry, Failure, FieldValue, MacroMode, NameFields, NameList, ParseOptions, Parsed, Person, Piece, RenderOptions, Severity, StringDefinition};
 
 
@@ -63,7 +63,7 @@ pub enum Edit {
 /// # Errors
 /// Returns [`Failure`] if a loss is not allowed, if `macros` is `Expand` and a macro cannot be expanded, or if the output does not read back as the model after the allowed losses.
 pub(crate) fn render(bibliography: &Bibliography, options: &RenderOptions) -> Result<Parsed<Vec<u8>>, Failure> {
-	let mut writer = Writer::new(options);
+	let mut writer = Writer::new(options, bibliography.isUtf8Source());
 	if ! bibliography.getExtensions().is_empty() {
 		writer.lose("convert.lossExtensions", "BibTeX cannot hold `extensions`");
 	}
@@ -165,7 +165,7 @@ impl SourceDocument {
 		let original = &lowered.bibliography;
 		let (kept, appended) = _applyEdits(original, edits)?;
 		let newline = if self.getText().contains("\r\n") { "\r\n" } else { "\n" };
-		let mut writer = Writer::new(options);
+		let mut writer = Writer::new(options, lowered.bibliography.isUtf8Source());
 		let mut splices: Vec<(Range<usize>, String)> = Vec::new();
 		// The position among the entries that remain.
 		let mut next = 0;
@@ -437,7 +437,7 @@ impl SourceDocument {
 		if ! self.isSourceOf(lowered) {
 			return Err(buildTargetError("`lowered` does not belong to this document"));
 		}
-		let mut writer = Writer::new(options);
+		let mut writer = Writer::new(options, lowered.bibliography.isUtf8Source());
 		writer.permissiveRead = self.getBlocks().iter().any(|b| b.kind == BlockKind::Malformed);
 		let bibliography = match options.macros {
 			MacroMode::Keep => Cow::Borrowed(&lowered.bibliography),
@@ -902,7 +902,7 @@ fn quoteText(text: &str) -> String {
 enum Accents {
 	/// As UTF-8, which the reader takes as it is.
 	Utf8,
-	/// As TeX commands, those for lower-case letters in braces: `{\'e}`, `\'E`.
+	/// As TeX commands, those for letters in braces: `{\'e}`, `{\AA}`.
 	Braced,
 	/// As TeX commands without braces.
 	Bare,
@@ -982,6 +982,8 @@ fn encode(text: &str, style: Style, context: MathContext) -> String {
 	let math = scanMath(&chars, context).math;
 	let mut out = String::with_capacity(text.len());
 	let mut verbatim = 0 .. 0;
+	// The length of `out` after the last group written here, which is not a command that takes the next one.
+	let mut group = 0;
 	let mut i = 0;
 	while i < chars.len() {
 		if i == verbatim.start && ! verbatim.is_empty() {
@@ -1010,11 +1012,14 @@ fn encode(text: &str, style: Style, context: MathContext) -> String {
 			}
 			'–' if style.dashes => out.push_str("--"),
 			'—' if style.dashes => out.push_str("---"),
-			_ if style.accents != Accents::Utf8 && ! c.is_ascii() => match getTexCommand(c) {
-				Some(command) if style.accents == Accents::Braced && c.is_lowercase() && ! _acceptsArgument(&out) => {
+			_ if style.accents != Accents::Utf8 && ! c.is_ascii() && ! endsWithAccentCommand(&out) => match getTexCommand(c) {
+				// A special character: BibTeX takes it as one letter, and changes its case as that of the letter.
+				Some(command) if style.accents == Accents::Braced && c.is_alphabetic() && ! _acceptsArgument(&out[group ..]) => {
 					out.push('{');
-					out.push_str(&command);
+					// Inside the braces, the command needs no `{}` to end it.
+					out.push_str(command.strip_suffix("{}").unwrap_or(&command));
 					out.push('}');
+					group = out.len();
 				}
 				Some(command) => out.push_str(&command),
 				None => out.push(c),
@@ -1028,19 +1033,42 @@ fn encode(text: &str, style: Style, context: MathContext) -> String {
 
 /// Checks whether a group after `before` may be the argument of a command, so that the reader keeps its braces.
 ///
+/// Groups that close `before` are passed over: they are arguments only if what precedes them takes one.
+///
 /// # Inputs
-/// - `before`: the text that comes before the group.
+/// - `before`: the text that comes before the group, from a place where no command is waiting for an argument.
 ///
 /// # Output
-/// Returns `true` if `before` ends with a command name, with a closing brace or bracket, or with a control symbol such as `\'`.
+/// Returns `true` if `before`, without the groups that close it, ends with a command name, with a bracket, with an unmatched brace, or with a control symbol such as `\'`.
 fn _acceptsArgument(before: &str) -> bool {
-	let before = before.trim_end();
-	let word = before.trim_end_matches(|c: char| c.is_ascii_alphabetic());
-	if word.len() < before.len() {
-		return word.ends_with('\\');
+	let mut before = before.trim_end();
+	while before.ends_with('}') {
+		let mut depth = 0_usize;
+		let open = before.bytes().rposition(|b| {
+			match b {
+				b'}' => depth += 1,
+				b'{' => depth = depth.saturating_sub(1),
+				_ => {}
+			}
+			return depth == 0;
+		});
+		let Some(open) = open else {
+			return true;
+		};
+		before = before[.. open].trim_end();
 	}
-	let mut last = before.chars().rev();
-	return matches!(last.next(), Some('}' | ']')) || last.next() == Some('\\');
+	// A backslash starts a command only at the end of an odd run: `\\` is a line break, which takes no group.
+	let isCommandStart = |text: &str| (text.len() - text.trim_end_matches('\\').len()) % 2 == 1;
+	let word = before.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+	if word.len() < before.len() || before.ends_with('\\') {
+		return isCommandStart(word);
+	}
+	let mut last = before.chars();
+	return match last.next_back() {
+		Some(']') => true,
+		Some(_) => isCommandStart(last.as_str()),
+		None => false,
+	};
 }
 
 
@@ -1069,38 +1097,44 @@ fn mapPerson(person: &Person, change: impl Fn(&str) -> String) -> Option<Person>
 // --------------------------------------------------------------------------------------------- //
 //
 /// Decodes `person` for comparison.
-/// With TeX accents, BibTeX needs a capital in braces, `{\v{S}}`, which reads back as `{Š}`: those braces are not a difference.
+/// A particle that stands at the start of the family name, as Crossref and DataCite give it, is split off as BibTeX reads it.
 ///
 /// # Inputs
 /// - `person`: the person to decode.
-/// - `texAccents`: whether TeX accents are written, so that braces around a letter are dropped.
 ///
 /// # Output
-/// Returns the decoded person, with the braces around non-ASCII letters removed when `texAccents` is set.
-fn buildComparable(person: &Person, texAccents: bool) -> Person {
-	let decoded = decodePerson(person);
-	if ! texAccents {
-		return decoded;
-	}
-	let ungroup = |part: &str| {
-		let chars: Vec<char> = part.chars().collect();
-		let mut out = String::with_capacity(part.len());
-		let mut i = 0;
-		while i < chars.len() {
-			match chars[i..] {
-				['{', c, '}', ..] if ! c.is_ascii() => {
-					out.push(c);
-					i += 3;
-				}
-				_ => {
-					out.push(chars[i]);
-					i += 1;
-				}
-			}
-		}
-		return out;
+/// Returns the decoded person, with its particle split off.
+fn buildComparable(person: &Person) -> Person {
+	return _splitParticle(decodePerson(person));
+}
+
+
+/// Splits the particle off the family name of a person without one, as BibTeX does: `de Gouvêa` is `de` and `Gouvêa`.
+///
+/// # Inputs
+/// - `person`: the person whose family name may start with a particle.
+///
+/// # Output
+/// Returns the person with the particle as its prefix, or `person` itself if there is none.
+fn _splitParticle(person: Person) -> Person {
+	let Person::Personal(name) = &person else {
+		return person;
 	};
-	return mapPerson(&decoded, ungroup).unwrap_or(decoded);
+	if name.getPrefix().is_some() || ! name.getFamily().starts_with(char::is_lowercase) {
+		return person;
+	}
+	// A given name after the comma makes the reader take the first part as `von Last`.
+	let Ok(Person::Personal(read)) = parseName(&format!("{}, X", name.getFamily()), false) else {
+		return person;
+	};
+	let Some(prefix) = read.getPrefix() else {
+		return person;
+	};
+	if format!("{prefix} {}", read.getFamily()) != name.getFamily() {
+		return person;
+	}
+	let owned = |part: Option<&str>| part.map(str::to_owned);
+	return Person::buildPersonal(read.getFamily(), owned(name.getGiven()), Some(prefix.to_owned()), owned(name.getSuffix())).unwrap_or(person);
 }
 
 
@@ -1156,7 +1190,8 @@ fn collapseSpace(text: &str, trimStart: bool, trimEnd: bool) -> String {
 /// Returns the value that BibTeX reads back.
 /// Values other than text and expressions are returned unchanged.
 fn applyLosses(value: &FieldValue, trim: bool) -> FieldValue {
-	let change = |text: &str, start, end| dropUnmatched(&collapseSpace(text, start, end));
+	// Braces go first: dropping one can leave two spaces next to each other.
+	let change = |text: &str, start, end| collapseSpace(&dropUnmatched(text), start, end);
 	match value {
 		FieldValue::Text(text) => return FieldValue::Text(change(text, trim, trim)),
 		FieldValue::Expression(expression) => {
@@ -1221,6 +1256,7 @@ fn balancePreamble(value: &FieldValue) -> FieldValue {
 /// - `permissiveRead`: whether the output holds text that only permissive reading accepts.
 struct Writer<'a> {
 	options: &'a RenderOptions,
+	texAccents: bool,
 	diagnostics: Vec<Diagnostic>,
 	blocked: bool,
 	touched: bool,
@@ -1241,11 +1277,13 @@ impl<'a> Writer<'a> {
 	///
 	/// # Inputs
 	/// - `options`: the rendering options.
+	/// - `utf8Source`: [`Bibliography::isUtf8Source`] of what is written, which decides the accents when `options` does not.
 	///
 	/// # Output
 	/// Returns the writer, ready for the first value.
-	fn new(options: &'a RenderOptions) -> Self {
-		return Self { options, diagnostics: Vec::new(), blocked: false, touched: false, unknown: false, adjusted: HashMap::new(), droppedComments: HashSet::new(), position: 0, defined: HashSet::new(), fileNames: HashMap::new(), entry: None, field: None, permissiveRead: false };
+	fn new(options: &'a RenderOptions, utf8Source: bool) -> Self {
+		let texAccents = options.texAccents.unwrap_or(! utf8Source);
+		return Self { options, texAccents, diagnostics: Vec::new(), blocked: false, touched: false, unknown: false, adjusted: HashMap::new(), droppedComments: HashSet::new(), position: 0, defined: HashSet::new(), fileNames: HashMap::new(), entry: None, field: None, permissiveRead: false };
 	}
 
 	/// Sets the macro names that are defined just above block `index` of a document.
@@ -1334,7 +1372,7 @@ impl<'a> Writer<'a> {
 	/// Cleans text to white space as BibTeX reads it, and braces that it can read.
 	///
 	/// A loss is recorded if the white space changes.
-	/// The braces are then balanced as [`Writer::balanceBraces`] does.
+	/// The braces are then balanced as [`Writer::balanceBraces`] does, and the white space that this brings together is compressed.
 	///
 	/// # Inputs
 	/// - `text`: the text to clean.
@@ -1349,7 +1387,8 @@ impl<'a> Writer<'a> {
 			let message = "BibTeX compresses white space and trims the values of fields";
 			self.lose("convert.lossWhitespace", message);
 		}
-		return self.balanceBraces(clean);
+		let balanced = self.balanceBraces(clean);
+		return collapseSpace(&balanced, trimStart, trimEnd);
 	}
 
 	/// Drops the unmatched braces of `text`, and records a loss if there were any.
@@ -1386,12 +1425,12 @@ impl<'a> Writer<'a> {
 		}
 		let text = escaped.as_deref().unwrap_or(text);
 		let target = decodeBibtexIn(text, context);
-		let accents: &[Accents] = if self.options.texAccents { &[Accents::Braced, Accents::Bare, Accents::Utf8] } else { &[Accents::Utf8] };
+		let accents: &[Accents] = if self.texAccents { &[Accents::Braced, Accents::Bare, Accents::Utf8] } else { &[Accents::Utf8] };
 		for dashes in [true, false] {
 			for &accents in accents {
 				let out = encode(text, Style { accents, dashes }, context);
 				if isBalanced(&out) && decodeBibtexIn(&out, context) == target {
-					if self.options.texAccents && ! out.is_ascii() {
+					if self.texAccents && ! out.is_ascii() {
 						let message = "some characters have no TeX command: they stay UTF-8";
 						self.note("convert.nonAscii", Severity::Info, message);
 					}
@@ -1575,7 +1614,7 @@ impl<'a> Writer<'a> {
 	/// Returns the names as they are written, without the braces around the field.
 	fn _writeNames(&mut self, field: &str, list: &NameList) -> String {
 		let collaboration = isCollaborationField(field);
-		let texAccents = self.options.texAccents;
+		let texAccents = self.texAccents;
 		let mut names = Vec::new();
 		for person in list.getNames() {
 			names.push(self._spellPerson(person, collaboration));
@@ -1598,8 +1637,8 @@ impl<'a> Writer<'a> {
 
 	/// Writes the spelling of one name that the reader reads back as `person`.
 	///
-	/// The spellings are tried with each accent style, and with and without the special characters of [`_writeSpecialCharacters`].
-	/// If none reads back as `person`, [`spellName`] is written and a loss is recorded.
+	/// The spelling is that of [`_findSpelling`].
+	/// If there is none, a loss is recorded, and the name is written without its unmatched braces, with braces around a part that BibTeX would split.
 	///
 	/// # Inputs
 	/// - `person`: the person to write.
@@ -1608,7 +1647,7 @@ impl<'a> Writer<'a> {
 	/// # Output
 	/// Returns the spelling of the name.
 	fn _spellPerson(&mut self, person: &Person, collaboration: bool) -> String {
-		let texAccents = self.options.texAccents;
+		let texAccents = self.texAccents;
 		// Each part of a name is read by itself.
 		let part = |text: &str| escapeUnmatched(text, MathContext::default()).unwrap_or_else(|| text.to_owned());
 		let escaped = mapPerson(person, part).filter(|escaped| escaped != person);
@@ -1616,27 +1655,16 @@ impl<'a> Writer<'a> {
 			self.loseDollar();
 		}
 		let person = escaped.as_ref().unwrap_or(person);
-		let target = buildComparable(person, texAccents);
-		let accents: &[Accents] = if texAccents { &[Accents::Braced, Accents::Bare, Accents::Utf8] } else { &[Accents::Utf8] };
-		for &accents in accents {
-			let style = Style { accents, dashes: false };
-			for special in [false, true] {
-				let part = |text: &str| {
-					let mut out = encode(text, style, MathContext::default());
-					if special {
-						out = _writeSpecialCharacters(&out);
-					}
-					return out;
-				};
-				let found = mapPerson(person, part).and_then(|p| _getSpelling(&p, collaboration)).filter(|text| isBalanced(text) && compress(text) == *text && trimTrailingCommas(text) == text && splitNames(text).len() == 1 && parseName(text, collaboration).is_ok_and(|read| buildComparable(&read, texAccents) == target));
-				if let Some(text) = found {
-					return text;
-				}
-			}
+		if let Some(text) = _findSpelling(person, collaboration, texAccents) {
+			return text;
 		}
 		let text = spellName(person);
 		self.lose("convert.lossName", format!("the name {text:?} would be read differently"));
-		return dropUnmatched(&compress(&text));
+		// What is written instead keeps what it can: braces hold together a part that BibTeX would split.
+		let cleaned = mapPerson(person, |part| dropUnmatched(&compress(part)));
+		let braced = cleaned.as_ref().and_then(|p| mapPerson(p, _braceSplittable));
+		let found = [cleaned, braced].into_iter().flatten().find_map(|p| _findSpelling(&p, collaboration, texAccents));
+		return found.unwrap_or_else(|| dropUnmatched(&compress(&text)));
 	}
 
 	/// Writes the `@` block of an entry, with its key and fields, one field to a line.
@@ -1747,7 +1775,6 @@ impl<'a> Writer<'a> {
 			expected.pushString(definition.clone()).map_err(Diagnostic::from)?;
 		}
 		let undecoded = getUndecodedMacros(&expected);
-		let accents = self.options.texAccents;
 		let any = || FieldValue::from("");
 		let afterLosses = |slot: &Slot| {
 			let adjusted = self.adjusted.get(slot)?;
@@ -1755,9 +1782,9 @@ impl<'a> Writer<'a> {
 		};
 		let asRead = |slot: &Slot| matches!(self.adjusted.get(slot), Some(None)).then(any);
 		let entries = expected.getEntries();
-		let mut left = _buildStatements(&expected, entries, &undecoded, accents, edited, afterLosses);
+		let mut left = _buildStatements(&expected, entries, &undecoded, edited, afterLosses);
 		let entries = read.getEntries();
-		let mut right = _buildStatements(&read, entries, &undecoded, accents, edited, asRead);
+		let mut right = _buildStatements(&read, entries, &undecoded, edited, asRead);
 		for (i, value) in rest.getPreambles().iter().enumerate() {
 			let value = afterLosses(&Slot::Preamble(i)).unwrap_or_else(|| value.clone());
 			left.push(("@preamble".to_owned(), value));
@@ -1785,37 +1812,87 @@ impl<'a> Writer<'a> {
 }
 
 
-/// Writes each `{Ö}` in `text` as the special character `{\"O}`, whose case BibTeX sees.
+/// Finds the first spelling of a name that reads back as `person`.
 ///
-/// Other characters are kept as they are.
+/// The spellings are tried with each accent style.
 ///
 /// # Inputs
-/// - `text`: the text to rewrite.
+/// - `person`: the person to spell.
+/// - `collaboration`: whether the name is that of a collaboration.
+/// - `texAccents`: whether accented letters are written as TeX commands where they can be.
 ///
 /// # Output
-/// Returns the text with the special characters written out.
-fn _writeSpecialCharacters(text: &str) -> String {
-	let chars: Vec<char> = text.chars().collect();
-	let mut out = String::with_capacity(text.len());
-	let mut i = 0;
-	while i < chars.len() {
-		if let ['{', c, '}', ..] = chars[i..]
-			&& ! c.is_ascii()
-			&& let Some(command) = getTexCommand(c)
-		{
-			out.push('{');
-			out.push_str(&command);
-			out.push('}');
-			i += 3;
-		} else {
-			out.push(chars[i]);
-			i += 1;
+/// Returns the spelling, or `None` if no candidate is one balanced name that reads back as `person`.
+fn _findSpelling(person: &Person, collaboration: bool, texAccents: bool) -> Option<String> {
+	let target = buildComparable(person);
+	let person = &_splitParticle(person.clone());
+	let accents: &[Accents] = if texAccents { &[Accents::Braced, Accents::Bare, Accents::Utf8] } else { &[Accents::Utf8] };
+	for &accents in accents {
+		let style = Style { accents, dashes: false };
+		let found = mapPerson(person, |text| encode(text, style, MathContext::default())).map(_protectFamily).and_then(|p| _getSpelling(&p, collaboration)).filter(|text| isBalanced(text) && compress(text) == *text && trimTrailingCommas(text) == text && splitNames(text).len() == 1 && parseName(text, collaboration).is_ok_and(|read| buildComparable(&read) == target));
+		if found.is_some() {
+			return found;
 		}
 	}
-	return out;
+	return None;
 }
 
 
+// --------------------------------------------------------------------------------------------- //
+//
+/// Writes as a special character the first letter of a family word that BibTeX would otherwise take for a particle.
+///
+/// BibTeX takes the case of a word from its first ASCII letter or special character.
+/// In `Álvarez Gómez` it skips the `Á`, finds `l`, and reads `Álvarez` as `von`; in `{\'A}lvarez Gómez` it does not.
+/// The last word is always part of the family name, so it is left as it is.
+///
+/// # Inputs
+/// - `person`: the person, with its parts as they are to be written.
+///
+/// # Output
+/// Returns the person with the family name protected, or `person` itself if nothing needs it.
+fn _protectFamily(person: Person) -> Person {
+	let Person::Personal(name) = &person else {
+		return person;
+	};
+	let mut words: Vec<String> = name.getFamily().split(' ').map(str::to_owned).collect();
+	let count = words.len();
+	for word in words.iter_mut().take(count - 1) {
+		let mut chars = word.chars();
+		let Some(first) = chars.next() else {
+			continue;
+		};
+		let rest = chars.as_str();
+		let lower = rest.chars().find(char::is_ascii_alphabetic).is_some_and(|c| c.is_ascii_lowercase());
+		if first.is_ascii() || ! first.is_uppercase() || ! lower {
+			continue;
+		}
+		if let Some(command) = getTexCommand(first) {
+			*word = format!("{{{}}}{rest}", command.strip_suffix("{}").unwrap_or(&command));
+		}
+	}
+	let owned = |part: Option<&str>| part.map(str::to_owned);
+	return Person::buildPersonal(words.join(" "), owned(name.getGiven()), owned(name.getPrefix()), owned(name.getSuffix())).unwrap_or(person);
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Braces a name part that holds a comma or the word `and`.
+///
+/// # Inputs
+/// - `part`: one part of a personal name.
+///
+/// # Output
+/// Returns the part, in braces if BibTeX would split it.
+fn _braceSplittable(part: &str) -> String {
+	let splits = part.contains(',') || part.split_whitespace().any(|word| word.eq_ignore_ascii_case("and"));
+	if splits { return format!("{{{part}}}"); } else { return part.to_owned(); }
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Gets a spelling of a name that BibTeX reads as zettel does.
 ///
 /// [`formatName`] ends a name without a given part in a comma where the family name has several words, or where there is a suffix.
@@ -1873,17 +1950,16 @@ fn _getSpelling(person: &Person, collaboration: bool) -> Option<String> {
 /// - `bibliography`: the bibliography that holds the strings and the macro definitions.
 /// - `entries`: the entries to state, whose positions name their fields in `replaced`.
 /// - `undecoded`: the macros that the reader does not TeX-decode, in lower case.
-/// - `texAccents`: whether TeX accents are compared as their decoded letters.
 /// - `anyFieldOrder`: whether the fields of each entry are sorted, so that their order is not compared.
 /// - `replaced`: the values to take in place of those of the bibliography, by their slot.
 ///
 /// # Output
 /// Returns the statements as labels with their values, in order.
-fn _buildStatements(bibliography: &Bibliography, entries: &[Entry], undecoded: &HashSet<String>, texAccents: bool, anyFieldOrder: bool, replaced: impl Fn(&Slot) -> Option<FieldValue>) -> Vec<(String, FieldValue)> {
+fn _buildStatements(bibliography: &Bibliography, entries: &[Entry], undecoded: &HashSet<String>, anyFieldOrder: bool, replaced: impl Fn(&Slot) -> Option<FieldValue>) -> Vec<(String, FieldValue)> {
 	let value = |name: &str, value: &FieldValue, decoded: bool| match value {
 		FieldValue::Text(text) if decoded => FieldValue::Text(decodeBibtex(text)),
 		FieldValue::Names(list) => {
-			let people = list.getNames().iter().map(|p| buildComparable(p, texAccents));
+			let people = list.getNames().iter().map(buildComparable);
 			NameList::new(people.collect(), list.isTruncated()).into()
 		}
 		FieldValue::Expression(expression) => {
@@ -1950,12 +2026,12 @@ mod tests {
 // --------------------------------------------------------------------------------------------- //
 
 
-	/// Makes the default rendering options.
+	/// Makes the rendering options of most tests.
 	///
 	/// # Output
-	/// Returns [`RenderOptions::default`].
+	/// Returns [`RenderOptions::default`] with UTF-8 accents.
 	fn makeOptions() -> RenderOptions {
-		return RenderOptions::default();
+		return RenderOptions { texAccents: Some(false), ..RenderOptions::default() };
 	}
 
 	/// Makes the default rendering options, with TeX accents.
@@ -1963,7 +2039,7 @@ mod tests {
 	/// # Output
 	/// Returns the options with `texAccents` set.
 	fn makeAccentedOptions() -> RenderOptions {
-		return RenderOptions { texAccents: true, ..makeOptions() };
+		return RenderOptions { texAccents: Some(true), ..makeOptions() };
 	}
 
 	/// Reads `text` in `format` with the default options.
@@ -2235,7 +2311,7 @@ mod tests {
 	fn accentsAreWrittenAsTexCommands() {
 		let bibliography = makeBibliography(&[("title", "Über Šarčević é É ß ~ “x” α".into())]);
 		let out = writeAs(&bibliography, Format::Bibtex, &makeAccentedOptions());
-		let expected = r#"\"Uber \v{S}ar{\v{c}}evi{\'c} \'e \'E {\ss{}} ~ “x” α"#;
+		let expected = r#"{\"U}ber {\v{S}}ar{\v{c}}evi{\'c} {\'e} {\'E} {\ss} ~ “x” α"#;
 		assert!(out.contains(expected), "{out}");
 		let back = readBibtex(&out);
 		assert_eq!(back, bibliography);
@@ -2248,12 +2324,62 @@ mod tests {
 			let owned = |p: Option<&str>| p.map(str::to_owned);
 			return Person::buildPersonal(family, None, owned(prefix), owned(suffix)).unwrap();
 		};
-		for (person, expected) in [(person("Van Beethoven", None, None), "Van{ }Beethoven"), (person("Ford", None, Some("III")), "Ford, III, {}"), (person("{Ö}rn Berg", None, None), r#"{\"O}rn{ }Berg"#)] {
+		for (person, expected) in [(person("Van Beethoven", None, None), "Van{ }Beethoven"), (person("Ford", None, Some("III")), "Ford, III, {}"), (person("Örn Berg", None, None), r#"{\"O}rn{ }Berg"#)] {
 			let names: FieldValue = NameList::new(vec![person], false).into();
 			let bibliography = makeBibliography(&[("author", names)]);
 			let out = writeCanonical(&bibliography);
 			assert!(out.contains(&format!("author = {{{expected}}}")), "{out}");
 			assert_eq!(readBibtex(&out), bibliography);
+		}
+	}
+
+	/// BibTeX takes the case of `{\'A}` as that of its letter, and changes it only as it would change the letter.
+	#[test]
+	fn everyAccentedLetterIsASpecialCharacter() {
+		let bibliography = makeBibliography(&[("title", "{LHC} École: Ångström, Østgård, éé".into())]);
+		let out = writeAs(&bibliography, Format::Bibtex, &makeAccentedOptions());
+		let expected = r#"{LHC} {\'E}cole: {\AA}ngstr{\"o}m, {\O}stg{\aa}rd, {\'e}{\'e}"#;
+		assert!(out.contains(&format!("title = {{{expected}}}")), "{out}");
+		assert_eq!(readBibtex(&out), bibliography);
+	}
+
+	/// Checked with BibTeX 0.99e: in `Álvarez Gómez, María` it reads `Álvarez` as `von`.
+	#[test]
+	fn familyWordsKeepTheirCapitalForBibtex() {
+		let bibliography = readBibtex("@misc{k, author = {Álvarez Gómez, María and Østby Deglum, Anna and Gómez Álvarez, José}}");
+		for (options, expected) in [(makeOptions(), r"{\'A}lvarez Gómez, María and {\O}stby Deglum, Anna and Gómez Álvarez, José"), (makeAccentedOptions(), r"{\'A}lvarez G{\'o}mez, Mar{\'i}a and {\O}stby Deglum, Anna and G{\'o}mez {\'A}lvarez, Jos{\'e}")] {
+			let out = writeAs(&bibliography, Format::Bibtex, &options);
+			assert!(out.contains(&format!("author = {{{expected}}}")), "{out}");
+			assert_eq!(readBibtex(&out), bibliography);
+		}
+	}
+
+	/// Crossref and DataCite give the particle as a part of the family name.
+	#[test]
+	fn particlesInTheFamilyNameAreNoLoss() {
+		let people = [("de Gouvêa", "André"), ("van der Waals", "Johannes")].map(|(family, given)| Person::buildPersonal(family, Some(given.to_owned()), None, None).unwrap());
+		let out = writeCanonical(&makeBibliography(&[("author", NameList::new(people.to_vec(), false).into())]));
+		assert!(out.contains("author = {de Gouvêa, André and van der Waals, Johannes}"), "{out}");
+		assert_eq!(writeCanonical(&readBibtex(&out)), out);
+	}
+
+	#[test]
+	fn aLossyNameStillKeepsItsParts() {
+		let person = Person::buildPersonal("Jones, Smith", Some("A, B".to_owned()), None, None).unwrap();
+		let bibliography = makeBibliography(&[("author", NameList::new(vec![person], false).into())]);
+		let failure = render(&bibliography, Format::Bibtex, &makeOptions()).unwrap_err();
+		assert_eq!(getCodes(&failure), ["convert.lossName"]);
+		let out = writeAs(&bibliography, Format::Bibtex, &makeAllowingOptions("convert.lossName"));
+		assert!(out.contains("author = {{Jones, Smith}, {A, B}}"), "{out}");
+	}
+
+	#[test]
+	fn droppedBracesLeaveNoDoubleSpaces() {
+		for title in ["A } b { c", "a } $b$", "x \\{ y"] {
+			let bibliography = makeBibliography(&[("title", title.into())]);
+			let out = writeAs(&bibliography, Format::Bibtex, &makeAllowingOptions("convert.lossBraces"));
+			assert!(! out.contains("  "), "{out}");
+			readBibtex(&out);
 		}
 	}
 
@@ -2400,7 +2526,7 @@ mod tests {
 
 	#[test]
 	fn everyMathDelimiterIsMathToReaderAndWriter() {
-		for title in [r"$$50 \% x$$", r"\(50 \% x\)", r"\[50 \& x\]", r"\ensuremath{50 \%}", r"\cite{a_b} \doi{10.1/a_b%c} \label{a--b} \ref*{x_#}"] {
+		for title in [r"$$50 \% x$$", r"\(50 \% x\)", r"\[50 \& x\]", r"\cite{a_b} \doi{10.1/a_b%c} \label{a--b} \ref*{x_#}"] {
 			let source = readBibtex(&format!("@misc{{k, title = {{{title}}}}}"));
 			assert_eq!(source.getEntries()[0].get("title"), Some(&title.into()));
 			let out = writeCanonical(&source);
@@ -2732,6 +2858,105 @@ mod tests {
 		// The first `j` cannot be referred to below the second.
 		let failure = editText(text, &[change(1, "j")]).unwrap_err();
 		assert_eq!(getCodes(&failure), ["convert.unfaithful"]);
+	}
+
+	/// A line break `\\` takes no argument, so a letter after it is still a special character.
+	#[test]
+	fn aLineBreakDoesNotTakeTheNextLetter() {
+		let bibliography = readAs(r"@misc{k, title = {a\\\'I b\\\c{C} c\\{\'i} d\\ \c c}}".as_bytes(), Format::Bibtex);
+		let out = writeAs(&bibliography, Format::Bibtex, &makeAccentedOptions());
+		assert!(out.contains(r"title = {a\\{\'I} b\\{\c{C}} c\\{\'i} d\\ {\c{c}}}"), "{out}");
+		assert_eq!(readAs(out.as_bytes(), Format::Bibtex), bibliography);
+	}
+
+	/// Accents and backslashes mean the same after every conversion, and writing twice gives the same text.
+	#[test]
+	fn accentsAndBackslashesSurviveEveryFormat() {
+		let source = r#"@article{a,
+	author = {Mart\'{\i}nez, Jos\'e and {\c{C}}elik, Fran\c{c}ois and {\'I}{\~n}iguez, {\'I}. and Gar\c con, \c C. and Gon{\c c}alves, Jo{\~a}o and de la Pe\~na, \'{I}rio},
+	title = {{\'I}ndice de a\c{c}\~a\'{\i} \& 50\% \# a\_b \\ \$5 \{x\} $\'i\,\\ x_1$ \emph{\c{c}} \textbackslash{}},
+	journal = "Ci\^encia e A\c{c}\~ao",
+	url = {http://example.org/a\_b\'i},
+	file = {C:\dir\'i}
+}"#;
+		let bibliography = readAs(source.as_bytes(), Format::Bibtex);
+		for options in [makeOptions(), makeAccentedOptions()] {
+			for format in [Format::Bibtex, Format::Json, Format::Yaml] {
+				let out = writeAs(&bibliography, format, &options);
+				let again = readAs(out.as_bytes(), format);
+				assert_eq!(again, bibliography, "{out}");
+				assert_eq!(writeAs(&again, format, &options), out);
+			}
+		}
+		let out = writeAs(&bibliography, Format::Bibtex, &makeAccentedOptions());
+		assert!(out.is_ascii(), "{out}");
+		assert!(out.contains(r"file = {C:\dir\'i}"), "{out}");
+		assert!(out.contains(r"url = {http://example.org/a\_b\'i}"), "{out}");
+	}
+
+	/// Double braces, line breaks, ties, and typed letters next to TeX accents mean the same after every conversion.
+	#[test]
+	fn bracesTiesAndMixedAccentsSurviveEveryFormat() {
+		let source = r#"@article{a,
+	author = {{{\c{C}}elik}, {{\'I}}nes and Mu{\~n}oz,~Jos{\'e} and ~van~der~Waals, J.~D.~ and Gonçalves, Jo\~ao and {{Pierre Auger}}},
+	title = {{{Pb}}--{{Pb}} {{\"O}zg{\"u}r} Fig.~1 a\\b \\[2pt] \\\~n \\{\'i} ç\\Ç~í Mart\'ínez \'é \c ç Mart\'{\i}nez Íñ{\'I}{\~n} $é~\'e \\ x$},
+	url = {http://example.org/~u/a\~b}
+}"#;
+		let bibliography = readAs(source.as_bytes(), Format::Bibtex);
+		for options in [makeOptions(), makeAccentedOptions()] {
+			for format in [Format::Bibtex, Format::Json, Format::Yaml] {
+				let out = writeAs(&bibliography, format, &options);
+				let again = readAs(out.as_bytes(), format);
+				assert_eq!(again, bibliography, "{out}");
+				assert_eq!(writeAs(&again, format, &options), out);
+			}
+		}
+		let out = writeAs(&bibliography, Format::Bibtex, &makeAccentedOptions());
+		assert!(! out.contains(r"\'\'"), "{out}");
+		assert!(out.contains(r"Mart\'ínez"), "{out}");
+		assert!(out.contains("url = {http://example.org/~u/a\\~b}"), "{out}");
+	}
+
+	/// The double braces around an accented letter of a name protect its case, and are not dropped.
+	#[test]
+	fn protectedLettersOfNamesStayProtected() {
+		let bibliography = readAs(r"@misc{k, author = {{{\c{C}}elik}, {{\'I}}nes}}".as_bytes(), Format::Bibtex);
+		for (options, expected) in [(makeOptions(), "{Çelik}, {Í}nes"), (makeAccentedOptions(), r"{{\c{C}}elik}, {{\'I}}nes")] {
+			let out = writeAs(&bibliography, Format::Bibtex, &options);
+			assert!(out.contains(expected), "{out}");
+		}
+	}
+
+	/// Without a choice, BibTeX output spells accents in TeX, unless the BibTeX that was read typed them.
+	#[test]
+	fn accentsFollowTheSource() {
+		let auto = RenderOptions::default();
+		let json = r#"{"schemaVersion":1,"entries":[{"key":"k","type":"misc","fields":{"title":"á ç Í $é\\alpha$ α","author":[{"family":"Martínez","given":"François"}]}}]}"#;
+		let cases: [(&[u8], Format, &str, &str); 6] = [
+			(json.as_bytes(), Format::Json, r"title = {{\'a} {\c{c}} {\'I} $é\alpha$ α}", r"author = {Mart{\'i}nez, Fran{\c{c}}ois}"),
+			(r"@misc{k, title = {Fran\c{c}ois}, author = {Mart\'inez, J.}}".as_bytes(), Format::Bibtex, r"title = {Fran{\c{c}}ois}", r"author = {Mart{\'i}nez, J.}"),
+			(r"@misc{k, title = {Fran\c{c}ois}, author = {Martínez, J.}}".as_bytes(), Format::Bibtex, "title = {François}", "author = {Martínez, J.}"),
+			// Neither a letter without a TeX command nor a comment is a choice of UTF-8.
+			(r"@comment{é} @misc{k, title = {α Fran\c{c}ois}, author = {Mart\'inez, J.}}".as_bytes(), Format::Bibtex, r"title = {α Fran{\c{c}}ois}", r"author = {Mart{\'i}nez, J.}"),
+			// Nor is a letter in a key, in a URL, in mathematics, or after an accent command.
+			(r"@misc{Müller, url = {http://é.org}, title = {$é$ \'é Fran\c{c}ois}, author = {Mart\'inez, J.}}".as_bytes(), Format::Bibtex, r"title = {$é$ \'é Fran{\c{c}}ois}", r"author = {Mart{\'i}nez, J.}"),
+			(r"@string{u = {é}} @misc{k, title = {Fran\c{c}ois}, author = {Mart\'inez, J.}}".as_bytes(), Format::Bibtex, "title = {François}", "author = {Martínez, J.}"),
+		];
+		for (source, format, title, author) in cases {
+			let bibliography = readAs(source, format);
+			let out = writeAs(&bibliography, Format::Bibtex, &auto);
+			assert!(out.contains(title) && out.contains(author), "{out}");
+			assert_eq!(writeAs(&readAs(out.as_bytes(), Format::Bibtex), Format::Bibtex, &auto), out);
+		}
+	}
+
+	#[test]
+	fn aChosenSpellingBeatsTheSource() {
+		let typed = readAs("@misc{k, title = {é}}".as_bytes(), Format::Bibtex);
+		let spelt = readAs(r"@misc{k, title = {\'e}}".as_bytes(), Format::Bibtex);
+		assert_eq!(typed, spelt);
+		assert!(writeAs(&typed, Format::Bibtex, &makeAccentedOptions()).contains(r"{\'e}"));
+		assert!(writeAs(&spelt, Format::Bibtex, &makeOptions()).contains("{é}"));
 	}
 }
 

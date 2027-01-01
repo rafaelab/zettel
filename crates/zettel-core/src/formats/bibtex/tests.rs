@@ -147,9 +147,63 @@ fn onlyTextFieldsAreDecoded() {
 }
 
 #[test]
+fn collaborationListsAreSplitIntoLiteralNames() {
+	let bibliography = read("@article{k, author = {Abbott, B. P. and others}, collaboration = \"LIGO Scientific, Virgo, DWF (Deeper, Wider), {A, B}\"}").value;
+	assert_eq!(getPeople(&bibliography, "k", "collaboration"), ["{LIGO Scientific}", "{Virgo}", "{DWF (Deeper, Wider)}", "{A, B}"]);
+}
+
+#[test]
+fn accentedNamesAreReadWhole() {
+	let bibliography = read(r#"@article{k, author = "Gonz\'alez-Garc\'\i a, M. C. and Ong, R.~A. and Jos\'e Mu\~noz"}"#).value;
+	assert_eq!(getPeople(&bibliography, "k", "author"), ["González-García, M. C.", "Ong, R. A.", "Muñoz, José"]);
+}
+
+/// Each name in several spellings of its accents, quoted and braced.
+#[test]
+fn accentedNamesAreSplitInEverySpelling() {
+	let cases = [
+		(r"Mart\'{\i}nez, Jos\'e", "Martínez, José"),
+		(r"Mart{\'\i}nez, Jos{\'{e}}", "Martínez, José"),
+		(r"Fran\c{c}ois Gon\c calves", "Gonçalves, François"),
+		(r"{\c{C}}elik, {\'I}.", "Çelik, Í."),
+		(r"\c Celik, \'{I}rio", "Çelik, Írio"),
+		(r"\'I{\~n}igo de la Pe\~na", "de la Peña, Íñigo"),
+		(r"Concei\c{c}\~ao, A\c cucena", "Conceição, Açucena"),
+	];
+	for (tex, expected) in cases {
+		for source in [format!("@misc{{k, author = {{{tex}}}}}"), format!("@misc{{k, author = \"{tex}\"}}")] {
+			let bibliography = read(&source).value;
+			assert_eq!(getPeople(&bibliography, "k", "author"), [expected], "{source}");
+		}
+	}
+}
+
+/// Ties at the ends of a name or of its parts are not part of it.
+#[test]
+fn tiesAroundNamesAreTrimmed() {
+	let cases = [
+		(r"Mu{\~n}oz,~Jos{\'e}", "Muñoz, José"),
+		(r"Mu{\~n}oz~,~Jos{\'e}~", "Muñoz, José"),
+		(r"~Jos{\'e}~Mu\~noz~", "Muñoz, José"),
+		(r"Doe,~Jr.,~J.", "Doe, Jr., J."),
+		(r"~van~der~Waals,~J.~D.", "van der Waals, J. D."),
+	];
+	for (tex, expected) in cases {
+		let bibliography = read(&format!("@misc{{k, author = {{{tex}}}}}")).value;
+		assert_eq!(getPeople(&bibliography, "k", "author"), [expected], "{tex}");
+	}
+}
+
+#[test]
+fn doubleBracedAndMixedNamesAreRead() {
+	let bibliography = read(r"@misc{k, author = {{{\c{C}}elik}, {{\'I}}nes and {{Barnes and Noble, Inc.}} and Gonçalves, Jo\~ao and Gon\c{c}alves, João}}").value;
+	assert_eq!(getPeople(&bibliography, "k", "author"), ["{Çelik}, {Í}nes", "{{Barnes and Noble, Inc.}}", "Gonçalves, João", "Gonçalves, João"]);
+}
+
+#[test]
 fn namesAreSplitBeforeDecoding() {
 	let bibliography = read("@misc{a, author = {{\\\"O}zg{\\\"u}r, Ali and {\\'E}mile Zola and {Sahl{\\'e}n}, M. and others}}").value;
-	assert_eq!(getPeople(&bibliography, "a", "author"), ["{Ö}zgür, Ali", "Zola, {É}mile", "{Sahlén}, M."]);
+	assert_eq!(getPeople(&bibliography, "a", "author"), ["Özgür, Ali", "Zola, Émile", "{Sahlén}, M."]);
 	let FieldValue::Names(list) = getValue(&bibliography, "a", "author") else { panic!() };
 	assert!(list.isTruncated());
 }

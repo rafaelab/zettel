@@ -7,7 +7,7 @@ use super::parser::{BlockKind, PartKind, RawEntry, Value};
 use super::{SourceDocument, isTexField, monthNames};
 use crate::model::{isBibtexName, isReservedType, repairBibtexName};
 use crate::names::{NameOptions, parseBibtexNameList};
-use crate::tex::{decodeBibtex, decodeBibtexIn, findMathContexts};
+use crate::tex::{MathContext, decodeBibtex, decodeBibtexIn, encodeTex, endsWithAccentCommand, findMathContexts, getVerbatimArgument, scanMath};
 use crate::{Bibliography, CitationKey, Diagnostic, Entry, EntryType, Failure, FieldValue, ModelError, NameList, ParseOptions, Parsed, Person, Piece, Severity, StringDefinition};
 
 
@@ -682,6 +682,7 @@ impl Lowering<'_> {
 pub(super) fn lower(document: &SourceDocument, options: &ParseOptions, diagnostics: Vec<Diagnostic>) -> Result<Parsed<Lowered>, Failure> {
 	let mut lowering = Lowering { document, options, diagnostics, macros: Macros::default(), undecoded: _collectUndecodedMacros(document, options), out: Lowered { bibliography: Bibliography::new(), entries: Vec::new(), strings: Vec::new(), preambles: Vec::new(), comments: Vec::new(), renamed: Vec::new(), document: fingerprint(document.getText()) } };
 	lowering._collectMacroNames();
+	lowering.out.bibliography.setUtf8Source(_typesAccents(document, options));
 	for (index, block) in document.getBlocks().iter().enumerate() {
 		let at = block.span.start;
 		match &block.kind {
@@ -703,6 +704,62 @@ pub(super) fn lower(document: &SourceDocument, options: &ParseOptions, diagnosti
 	return Ok(Parsed { value: out, diagnostics });
 }
 
+/// Whether the document types in UTF-8 some letter that could have been written as a TeX command.
+///
+/// Only the values that BibTeX output would convert count: the TeX fields, the name fields, and the `@string` definitions.
+/// Keys, comments, other fields such as URLs, and mathematics are written back as they are, so they say nothing about the choice.
+///
+/// # Inputs
+/// - `document`: the document to scan.
+/// - `options`: the reading options, which give the name fields.
+///
+/// # Output
+/// Returns `true` if there is such a letter.
+fn _typesAccents(document: &SourceDocument, options: &ParseOptions) -> bool {
+	let text = document.getText();
+	let typed = |value: &Value| _hasTypedLetter(&text[value.getSpan()]);
+	return document.getBlocks().iter().any(|block| match &block.kind {
+		BlockKind::String { value, .. } => typed(value),
+		BlockKind::Entry(entry) => entry.fields.iter().any(|field| {
+			let name = &text[field.name.clone()];
+			return (isTexField(name) || options.nameFields.hasName(name)) && typed(&field.value);
+		}),
+		_ => false,
+	});
+}
+
+
+/// Whether the TeX of one value types a letter that has a command.
+/// Letters in mathematics, in verbatim arguments, and in the place of the argument of an accent are left as typed by the writer, and do not count.
+///
+/// # Inputs
+/// - `value`: the value as written, with its delimiters.
+///
+/// # Output
+/// Returns `true` if there is such a letter.
+fn _hasTypedLetter(value: &str) -> bool {
+	if value.is_ascii() {
+		return false;
+	}
+	let chars: Vec<char> = value.chars().collect();
+	let math = scanMath(&chars, MathContext::default()).math;
+	let mut before = String::with_capacity(value.len());
+	let mut verbatim = 0 .. 0;
+	for (i, &c) in chars.iter().enumerate() {
+		if c == '\\' && let Some(argument) = getVerbatimArgument(&chars, i) {
+			verbatim = argument;
+		}
+		if c.is_alphabetic() && ! c.is_ascii() && ! math[i] && ! verbatim.contains(&i) && ! endsWithAccentCommand(&before) && encodeTex(c.encode_utf8(&mut [0; 4])).starts_with('\\') {
+			return true;
+		}
+		before.push(c);
+	}
+	return false;
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
 /// Finds the macros that are used, directly or through other definitions, where TeX decoding would change their meaning.
 ///
 /// These are the macros of a preamble, of a name field, or of a field that is not TeX-decoded.
@@ -777,6 +834,7 @@ pub(super) fn compress(text: &str) -> String {
 // --------------------------------------------------------------------------------------------- //
 //
 /// Decodes the TeX in each part of a name.
+/// A tie between the words of a part of a personal name is read as the space that BibTeX takes it for.
 ///
 /// # Inputs
 /// - `person`: the name to decode.
@@ -787,9 +845,36 @@ pub(super) fn compress(text: &str) -> String {
 pub(super) fn decodePerson(person: &Person) -> Person {
 	let decoded = match person {
 		Person::Literal(name) => Person::buildLiteral(decodeBibtex(name.getStr())),
-		Person::Personal(name) => Person::buildPersonal(decodeBibtex(name.getFamily()), name.getGiven().map(decodeBibtex), name.getPrefix().map(decodeBibtex), name.getSuffix().map(decodeBibtex)),
+		Person::Personal(name) => {
+			let decode = |part: &str| decodeBibtex(&_spaceTies(part));
+			Person::buildPersonal(decode(name.getFamily()), name.getGiven().map(decode), name.getPrefix().map(decode), name.getSuffix().map(decode))
+		}
 	};
 	return decoded.unwrap_or_else(|_| person.clone());
+}
+
+
+/// Replaces each tie outside braces by a space, unless a backslash makes it the tilde accent.
+///
+/// # Inputs
+/// - `part`: one part of a name, with its TeX.
+///
+/// # Output
+/// Returns the part with its words separated by spaces.
+fn _spaceTies(part: &str) -> String {
+	let mut depth = 0_usize;
+	let mut previous = ' ';
+	let mut out = String::with_capacity(part.len());
+	for c in part.chars() {
+		match c {
+			'{' => depth += 1,
+			'}' => depth = depth.saturating_sub(1),
+			_ => {}
+		}
+		out.push(if c == '~' && depth == 0 && previous != '\\' { ' ' } else { c });
+		previous = c;
+	}
+	return out;
 }
 
 
