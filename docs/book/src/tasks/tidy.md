@@ -48,7 +48,7 @@ In `tidy.bib` it reads:
 @article{einstein1905a,
 	year = {1905},
 	author = {Einstein, A.},
-	title = {Zur Elektrodynamik bewegter Körper},
+	title = {Zur Elektrodynamik bewegter K{\"o}rper},
 	doi = {10.1002/andp.19053221004},
 	number = {10},
 	pages = {891--921},
@@ -74,7 +74,7 @@ zettel normalise library.bib --months abbreviation --drop-empty --field-order -o
 ```bibtex
 @article{einstein1905a,
 	author = {Einstein, A.},
-	title = {Zur Elektrodynamik bewegter Körper},
+	title = {Zur Elektrodynamik bewegter K{\"o}rper},
 	journal = {Annalen der Physik},
 	year = {1905},
 	month = jan,
@@ -101,15 +101,16 @@ Astronomy databases often give a journal as a LaTeX command, such as `\apj`, whi
 With `--journals`, zettel writes the name instead — `\apj` becomes `The Astrophysical Journal`.
 It knows the commands used by the AASTeX class and by ADS; other journal names are left alone.
 
-### Keep the accent commands
+### Accented letters
 
-zettel writes accented letters as they look, such as `ö`.
-Older versions of the `bibtex` program do not handle these well.
-Add `--tex-accents` to write them as LaTeX commands:
+In BibTeX, zettel writes accented letters as LaTeX commands, which every version of the `bibtex` program understands:
 
 ```bibtex
 title = {Zur Elektrodynamik bewegter K{\"o}rper},
 ```
+
+If your file already types them as letters, such as `ö`, zettel keeps them so.
+`--tex-accents` and `--utf8` choose one way or the other.
 
 ### Change the file itself
 
@@ -158,7 +159,7 @@ Only some of the changes are reported, so it is worth knowing the rest.
 | `title = "..."`, `year = 1905` | values in braces |
 | your indentation and final commas | one tab before each field, no final comma |
 | a value broken over several lines | one line, with single spaces |
-| `K\"orper` | `Körper`, unless you add `--tex-accents` |
+| `K\"orper` | `K{\"o}rper` |
 | `Albert Einstein` as author or editor | `Einstein, Albert` |
 | `@string`, `@preamble`, `@comment` | kept, but `normalise` moves them to the top |
 | comments and other text outside entries | **deleted**, except by `convert` from BibTeX to BibTeX |

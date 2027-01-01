@@ -89,7 +89,7 @@ zettel get refs.bib --key andp
 ```text
 @article{andp,
 	author = {Einstein, A.},
-	title = {Zur Elektrodynamik bewegter Körper},
+	title = {Zur Elektrodynamik bewegter K{\"o}rper},
 	doi = {10.1002/andp.19053221004},
 	number = {10},
 	pages = {891--921},
@@ -101,9 +101,8 @@ zettel get refs.bib --key andp
 
 A word that begins with `--`, such as `--key`, is an *option*: it adjusts what a command does.
 
-Notice that `K\"orper` has become `Körper`.
-zettel writes accented letters as such.
-If your LaTeX setup needs the old spelling, add the option `--tex-accents`.
+Notice that `K\"orper` has become `K{\"o}rper`.
+The braces make BibTeX treat the accented letter as one letter.
 
 ## 5. Save a sorted copy
 
@@ -154,7 +153,7 @@ cat tidy.bib
 
 @article{andp,
 	author = {Einstein, A.},
-	title = {Zur Elektrodynamik bewegter Körper},
+	title = {Zur Elektrodynamik bewegter K{\"o}rper},
 	journal = {Annalen der Physik},
 	year = {1905},
 	volume = {322},

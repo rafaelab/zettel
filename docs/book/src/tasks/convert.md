@@ -64,13 +64,13 @@ The result is printed on the screen.
 zettel convert refs.bib --to yaml
 ```
 
-### Keep accent commands for an older BibTeX
+### Accented letters
 
-The older `bibtex` program does not handle letters such as `ö` well.
-`--tex-accents` writes them as LaTeX commands:
+JSON and YAML hold letters as they look, such as `ö`.
+Converting back to BibTeX writes them as LaTeX commands, which every version of the `bibtex` program understands:
 
 ```sh
-zettel convert refs.yaml --to bib --tex-accents
+zettel convert refs.yaml --to bib
 ```
 
 ```bibtex

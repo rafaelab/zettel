@@ -22,7 +22,7 @@ zettel fetch 10.1002/andp.19263840602
 
 ```bibtex
 @article{Schrödinger1926,
-	author = {Schrödinger, E.},
+	author = {Schr{\"o}dinger, E.},
 	title = {Quantisierung als Eigenwertproblem},
 	journal = {Annalen der Physik},
 	publisher = {Wiley},

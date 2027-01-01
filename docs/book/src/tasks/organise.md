@@ -48,7 +48,7 @@ zettel search library.bib schrodinger
 
 ```bibtex
 @article{wavemechanics,
-	author = {Schrödinger, E.},
+	author = {Schr{\"o}dinger, E.},
 	title = {Quantisierung als Eigenwertproblem},
 	doi = {10.1002/andp.19263840602},
 	number = {6},
@@ -89,10 +89,10 @@ zettel get library.bib --key finsler-thesis
 ```bibtex
 @phdthesis{finsler-thesis,
 	author = {Finsler, Paul},
-	title = {Über Kurven und Flächen in allgemeinen Räumen},
+	title = {{\"U}ber Kurven und Fl{\"a}chen in allgemeinen R{\"a}umen},
 	type = {Dissertation},
-	address = {Göttingen, Germany},
-	school = {Universität Göttingen},
+	address = {G{\"o}ttingen, Germany},
+	school = {Universit{\"a}t G{\"o}ttingen},
 	year = {1918}
 }
 ```

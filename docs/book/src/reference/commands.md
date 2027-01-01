@@ -105,11 +105,12 @@ As an output (`-o -`), `-` means the screen.
 | `--to FORMAT` | chooses the format of the result: `bib`, `json`, `jsonl`, or `yaml` | to see another format on the screen |
 | `--profile NAME` | chooses the layout of JSON and YAML: `version1` (the normal one) or `zetteljl2` (for the Julia package Zettel.jl 2.x). Without it, `--in-place` keeps the layout that the file has. It has no effect on BibTeX | see [the JSON and YAML layouts](files.md) |
 | `--macros keep` or `--macros expand` | keeps the `@string` abbreviations of BibTeX (the normal choice), or writes their full text in their place | another program does not understand abbreviations |
-| `--tex-accents` | in BibTeX, writes letters such as ö as TeX commands, such as `{\"o}` | your BibTeX program cannot read such letters directly |
+| `--tex-accents` | in BibTeX, always writes letters such as ö as TeX commands, such as `{\"o}` | your file types such letters, and your BibTeX program cannot read them |
+| `--utf8` | in BibTeX, keeps such letters as they are | your LaTeX setup reads them, and you prefer them |
 | `--allow-loss CODES` | accepts that something is lost; `CODES` is one or more message codes separated by commas, or `all` | zettel refused to write, and you agree with the loss |
 
-Note that BibTeX output contains ö, ü, and similar letters **as letters**, even when your file wrote them as TeX commands.
-Add `--tex-accents` to get the commands back.
+Without either option, BibTeX output writes ö, ü, and similar letters **as TeX commands**.
+The exception is a BibTeX input that types them as letters: they are then kept.
 
 ### Which command takes which options
 
@@ -154,7 +155,7 @@ Other uses:
 
 ```sh
 zettel convert refs.json --to bib                        # JSON to BibTeX, on the screen
-zettel convert refs.bib --macros expand --tex-accents    # tidy the layout, for an old BibTeX
+zettel convert refs.bib --macros expand --tex-accents    # tidy the layout, with every accent as a command
 zettel convert refs.bib --in-place                       # tidy the layout of the file itself
 ```
 
@@ -280,7 +281,7 @@ zettel search library.bib --field author=schrodinger
 
 ```bibtex
 @article{wavemechanics,
-	author = {Schrödinger, E.},
+	author = {Schr{\"o}dinger, E.},
 	title = {Quantisierung als Eigenwertproblem},
 ...
 }
@@ -318,7 +319,7 @@ zettel get library.bib --key finsler-thesis --tex-accents
 ```bibtex
 @phdthesis{finsler-thesis,
 	author = {Finsler, Paul},
-	title = {\"Uber Kurven und Fl{\"a}chen in allgemeinen R{\"a}umen},
+	title = {{\"U}ber Kurven und Fl{\"a}chen in allgemeinen R{\"a}umen},
 	type = {Dissertation},
 	address = {G{\"o}ttingen, Germany},
 	school = {Universit{\"a}t G{\"o}ttingen},
@@ -514,7 +515,7 @@ zettel fetch 10.1002/andp.19053221004
 ```bibtex
 @article{Einstein1905,
 	author = {Einstein, A.},
-	title = {Zur Elektrodynamik bewegter Körper},
+	title = {Zur Elektrodynamik bewegter K{\"o}rper},
 	journal = {Annalen der Physik},
 	publisher = {Wiley},
 	year = {1905},

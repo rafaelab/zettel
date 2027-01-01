@@ -170,7 +170,8 @@ Three rules prevent most mistakes.
 
 ## Sorting, searching, merging, and the rest
 
-`zettelParse` and `zettelRender` use the strictest settings and take no options.
+`zettelParse` and `zettelRender` use the strictest settings.
+The one choice is the last argument of `zettelRender`: `zettelTexAccentsAuto`, `zettelTexAccentsAlways` (`{\'a}`), or `zettelTexAccentsNever` (`á`).
 Everything else goes through `zettelExecute`, which takes one request written in JSON.
 This request sorts two entries by year:
 

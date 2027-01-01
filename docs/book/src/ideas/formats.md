@@ -120,26 +120,29 @@ Comments in YAML files, the text after a `#`, are *not* kept. zettel mentions th
 
 ## Accented letters
 
-zettel writes `Körper`, not `K\"orper`, also in BibTeX.
-Recent LaTeX installations read such letters, but the classic BibTeX program was not written for them and may mishandle them.
-The option `--tex-accents` restores the LaTeX spelling:
+In JSON and YAML, zettel writes accented letters as they are, such as `Körper`.
+Mathematics, such as `$\alpha$`, is kept as written in every format.
+
+In BibTeX, it writes LaTeX commands, such as `K{\"o}rper`, because the classic BibTeX program was not written for letters such as `ö` and may mishandle them.
+There is one exception: if a BibTeX file that zettel reads already types such letters, its BibTeX output keeps them.
+Two options overrule this:
 
 ```sh
-zettel get refs.bib --key andp --tex-accents
+zettel get refs.bib --key andp --utf8
 ```
 
 ```text
 @article{andp,
 	author = {Einstein, A.},
-	title = {Zur Elektrodynamik bewegter K{\"o}rper},
+	title = {Zur Elektrodynamik bewegter Körper},
 ...
 ```
 
+and `--tex-accents`, which writes the commands whatever the file does.
 (This `refs.bib` is the practice file of [Your first five minutes](../start/first-steps.md).)
 
-There is one known flaw. When a value *begins* with an accented letter, as in a title starting with *Über*, zettel writes `title = {\"Uber ...}` without the extra pair of braces around `\"U`.
-Some BibTeX styles, `plain` among them for article titles, then print a small *ü*.
-Writing `{\"U}` by hand avoids this.
+A few letters have no LaTeX command, such as Greek letters outside mathematics.
+They stay as they are, and zettel says so.
 
 ## Writing JSON and YAML by hand
 
