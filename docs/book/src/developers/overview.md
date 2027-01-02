@@ -143,6 +143,8 @@ cargo clippy --workspace --all-targets
 cargo doc --workspace --no-deps
 ```
 
-The first runs the tests, the second reports suspicious code, and the third builds the reference of every function from the comments. You find tests at the bottom of the files that they test, in files named `tests.rs`, and in the `tests/` folders of some crates.
+The first runs the tests, the second reports suspicious code, and the third builds the reference of every function from the comments. Each crate keeps its tests in `tests/`, beside `src/`.
+The files directly in `tests/` use only what the crate makes public.
+Those in `tests/unit/` also need private items: each mirrors a source file, which ends with three lines that compile it as a part of that module.
 
 Next: [calling zettel from C and other languages](c.md).
