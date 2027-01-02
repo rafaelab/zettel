@@ -50,6 +50,7 @@ mod lexer;
 mod lower;
 mod parser;
 #[cfg(test)]
+#[path = "../../../tests/unit/formats/bibtex.rs"]
 mod tests;
 mod writer;
 
