@@ -18,6 +18,10 @@ ureq = { version = "3.6", optional = true }
 zettel-core = { path = "../zettel-core" }
 zettel-providers = { path = "../zettel-providers", optional = true }
 
+[lib]
+# For the tests only: not an interface to document.
+doc = false
+
 [[bin]]
 name = "zettel"
 path = "src/main.rs"
