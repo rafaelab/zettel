@@ -1,6 +1,6 @@
 //! Diagnostics of the command line: the CLI's own errors, and their printing on standard error in text or JSON form.
 //!
-//! The CLI's codes begin with `cli.`: `cli.usage`, `cli.io.read`, `cli.io.write`, `cli.io.missingLibrary`, `cli.notUtf8`, `cli.renamed`, `cli.absent`, and `cli.noRemoved`.
+//! The CLI's codes begin with `cli.`: `cli.usage`, `cli.io.read`, `cli.io.write`, `cli.io.changed`, `cli.io.missingLibrary`, `cli.notUtf8`, `cli.renamed`, `cli.absent`, and `cli.noRemoved`.
 //! Codes that the core reports are passed on unchanged.
 
 use std::io::{self, IsTerminal, Write};

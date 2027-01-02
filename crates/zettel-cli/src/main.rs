@@ -2,18 +2,10 @@
 //!
 //! Diagnostics go to standard error, results to standard output or to the files named with `-o`, and the exit status is documented in `zettel --help`.
 
-mod cli;
-mod commands;
-mod diagnostics;
-mod exit;
-mod files;
-
-#[cfg(feature = "fetch")]
-mod transport;
-
 use std::process::ExitCode;
 
 use clap::Parser;
+use zettel_cli::{cli, commands, diagnostics, exit};
 
 
 // --------------------------------------------------------------------------------------------- //

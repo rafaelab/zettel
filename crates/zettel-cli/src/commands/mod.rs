@@ -1,10 +1,14 @@
 //! The subcommands.
 //! Each handler turns its arguments into one core request, or into a few of them for the `.aux` and `.bbl` files, and leaves the rest to `job`.
 
+#[cfg(feature = "fetch")]
+pub mod add;
 mod auxFile;
 mod bibliography;
+mod change;
+mod editing;
 #[cfg(feature = "fetch")]
-mod fetch;
+pub mod fetch;
 mod job;
 
 use zettel_core::{Diagnostic, Failure};
@@ -65,8 +69,12 @@ pub fn dispatch(cli: &Cli, session: &mut Session) -> Result<(), Failure> {
 		Command::Bbl(args) => auxFile::runBbl(args, session),
 		Command::Cited(args) => auxFile::runCited(args, session),
 		Command::BblKeys(args) => auxFile::runBblKeys(args, session),
+		Command::Remove(args) => change::remove(args, session),
+		Command::Rename(args) => change::rename(args, session),
 		#[cfg(feature = "fetch")]
 		Command::Fetch(args) => fetch::fetch(args, &crate::transport::Http::new(), session),
+		#[cfg(feature = "fetch")]
+		Command::Add(args) => add::add(args, &crate::transport::Http::new(), add::readScixToken(), session),
 	};
 }
 

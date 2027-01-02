@@ -24,7 +24,7 @@ pub enum Status {
 	/// The loss policy refuses the conversion.
 	/// Use `--allow-loss` to accept the loss.
 	Blocked = 3,
-	/// A file cannot be read or written, or a DOI provider cannot be reached or refuses.
+	/// A file cannot be read or written, or a provider cannot be reached, refuses, or does not know the work.
 	Io = 4,
 }
 
@@ -56,11 +56,11 @@ impl Status {
 /// - `code`: the diagnostic code of the error.
 ///
 /// # Output
-/// Returns `Usage` for codes that begin with `request.` or `cli.usage` and for `provider.invalidDoi`, `Io` for `cli.io`, `provider.transport` and `provider.status`, `Blocked` for `convert.`, and `InvalidData` for any other code.
+/// Returns `Usage` for codes that begin with `request.` or `cli.usage` and for `provider.invalidDoi`, `provider.wrongSource` and `provider.missingToken`, `Io` for `cli.io`, `provider.transport`, `provider.status`, `provider.notFound` and `provider.refused`, `Blocked` for `convert.`, and `InvalidData` for any other code.
 fn _classify(code: &str) -> Status {
-	if code.starts_with("request.") || code.starts_with("cli.usage") || code == "provider.invalidDoi" {
+	if code.starts_with("request.") || code.starts_with("cli.usage") || matches!(code, "provider.invalidDoi" | "provider.wrongSource" | "provider.missingToken") {
 		return Status::Usage;
-	} else if code.starts_with("cli.io") || code == "provider.transport" || code == "provider.status" {
+	} else if code.starts_with("cli.io") || matches!(code, "provider.transport" | "provider.status" | "provider.notFound" | "provider.refused") {
 		return Status::Io;
 	} else if code.starts_with("convert.") {
 		return Status::Blocked;

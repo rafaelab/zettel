@@ -24,7 +24,7 @@ Exit status:
 - 1  the data are wrong, or the job could not be done
 - 2  the command was not typed correctly
 - 3  stopped, because information would be lost (see --allow-loss)
-- 4  a file could not be read or written, or a DOI service could not be reached or refused the request
+- 4  a file could not be read or written, or an online service could not be reached, refused the request, or does not know the work
 
 Your input files are changed only with --in-place.
 A file named with -o is written whole or not at all.
@@ -177,18 +177,52 @@ pub enum Command {
 	/// List the citation keys that a .bbl file contains, as JSON
 	BblKeys(BblKeysArgs),
 
+	/// Remove entries from a .bib file, chosen by their keys
+	///
+	/// Without --in-place, the removal is only shown.
+	/// An entry that another one refers to (crossref) stays, unless you give --force.
+	///
+	/// Example: zettel remove refs.bib einstein1905a --in-place
+	#[command(verbatim_doc_comment)]
+	Remove(RemoveArgs),
+
+	/// Change the citation key of one entry in a .bib file
+	///
+	/// Without --in-place, the change is only shown.
+	/// Fields that refer to the old key (crossref) change with it.
+	/// Your .tex files are not changed: update their \cite{} commands.
+	///
+	/// Example: zettel rename refs.bib Einstein1905 einstein1905a --in-place
+	#[command(verbatim_doc_comment)]
+	Rename(RenameArgs),
+
 	/// Get the entry of a publication from its DOI (uses the internet)
 	///
 	/// A DOI is the permanent identifier that publishers give a work.
 	/// The entry comes from Crossref or DataCite, two services that hold them.
-	/// No other command uses the internet.
 	///
 	/// Example: zettel fetch 10.1002/andp.19053221004 -o one.bib
 	///
 	/// With -o, an existing file is replaced, not added to: use a new file.
+	/// To put the entry in a library that you have, use add.
 	#[cfg(feature = "fetch")]
 	#[command(verbatim_doc_comment)]
 	Fetch(FetchArgs),
+
+	/// Add a publication to a .bib file, or complete its entry (uses the internet)
+	///
+	/// The publication is named by its DOI, its arXiv number, or its bibcode (the identifier of SciX, formerly ADS).
+	/// If the file has it already, its key is kept and only missing fields are added.
+	/// Where your file and the service disagree, yours is kept and the difference is shown.
+	/// Without --in-place, the changes are only shown.
+	///
+	/// Example: zettel add refs.bib 10.1002/andp.19053221004
+	///
+	/// SciX asks for the token of a (free) account.
+	/// zettel reads it from the environment variable SCIX_TOKEN.
+	#[cfg(feature = "fetch")]
+	#[command(verbatim_doc_comment)]
+	Add(AddArgs),
 }
 
 
@@ -209,6 +243,113 @@ pub struct FetchArgs {
 	pub provider: zettel_providers::Provider,
 	#[command(flatten)]
 	pub write: WriteArgs,
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Arguments of `add`.
+#[cfg(feature = "fetch")]
+#[derive(Debug, Args)]
+pub struct AddArgs {
+	/// the .bib file to add to (- reads what another program prints, and only shows the changes)
+	pub input: PathBuf,
+
+	/// the DOI, arXiv number, or bibcode of the publication (a web link also works)
+	pub identifier: String,
+
+	/// Which service to ask: crossref, datacite, arxiv, or scix
+	///
+	/// Without it, a DOI goes to crossref, an arXiv number to arxiv, and a bibcode to scix.
+	#[arg(verbatim_doc_comment, long, value_name = "NAME")]
+	pub provider: Option<zettel_providers::Source>,
+
+	/// update the entry with this key, which you have checked to be the publication
+	#[arg(long, value_name = "KEY", conflicts_with = "new")]
+	pub key: Option<String>,
+
+	/// Add a new entry although similar ones are in the file
+	///
+	/// An entry that has the same identifier, and nothing that speaks against it, is still updated.
+	#[arg(verbatim_doc_comment, long)]
+	pub new: bool,
+
+	/// replace your value of FIELD with that of the service (can be repeated)
+	#[arg(long = "replace-field", value_name = "FIELD")]
+	pub replaceFields: Vec<String>,
+
+	/// print the proposed changes as JSON, a text layout that programs can read
+	#[arg(long)]
+	pub json: bool,
+
+	/// Make the changes in the file
+	///
+	/// Only the fields that are added or replaced are written; everything else stays as it is.
+	/// Nothing is written while a choice is left to you.
+	#[arg(verbatim_doc_comment, long)]
+	pub inPlace: bool,
+
+	/// Go ahead even though some information will be lost
+	///
+	/// CODES are the words in [brackets] in the message that names the loss.
+	/// Separate several with commas, or give all.
+	#[arg(verbatim_doc_comment, long, value_name = "CODES", value_delimiter = ',')]
+	pub allowLoss: Vec<String>,
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Arguments of `remove`.
+#[derive(Debug, Args)]
+pub struct RemoveArgs {
+	/// the .bib file (- reads what another program prints, and only shows the removal)
+	pub input: PathBuf,
+
+	/// the citation keys of the entries to remove
+	#[arg(required = true, value_name = "KEY")]
+	pub keys: Vec<String>,
+
+	/// remove entries although others refer to them
+	#[arg(long)]
+	pub force: bool,
+	#[command(flatten)]
+	pub change: ChangeArgs,
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Arguments of `rename`.
+#[derive(Debug, Args)]
+pub struct RenameArgs {
+	/// the .bib file (- reads what another program prints, and only shows the change)
+	pub input: PathBuf,
+
+	/// the key that the entry has
+	#[arg(value_name = "OLD")]
+	pub from: String,
+
+	/// the key that it gets
+	#[arg(value_name = "NEW")]
+	pub to: String,
+	#[command(flatten)]
+	pub change: ChangeArgs,
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// How `remove` and `rename` report and make their change.
+#[derive(Debug, Args)]
+pub struct ChangeArgs {
+	/// print the change as JSON, a text layout that programs can read
+	#[arg(long)]
+	pub json: bool,
+
+	/// make the change in the file
+	#[arg(long)]
+	pub inPlace: bool,
 }
 
 

@@ -1,4 +1,4 @@
-//! The HTTP client behind `fetch`: the [Transport] of the providers, on `ureq`.
+//! The HTTP client behind `fetch` and `add`: the [Transport] of the providers, on `ureq`.
 
 use std::time::Duration;
 use zettel_providers::{HttpRequest, HttpResponse, Transport, TransportError};
@@ -37,6 +37,13 @@ impl Http {
 	/// The proxy variables of the environment apply.
 	pub fn new() -> Self {
 		return Self { httpsOnly: true };
+	}
+}
+
+
+impl Default for Http {
+	fn default() -> Self {
+		return Self::new();
 	}
 }
 
