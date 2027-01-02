@@ -4,6 +4,19 @@
 ---
 ## 0.1.5 - 2027-01-02
 
+### Renaming and removing entries
+
+- New commands `zettel rename FILE.bib OLD NEW` and `zettel remove FILE.bib KEY...`. They show the change, and make it with `--in-place`, leaving the rest of the file as it is.
+- `rename` also rewrites the `crossref` and `xdata` fields that name the entry. `remove` refuses an entry that others refer to, unless `--force` is given.
+- `zettel-core`: new `operations::rename::planRename` and `operations::remove::planRemoval`.
+
+### Adding publications
+
+- New command `zettel add FILE.bib IDENTIFIER`, which adds a publication to a BibTeX library or completes its entry. It shows the changes, and makes them with `--in-place`. An entry with the same identifier keeps its key and its values, unless `--replace-field` names them; a doubtful match waits for `--key` or `--new`. `--json` prints the plan.
+- `add` takes DOIs (Crossref and DataCite), arXiv identifiers, and bibcodes through SciX (the successor of ADS), bare or as web addresses. SciX needs a token, in `SCIX_TOKEN`.
+- `zettel-core`: new `WorkId`, `Entry::getWorkIds`, and `operations::add::planAddition`, which plans the changes without network or files.
+- `zettel-providers`: new `Source`, `LookupOptions`, `Record`, `LookupError`, `buildLookup`, `parseLookup`, and `lookup`. `Provider` and `fetch` are unchanged.
+
 ### C library
 
 - On macOS, every build of `libzettel.dylib` has the install name `@rpath/libzettel.dylib`, without setting `RUSTFLAGS`. A program linked to a local build now needs an `-rpath`, as in the documentation.
