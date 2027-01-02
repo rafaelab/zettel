@@ -6,7 +6,7 @@ With it, `zettel fetch` can ask for the record and write the entry for you.
 
 ## Before you start
 
-This is the one command that needs the internet.
+This command needs the internet, as does [`zettel add`](add.md); no other does.
 It sends the DOI to an outside service: Crossref (the default) or DataCite, two organisations that register DOIs.
 It also sends the name and version of zettel, but no e-mail address, no other personal data, and none of your files.
 As with any request on the web, the service can see your network address.
@@ -80,6 +80,9 @@ For a key in plain letters, run [`zettel keys`](organise.md) on the fetched file
 A line starting with `warning[provider.` also asks for your attention: it says that something is missing from the record, or looks odd.
 
 ## Add the entry to your library
+
+The short way is [`zettel add`](add.md), which also notices that you have a work already.
+The steps below do the same by hand, and work with JSON and YAML libraries too.
 
 The example library, `library.bib`, already holds Einstein's 1905 paper under the key `einstein1905a`.
 Suppose that you fetch that paper again, together with Schrödinger's:
@@ -161,4 +164,4 @@ The examples contain no DOI of DataCite, so no successful answer from it is show
 
 The last one can happen when you fetch a work that you fetched before: its citation count may have changed in the meantime, so that the two entries are no longer identical.
 
-Next: [use zettel with LaTeX](latex.md).
+Next: [add a publication to your library](add.md).

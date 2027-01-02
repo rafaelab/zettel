@@ -156,3 +156,43 @@ A first author that is a [collaboration](../ideas/entries.md#collaborations) giv
 | `a forced key applies to exactly one entry` | Add `--position` to say which entry. |
 
 The next step, when you have more than one file, is to [merge them and remove duplicates](merge.md).
+
+## Rename one entry
+
+`keys` renames entries by rule.
+To choose one key yourself, use `rename`.
+The library in `examples/edit`, here called `refs.bib`, has a volume of proceedings, `OldProceedings`, and a paper in it that names the volume in its `crossref` field:
+
+```sh
+zettel rename refs.bib OldProceedings icrc1977
+```
+
+```text
+Rename OldProceedings to icrc1977
+  and the reference to it in axford1977a
+Nothing was written: add --in-place to make this change.
+```
+
+Read the preview, then give the command again with `--in-place`.
+The paper's `crossref` follows the new key, so the two stay connected.
+Your `.tex` files do not: change their `\cite{OldProceedings}` yourself.
+
+## Remove entries
+
+```sh
+zettel remove refs.bib icrc1977
+```
+
+```text
+error[remove.referenced]: "icrc1977" is referred to by axford1977a: remove those entries too, or force the removal
+```
+
+zettel refuses, because the paper would be left pointing at nothing.
+Name both to remove both:
+
+```sh
+zettel remove refs.bib icrc1977 axford1977a --in-place
+```
+
+The rest of the file, comments included, stays as it was.
+The blank lines around a removed entry stay too, so you may want to delete them by hand.
