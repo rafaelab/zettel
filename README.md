@@ -10,7 +10,7 @@
 
 `zettel` is a command-line program that checks, tidies, converts, and merges bibliography files.
 It reads and writes BibTeX, JSON, JSON Lines, and YAML.
-It can also fetch an entry from its DOI, through Crossref or DataCite, and list or write the references that a LaTeX document uses.
+It can also get an entry from a DOI, an arXiv number, or a SciX bibcode, add it to a library, and list or write the references that a LaTeX document uses.
 
 Each command works on a file and prints its result, so nothing changes until you ask it to:
 ```sh
@@ -20,8 +20,11 @@ zettel sort refs.bib --by author --by year                  # put the entries in
 zettel merge --policy rename mine.bib theirs.bib -o all.bib # join two files
 zettel deduplicate --policy keep-first refs.bib -o clean.bib
 zettel fetch 10.1002/andp.19053221004 -o one.bib            # one entry from its DOI
+zettel add refs.bib 10.1002/andp.19053221004 --in-place     # add it to a library, or complete its entry
+zettel rename refs.bib Einstein1905 einstein1905a --in-place # change a citation key
+zettel remove refs.bib einstein1905a --in-place              # take an entry out
 ```
-The commands are `validate`, `convert`, `normalise`, `sort`, `search`, `get`, `merge`, `duplicates`, `deduplicate`, `keys`, `fetch`, `aux`, `bbl`, `bbl-keys`, and `cited`.
+The commands are `validate`, `convert`, `normalise`, `sort`, `search`, `get`, `merge`, `duplicates`, `deduplicate`, `keys`, `fetch`, `add`, `rename`, `remove`, `aux`, `bbl`, `bbl-keys`, and `cited`.
 The [reference](docs/book/src/reference/commands.md) describes each one and its options.
 
 
