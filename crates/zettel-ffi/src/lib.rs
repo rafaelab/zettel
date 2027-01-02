@@ -601,6 +601,7 @@ pub unsafe extern "C" fn zettelResultFree(result: ZettelResult) {
 
 
 #[cfg(test)]
+#[path = "../tests/unit/lib.rs"]
 mod tests;
 
 
