@@ -1138,6 +1138,7 @@ fn buildParseOptions(request: &Request) -> ParseOptions {
 
 
 #[cfg(test)]
+#[path = "../../tests/unit/operations/execute.rs"]
 mod tests;
 
 

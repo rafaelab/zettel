@@ -27,6 +27,7 @@ mod bbl;
 mod escape;
 mod style;
 #[cfg(test)]
+#[path = "../../tests/unit/latex.rs"]
 mod tests;
 
 pub use auxFile::{AuxData, parseAux};
