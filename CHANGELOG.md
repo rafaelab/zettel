@@ -2,6 +2,14 @@
 
 
 ---
+## 0.1.5 - 2027-01-02
+
+### C library
+
+- On macOS, every build of `libzettel.dylib` has the install name `@rpath/libzettel.dylib`, without setting `RUSTFLAGS`. A program linked to a local build now needs an `-rpath`, as in the documentation.
+
+
+---
 ## 0.1.4 - 2027-01-01
 
 ### Accents in BibTeX output
