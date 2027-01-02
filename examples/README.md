@@ -12,3 +12,7 @@ Each directory has a `README.md`, its input files, a script `run.sh`, and the ou
 | [query](query/README.md) | Sorting, searching, and citation keys | `sort`, `search`, `get`, `keys` |
 | [latex](latex/README.md) | The LaTeX workflow | `aux`, `bbl`, `bbl-keys`, `cited` |
 | [fetch](fetch/README.md) | Retrieving entries by DOI (needs the network) | `fetch`, `merge` |
+| [edit](edit/README.md) | Renaming and removing entries | `rename`, `remove` |
+| [add](add/README.md) | Adding publications to a library, and completing its entries (needs the network) | `add` |
+| [arxiv](arxiv/README.md) | Following a preprint to its published version (needs the network) | `add` |
+| [scix](scix/README.md) | Papers by bibcode from SciX (needs the network and a token) | `add` |
