@@ -34,11 +34,14 @@ The results are printed as the program prints them, and `...` marks lines that h
 | put the entries in order | [`sort`](#sort) |
 | find works by a word, an author, or a type | [`search`](#search) |
 | see one entry | [`get`](#get) |
+| change the citation key of one entry | [`rename`](#rename) |
+| take entries out of my library | [`remove`](#remove) |
 | join several files | [`merge`](#merge) |
 | see which works appear twice | [`duplicates`](#duplicates) |
 | remove the repeated ones | [`deduplicate`](#deduplicate) |
 | make uniform citation keys | [`keys`](#keys) |
 | get an entry from its DOI | [`fetch`](#fetch) |
+| add a publication to my library, or complete its entry | [`add`](#add) |
 | see what a LaTeX document cites | [`aux`](#aux) |
 | write the reference list of a LaTeX document | [`bbl`](#bbl) |
 | see which keys a reference list holds | [`bbl-keys`](#bbl-keys) |
@@ -120,6 +123,8 @@ The exception is a BibTeX input that types them as letters: they are then kept.
 | `search`, `get`, `cited` | all | all | no, because the other entries would be lost |
 | `validate`, `duplicates` | all | none | no |
 | `fetch` | none | all | no |
+| `add` | none | `--allow-loss` | yes |
+| `rename`, `remove` | none | none | yes |
 | `bbl` | `--permissive`, `--name-field` | `-o` | no |
 | `aux`, `bbl-keys` | none | none | no |
 
@@ -499,7 +504,7 @@ Remember to change the keys in the `\cite{...}` commands of your documents.
 zettel fetch DOI [--provider NAME] [OPTIONS]
 ```
 
-This is the only command that uses the internet.
+This command uses the internet, as does [`add`](#add); no other does.
 A **DOI** is the permanent identifier of a publication, such as `10.1002/andp.19053221004`.
 You may also write it as `doi:10.1002/...` or `https://doi.org/10.1002/...`.
 
@@ -533,7 +538,8 @@ The data are as registered, so **read them** before you rely on them.
 Note the single hyphen in the pages above.
 
 **Careful:** `-o` replaces the file, so do not give it the name of your library.
-To add the entry to a library, save it in a new file and then merge (here in `examples/query`):
+To add the work to a library, use [`add`](#add).
+You can also save the entry in a new file and then merge (here in `examples/query`):
 
 ```sh
 zettel fetch 10.1002/andp.19053221004 -o one.bib
@@ -543,6 +549,124 @@ zettel merge --policy rename library.bib one.bib -o all.bib
 The new key is the family name and the year, without a letter, and it is not checked against your library.
 It keeps accented letters, as in `Schrödinger1926`, which some LaTeX set-ups do not accept; [`keys`](#keys) replaces it by a uniform key.
 The library above already holds this work under `einstein1905a`, so `duplicates` will show the pair.
+
+## add
+
+**Why:** a new publication should enter your library once, under a key that is free, and without disturbing what you wrote there.
+
+```text
+zettel add FILE.bib IDENTIFIER [OPTIONS]
+```
+
+This command uses the internet.
+Without `--in-place`, it only shows what it would change.
+
+| Identifier | Examples | Asks |
+|---|---|---|
+| DOI | `10.1002/andp.19053221004`, `doi:10.1002/...`, `https://doi.org/10.1002/...` | Crossref |
+| arXiv number | `1207.7214`, `arXiv:1207.7214v2`, `hep-th/9711200`, `https://arxiv.org/abs/1207.7214`, `10.48550/arXiv.1207.7214` | arXiv |
+| bibcode | `1905AnP...322..891E`, `https://scixplorer.org/abs/1905AnP...322..891E/abstract`, or the older address at `ui.adsabs.harvard.edu` | SciX |
+
+| Option | What it does |
+|---|---|
+| `--in-place` | makes the changes in the file |
+| `--provider NAME` | asks another service: `crossref`, `datacite`, `arxiv`, or `scix`. `datacite` takes DOIs and arXiv numbers; each of the others takes its own kind of identifier |
+| `--replace-field FIELD` | takes the service's value of `FIELD` in place of yours; you may give it several times |
+| `--key KEY` | updates the entry `KEY`, which you have checked to be the work |
+| `--new` | adds a new entry although similar ones are there. It cannot be combined with `--key` |
+| `--json` | prints the proposed changes as JSON |
+| `--allow-loss CODES` | as for the other commands |
+
+What happens depends on what your library holds:
+
+| Your library | Result |
+|---|---|
+| has nothing like the work | a new entry at the end, with a key as [`keys`](#keys) makes them, and a letter that is free |
+| has one entry with the same identifier, and nothing speaks against it | that entry keeps its key and gets the fields that it lacks. Where a value differs, yours is kept and both are shown |
+| has an entry that only looks similar, several entries with the identifier, or one with a conflict | nothing, until you choose with `--key` or `--new` |
+
+A conflict is, for example, another DOI, another version of an arXiv paper, a very different title, or a preprint in your library where the record is of the published article.
+While a choice is left to you, a preview ends with exit status 0 and a warning; with `--in-place`, nothing is written and the exit status is 1.
+
+Only the fields that are added or replaced are written: comments, abbreviations, and the layout of the rest stay as they are.
+The same command given twice changes nothing the second time, as long as the service gives the same answer.
+Only bibliographic fields are taken over, not the abstract or the service's own counts.
+`FILE` must be BibTeX without errors of writing; with `-`, it is read from another program, and the changes are only shown.
+
+SciX, the successor of ADS, answers only with the token of a (free) account, which you make at <https://scixplorer.org/user/settings/token>.
+zettel reads it from the environment variable `SCIX_TOKEN`, and sends it to SciX only.
+
+In `examples/add`, a work that the library has already:
+
+```sh
+zettel add library.bib 10.1002/andp.19053221004
+```
+
+```text
+Update of einstein1905a: 10.1002/andp.19053221004 from crossref
+  Einstein, 1905, Zur Elektrodynamik bewegter Körper
+
+Why einstein1905a
+  for      doi: the same: 10.1002/andp.19053221004
+  for      title: the same, or nearly
+  for      authors: the same
+  for      year: the same
+  for      pages: the same
+
+Additions (your entry lacks them)
+  + publisher = Wiley
+  + number = 10
+  + url = https://doi.org/10.1002/andp.19053221004
+  + issn = 0003-3804, 1521-3889
+
+Differences (your value is kept, unless you give --replace-field FIELD)
+  volume
+    library   17
+    crossref  322
+
+Nothing was written: add --in-place to make these changes.
+```
+
+With `--json`, the answer has these members:
+
+| Member | Meaning |
+|---|---|
+| `status` | `new`, `update`, `unchanged`, or `review` (a choice is left to you) |
+| `applied` | whether the file was changed |
+| `provider`, `identifier` | the service, and the identifier that it was asked for |
+| `key` | the entry that is added or updated, or `null` while a choice is left to you |
+| `additions`, `replacements`, `differences` | lists of fields, each with `field`, `remote` (the service's value), and `local` (yours, if there is one) |
+| `candidates` | the entries that may be the work, each with `key`, `position`, `isExact` (whether an identifier agrees), `evidence`, and `conflicts` |
+| `conflicts` | what is doubtful about the record itself, such as another identifier than the one asked for |
+
+See also [the chapter with worked examples](../tasks/add.md).
+
+## rename
+
+**Why:** a key that you did not choose, such as `Einstein1905` from a publisher, may not fit the habits of your library.
+
+```text
+zettel rename FILE.bib OLD NEW [--in-place] [--json]
+```
+
+The entry with the key `OLD` gets the key `NEW`, and the `crossref` and `xdata` fields that name it change with it.
+Without `--in-place`, the change is only shown.
+`NEW` must not be the key of another entry, even in other capitals, and must not hold spaces, braces, commas, or `\ % # ~ = " ( )`.
+Your `.tex` files are not changed: update their `\cite{...}` commands.
+To give every entry a uniform key, use [`keys`](#keys).
+
+## remove
+
+**Why:** to take works out of a library without disturbing the rest of the file.
+
+```text
+zettel remove FILE.bib KEY... [--force] [--in-place] [--json]
+```
+
+Every `KEY` must name one entry, or nothing is removed.
+An entry that another one refers to, as a chapter refers to its book with `crossref`, stays unless you give `--force`, or remove both.
+Without `--in-place`, the removal is only shown.
+Only the entries themselves go: the comments and blank lines around them stay.
 
 ## aux
 

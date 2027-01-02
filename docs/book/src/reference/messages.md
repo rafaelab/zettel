@@ -48,7 +48,7 @@ It matters if you use zettel in a script.
 | `1` | the data are wrong, or the job could not be done |
 | `2` | the command was written wrongly, or asks for something impossible |
 | `3` | stopped, because something would be lost |
-| `4` | a file could not be read or written, or the DOI service could not be reached or refused |
+| `4` | a file could not be read or written, or an online service could not be reached, refused, or does not know the work |
 
 When there are several errors, the first one decides the number.
 
@@ -95,6 +95,7 @@ In the tables, "repair" means: correct the file at the place named.
 | `cli.usage` | the command asks for something that cannot be done, such as writing over the input without `--in-place`, or a format that cannot be told | read the message; it says what to add or change |
 | `cli.io.read` | a file cannot be read | check its name, and the folder that you are in |
 | `cli.io.write` | a file or the screen cannot be written | check that the folder exists and that you may write there |
+| `cli.io.changed` | another program saved the file while `add` was waiting for its answer; nothing is written | give the command again |
 | `cli.io.missingLibrary` | `bbl` found no library for your document | put the `.bib`, `.json`, or `.yaml` file next to the `.aux` file |
 | `cli.notUtf8` | the file is not written in UTF-8, the usual encoding of text | open it in your editor and save it as UTF-8 |
 | `cli.renamed` | an entry has a new key | change the key in your `\cite{...}` commands |
@@ -268,16 +269,43 @@ The codes beginning with `convert.loss` are errors, and become warnings when you
 | `convert.nonAscii` | a letter has no TeX command and stays as it is | nothing, unless your BibTeX fails on it |
 | `convert.reorderedCrossref` | entries named by `crossref` were moved down | nothing |
 
-### `provider`: the DOI services
+### `add`: adding a publication
 
-These appear with [`fetch`](commands.md#fetch).
+| Code | Meaning | What to do |
+|---|---|---|
+| `add.needsChoice` | similar or conflicting entries were found, and zettel does not decide for you | read what speaks for and against each, then give `--key` or `--new` |
+| `add.noSuchKey` | no entry has the key that you gave | check the key |
+| `add.ambiguousKey` | several entries have the key that you gave | give them different keys first |
+| `add.noSuchField` | the record has no such field to replace yours | choose one of the fields listed |
+| `add.unlikeEntry` | nothing says that the entry you chose is this work | check before you use `--in-place` |
+| `add.typeDiffers` | your entry and the record have different types; yours is kept | change it by hand if you like |
+
+### `rename` and `remove`
+
+| Code | Meaning | What to do |
+|---|---|---|
+| `rename.noSuchKey`, `remove.noSuchKey` | no entry has the key that you gave | check the key, with its capitals |
+| `rename.ambiguousKey`, `remove.ambiguousKey` | several entries have the key | use `deduplicate`, or edit the file |
+| `rename.invalidKey` | the new key has a forbidden character, or is empty | choose another |
+| `rename.keyTaken` | another entry has the new key | choose another |
+| `remove.referenced` | another entry refers to the one that you want to remove | remove both, or give `--force` |
+| `remove.dangling` | the removal, forced, leaves a reference to nothing | correct the `crossref` or `xdata` field named |
+
+### `provider`: the online services
+
+These appear with [`fetch`](commands.md#fetch) and [`add`](commands.md#add).
 
 | Code | Meaning | What to do |
 |---|---|---|
 | `provider.invalidDoi` | what you gave is not a DOI | copy it again |
 | `provider.transport` | the service could not be reached | check your connection, and try again |
-| `provider.status` | the service refused; `404` means that it does not know the DOI | check the DOI, or try `--provider datacite` |
-| `provider.invalidJson`, `provider.missingObject` | the answer of the service was not understood | try again later |
+| `provider.status` | the service refused; `404` means that it does not know the DOI, `401` that the SciX token is wrong, and `429` that it was asked too often | check the DOI or the token, try `--provider datacite`, or wait |
+| `provider.notFound` | the service does not know the work | check the identifier |
+| `provider.notUnique` | the service has several records for the identifier | use another identifier, such as the DOI |
+| `provider.refused` | the service answered with an error, which is quoted | check the identifier |
+| `provider.wrongSource` | the service does not take this kind of identifier | leave out `--provider` |
+| `provider.missingToken` | SciX needs a token | set `SCIX_TOKEN` |
+| `provider.invalidJson`, `provider.missingObject`, `provider.invalidFeed` | the answer of the service was not understood | try again later |
 | `provider.doiMismatch` | the record carries another DOI than the one you asked for | check that it is the work you want |
 | `provider.unknownType`, `provider.typeAsMisc` | BibTeX has no matching type, so the entry is `misc` | change the type by hand if you like |
 | `provider.missingField`, `provider.yearFromDate` | something is absent from the record, or was taken from a related date | complete it by hand |

@@ -57,7 +57,7 @@ There are exceptions and traps, and they are collected in [Why zettel sometimes 
 It helps to know this before you install anything.
 
 - It is not a reference manager: it does not store PDF files, and it has no list that you browse with the mouse, nor a plug-in for word processors.
-- It does not search the internet for a paper by its title or author. It can only retrieve a work whose DOI you already have.
+- It does not search the internet for a paper by its title or author. It can only retrieve a work whose DOI, arXiv number, or bibcode you already have.
 - It does not read other formats, such as RIS or EndNote files. It reads and writes BibTeX, JSON, and YAML, which are described in [BibTeX, JSON, and YAML](ideas/formats.md).
 - It does not replace LaTeX. It can write the reference list in a [handful of styles](tasks/latex.md), not in every style that a journal may ask for.
 - It does not know whether your details are true. A wrong year that looks like a year passes every check.

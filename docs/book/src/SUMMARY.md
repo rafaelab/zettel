@@ -21,6 +21,7 @@
 - [Sort, search, and rename keys](tasks/organise.md)
 - [Merge files and remove duplicates](tasks/merge.md)
 - [Get an entry from a DOI](tasks/fetch.md)
+- [Add a publication to your library](tasks/add.md)
 - [Use zettel with LaTeX](tasks/latex.md)
 
 # Look it up

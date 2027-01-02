@@ -22,7 +22,7 @@ All of them live in `crates/`.
 | Package | What it is | Depends on |
 |---|---|---|
 | `zettel-core` | The library that knows what a bibliography is: reading, writing, and every operation on entries | none of the others |
-| `zettel-providers` | Turns the answer of Crossref or DataCite about a DOI into an entry | `zettel-core` |
+| `zettel-providers` | Turns the answer of Crossref, DataCite, arXiv, or SciX about a work into an entry | `zettel-core` |
 | `zettel-cli` | The zettel program that you run in a terminal | `zettel-core`, `zettel-providers` |
 | `zettel-ffi` | A library that C, and languages able to call C, can load | `zettel-core`, `zettel-providers` |
 
@@ -48,7 +48,7 @@ The arrows below point from a package to what it uses.
 
 The division follows one rule. `zettel-core` opens no file, uses no network, and prints nothing: you hand it text, and it hands back a result and a list of **diagnostics** (the errors, warnings, and notes, each with a fixed code such as `bibtex.syntax`). Files and the terminal belong to `zettel-cli`, as does the only code that goes online. The program and the C library therefore read, change, and write bibliographies with the same code.
 
-Two consequences are worth knowing. The C library goes online no more than `zettel-core` does: for a DOI, it says what to ask and reads the answer, and the calling program does the asking. And the DOI lookup of the program is a feature, called `fetch`, which is on unless you switch it off when building.
+Two consequences are worth knowing. The C library goes online no more than `zettel-core` does: for a DOI, it says what to ask and reads the answer, and the calling program does the asking. And the lookup of the program (`fetch` and `add`) is a feature, called `fetch`, which is on unless you switch it off when building.
 
 ## From a file to a result
 
@@ -94,6 +94,7 @@ A few commands take a slightly different route:
 | Command | Difference |
 |---|---|
 | `fetch` | Starts from a DOI: `commands/fetch.rs` calls `zettel-providers`, and `transport.rs` goes online |
+| `add` | Gets a record as `fetch` does, and lets `zettel-core` plan the change: `commands/add.rs` prints the plan, and writes only the fields that change, with `SourceDocument::edit` |
 | `aux`, `bbl`, `cited`, `bbl-keys` | Work on the files that LaTeX writes: `commands/auxFile.rs` finds them, `zettel-core/src/latex/` understands them |
 | `convert` from BibTeX to BibTeX | Reformats the file as written (`formats/bibtex/writer.rs`) instead of going through the model alone |
 
@@ -122,6 +123,10 @@ Paths that start with `core/`, `cli/`, or `providers/` mean `crates/zettel-core/
 | `.aux` and `.bbl` files, bibliography styles | `core/latex/` |
 | Which fields come out of a DOI lookup | `providers/record.rs`, `crossref.rs`, `datacite.rs` |
 | The address that a DOI lookup asks | `providers/request.rs` |
+| Lookups by arXiv number or bibcode | `providers/lookup.rs`, `arxiv.rs`, `scix.rs` |
+| When `add` updates, adds, or asks | `core/operations/add.rs` |
+| What `rename` and `remove` change | `core/operations/rename.rs`, `remove.rs`; `cli/commands/change.rs` |
+| Which forms of an identifier are understood | `core/model/workId.rs` |
 | The functions that C can call | `crates/zettel-ffi/src/lib.rs`, `crates/zettel-ffi/include/zettel.h` |
 
 A message that you want to trace has a code, such as `validate.missingParent`. Searching `crates/` for that text usually leads to the line that raises it.
