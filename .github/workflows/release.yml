@@ -97,7 +97,7 @@ jobs:
                       runner: macos-latest
                       container: ''
                       library: libzettel.dylib
-                      rustflags: -C link-arg=-Wl,-install_name,@rpath/libzettel.dylib
+                      rustflags: ''
                       python: python3
                     - target: x86_64-unknown-linux-gnu
                       runner: ubuntu-latest
