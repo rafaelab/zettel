@@ -1,0 +1,34 @@
+## 1. What renaming would change
+Rename OldProceedings to icrc1977
+  and the reference to it in axford1977a
+Nothing was written: add --in-place to make this change.
+## 2. Rename
+Rename OldProceedings to icrc1977
+  and the reference to it in axford1977a
+The file was changed.
+@string{pergamon = {Pergamon Press}}
+@Proceedings{icrc1977,
+@InProceedings{axford1977a,
+  crossref = {icrc1977},
+@Book{ginzburg1969a,
+## 3. The book of a paper cannot be removed alone
+error[remove.referenced]: "icrc1977" is referred to by axford1977a: remove those entries too, or force the removal
+exit status 1
+## 4. Remove both
+Remove icrc1977
+Remove axford1977a
+The file was changed.
+% My papers on cosmic rays.
+@string{pergamon = {Pergamon Press}}
+
+
+
+
+
+% The classic monograph.
+@Book{ginzburg1969a,
+  author    = {Ginzburg, V. L. and Syrovatskii, S. I.},
+  title     = {The origin of cosmic rays},
+  publisher = pergamon,
+  year      = {1969},
+}

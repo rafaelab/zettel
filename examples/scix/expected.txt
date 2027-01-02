@@ -1,0 +1,51 @@
+## 1. A paper that the library has, by its bibcode
+Update of einstein1905a: 1905AnP...322..891E from scix
+  Einstein, 1905, Zur Elektrodynamik bewegter Körper
+
+Why einstein1905a
+  for      doi: the same: 10.1002/andp.19053221004
+  for      title: the same, or nearly
+  for      authors: the same
+  for      year: the same
+  for      pages: the same
+
+Additions (your entry lacks them)
+  + number = 10
+  + issn = 0003-3804
+  + adsurl = https://scixplorer.org/abs/1905AnP...322..891E/abstract
+
+Differences (your value is kept, unless you give --replace-field FIELD)
+  volume
+    library  17
+    scix     322
+  pages
+    library  891–921
+    scix     891
+
+Nothing was written: add --in-place to make these changes.
+## 2. Complete it, and take the volume of SciX, but keep the page range
+The file was changed.
+10c10
+<   volume  = {17},
+---
+>   volume  = {322},
+11a12,14
+>   number = {10},
+>   issn = {0003-3804},
+>   adsurl = {https://scixplorer.org/abs/1905AnP...322..891E/abstract},
+## 3. A new paper, from the address of its page
+New entry schrodinger1926a: 1926AnP...384..489S from scix
+
+Fields
+  + author = Schrödinger, E.
+  + title = Quantisierung als Eigenwertproblem
+  + journal = Annalen der Physik
+  + year = 1926
+  + volume = 384
+  + number = 6
+  + pages = 489
+  + doi = 10.1002/andp.19263840602
+  + issn = 0003-3804
+  + adsurl = https://scixplorer.org/abs/1926AnP...384..489S/abstract
+
+The file was changed.

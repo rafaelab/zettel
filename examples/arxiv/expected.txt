@@ -1,0 +1,113 @@
+## 1. Look at a preprint by its number
+New entry maldacena1997a: hep-th/9711200 from arxiv
+
+Fields
+  + author = Maldacena, Juan M.
+  + title = The Large N Limit of Superconformal Field Theories and Supergravity
+  + year = 1997
+  + doi = 10.1023/A:1026654312961
+  + eprint = hep-th/9711200
+  + archiveprefix = arXiv
+  + primaryclass = hep-th
+
+Nothing was written: add --in-place to make these changes.
+info[provider.parsedName]: arXiv gives each name in one piece: they were split by the rules of BibTeX (entry maldacena1997a, field author)
+info[provider.dropped]: the journal reference "Adv.Theor.Math.Phys.2:231-252,1998" is not split into fields: the DOI of the article gives them (entry maldacena1997a, field journal)
+## 2. Add it, from the address of its page
+info[provider.parsedName]: arXiv gives each name in one piece: they were split by the rules of BibTeX (entry maldacena1997a, field author)
+info[provider.dropped]: the journal reference "Adv.Theor.Math.Phys.2:231-252,1998" is not split into fields: the DOI of the article gives them (entry maldacena1997a, field journal)
+The file was changed.
+@misc{maldacena1997a,
+	author = {Maldacena, Juan M.},
+	title = {The Large N Limit of Superconformal Field Theories and Supergravity},
+	year = {1997},
+	doi = {10.1023/A:1026654312961},
+	eprint = {hep-th/9711200},
+	archiveprefix = {arXiv},
+	primaryclass = {hep-th}
+}
+## 3. Asking again changes nothing
+Nothing to change in maldacena1997a: hep-th/9711200 from arxiv
+  Maldacena, 1997, The Large N Limit of Superconformal Field Theories and Supergravity
+
+Why maldacena1997a
+  for      doi: the same: 10.1023/a:1026654312961
+  for      arxiv: the same: hep-th/9711200
+  for      title: the same, or nearly
+  for      authors: the same
+  for      year: the same
+## 4. The article was published: complete the entry from its DOI
+Update of maldacena1997a: 10.1023/a:1026654312961 from crossref
+  Maldacena, 1999, The Large-N Limit of Superconformal Field Theories and Supergravity
+
+Why maldacena1997a
+  for      doi: the same: 10.1023/a:1026654312961
+  for      title: the same, or nearly
+  for      authors: the same
+
+Additions (your entry lacks them)
+  + journal = International Journal of Theoretical Physics
+  + publisher = Springer Science and Business Media LLC
+  + volume = 38
+  + number = 4
+  + pages = 1113-1133
+  + url = https://doi.org/10.1023/a:1026654312961
+  + issn = 0020-7748, 1572-9575
+
+Differences (your value is kept, unless you give --replace-field FIELD)
+  author
+    library   Maldacena, Juan M.
+    crossref  Maldacena, Juan
+  title
+    library   The Large N Limit of Superconformal Field Theories and Supergravity
+    crossref  The Large-N Limit of Superconformal Field Theories and Supergravity
+  year
+    library   1997
+    crossref  1999
+
+The file was changed.
+info[add.typeDiffers]: the entry is of type "misc", and the record of type "article": the type is kept (entry maldacena1997a)
+## 5. A paper of a collaboration, as JSON for a program
+{
+  "additions": [
+    {
+      "field": "author",
+      "remote": "{The ATLAS Collaboration}"
+    },
+    {
+      "field": "title",
+      "remote": "Observation of a new particle in the search for the Standard Model Higgs boson with the ATLAS detector at the LHC"
+    },
+    {
+      "field": "year",
+      "remote": "2012"
+    },
+    {
+      "field": "doi",
+      "remote": "10.1016/j.physletb.2012.08.020"
+    },
+    {
+      "field": "eprint",
+      "remote": "1207.7214"
+    },
+    {
+      "field": "archiveprefix",
+      "remote": "arXiv"
+    },
+    {
+      "field": "primaryclass",
+      "remote": "hep-ex"
+    }
+  ],
+  "applied": false,
+  "candidates": [],
+  "conflicts": [],
+  "differences": [],
+  "identifier": "1207.7214",
+  "key": "atlas2012a",
+  "provider": "arxiv",
+  "replacements": [],
+  "status": "new"
+}
+info[provider.parsedName]: arXiv gives each name in one piece: they were split by the rules of BibTeX (entry atlas2012a, field author)
+info[provider.dropped]: the journal reference "Phys.Lett. B716 (2012) 1-29" is not split into fields: the DOI of the article gives them (entry atlas2012a, field journal)
