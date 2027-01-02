@@ -16,17 +16,23 @@
 //! | [`rekey`] | gives new keys to the entries of a bibliography |
 //! | [`deduplicate`](mod@deduplicate) | finds entries that describe one work, and resolves them |
 //! | [`merge`](mod@merge) | joins several bibliographies |
-//! | [`execute`](mod@execute) | offers all of the above as one request and response |
+//! | [`add`] | plans the addition of a retrieved record to a library |
+//! | [`remove`] | plans the removal of entries |
+//! | [`rename`] | plans a new key for one entry |
+//! | [`execute`](mod@execute) | offers all of these but [`add`], [`remove`], and [`rename`] as one request and response |
 //!
 //! None of them changes a value implicitly, and none removes an entry or a field without reporting it.
 //! Where entries compete for one place, you state a policy that says which wins.
 
+pub mod add;
 pub mod deduplicate;
 pub mod execute;
 pub mod keys;
 pub mod merge;
 pub mod normalise;
 pub mod rekey;
+pub mod remove;
+pub mod rename;
 pub mod search;
 mod shared;
 pub mod sort;

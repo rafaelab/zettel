@@ -221,6 +221,86 @@ pub(super) fn isDistinctWork(bibliography: &Bibliography, first: &Entry, second:
 }
 
 
+// --------------------------------------------------------------------------------------------- //
+//
+/// How an entry of a library compares with another entry, identifiers left aside.
+///
+/// A member is `None` where one of the two lacks what is compared.
+///
+/// # Fields
+/// - `titlesAlike`: whether the titles are nearly the same, with the same numbers, or one starts with the other.
+/// - `titlesDisagree`: whether the titles have little in common.
+/// - `authors`: whether the names can be those of one work.
+/// - `firstAuthor`: whether the first surnames are equal.
+/// - `year`, `volume`, `pages`: whether these are equal, the last by the first page.
+/// - `isWholeAndPart`: whether one is a book or proceedings, and the other a part of one.
+pub(super) struct Likeness {
+	pub titlesAlike: Option<bool>,
+	pub titlesDisagree: bool,
+	pub authors: Option<bool>,
+	pub firstAuthor: Option<bool>,
+	pub year: Option<bool>,
+	pub volume: Option<bool>,
+	pub pages: Option<bool>,
+	pub isWholeAndPart: bool,
+}
+
+
+/// Compares `other` with every entry of `bibliography`.
+///
+/// # Inputs
+/// - `bibliography`: the library.
+/// - `other`: an entry that does not belong to it, and refers to none of its macros.
+///
+/// # Output
+/// Returns one [`Likeness`] for each entry, in order.
+pub(super) fn compareWithAll(bibliography: &Bibliography, other: &Entry) -> Vec<Likeness> {
+	const alikeTitles: f64 = 0.9;
+	const unlikeTitles: f64 = 0.5;
+	// A shorter title may start another by chance.
+	const shortestStart: usize = 20;
+
+	let mut total = Expansion::default();
+	let b = _buildRecord(&Bibliography::new(), other, &mut total);
+	let equal = |x: &Option<String>, y: &Option<String>| x.as_ref().zip(y.as_ref()).map(|(x, y)| x == y);
+	let compare = |entry: &Entry| {
+		let a = _buildRecord(bibliography, entry, &mut total);
+		let hasTitles = ! a.title.is_empty() && ! b.title.is_empty();
+		let (short, long) = if a.title.len() <= b.title.len() { (&a.title, &b.title) } else { (&b.title, &a.title) };
+		let isStart = short.len() >= shortestStart && long.starts_with(short) && long.get(short.len()).is_none_or(|&c| c == ' ');
+		let hasNames = ! a.names.is_empty() && ! b.names.is_empty();
+		return Likeness {
+			titlesAlike: hasTitles.then(|| isStart || (a.numbers == b.numbers && _isSimilar(&a.title, &b.title, alikeTitles))),
+			titlesDisagree: hasTitles && ! isStart && ! _isSimilar(&a.title, &b.title, unlikeTitles),
+			authors: hasNames.then(|| hasSameNames(&a, &b)),
+			firstAuthor: hasNames.then(|| a.names[0].surname == b.names[0].surname),
+			year: equal(&a.year, &b.year),
+			volume: equal(&a.volume, &b.volume),
+			pages: equal(&a.pages, &b.pages),
+			isWholeAndPart: _isWholeAndPart(entry, other),
+		};
+	};
+	return bibliography.getEntries().iter().map(compare).collect();
+}
+
+
+/// Whether one entry is a whole work (book or proceedings) and the other a part of one.
+///
+/// # Inputs
+/// - `a`: one entry.
+/// - `b`: the other entry.
+///
+/// # Output
+/// Returns `true` when their types say so.
+fn _isWholeAndPart(a: &Entry, b: &Entry) -> bool {
+	let kind = |e: &Entry| e.getEntryType().getStr().to_ascii_lowercase();
+	let whole = |k: &str| matches!(k, "book" | "proceedings");
+	let part = |k: &str| matches!(k, "inbook" | "incollection" | "inproceedings" | "conference");
+	let (p, q) = (kind(a), kind(b));
+	return (whole(&p) && part(&q)) || (whole(&q) && part(&p));
+}
+
+
 /// Gathers what the comparison uses of `entry`.
 ///
 /// Identifiers are normalised, and the text of the fields is folded for comparison.
@@ -440,11 +520,7 @@ fn _isCorroborated(a: &Record, b: &Record) -> bool {
 fn _isExcluded(entries: &[Entry], records: &[Record], i: usize, j: usize) -> bool {
 	let (a, b) = (&records[i], &records[j]);
 	let child = |x: &Record, y: usize| x.parents.contains(&entries[y].getKey().getStr().to_lowercase());
-	let kind = |k: usize| entries[k].getEntryType().getStr().to_ascii_lowercase();
-	let whole = |k: &str| matches!(k, "book" | "proceedings");
-	let part = |k: &str| matches!(k, "inbook" | "incollection" | "inproceedings" | "conference");
-	let (p, q) = (kind(i), kind(j));
-	return isDifferent(&a.doi, &b.doi) || isDifferent(&a.arxiv, &b.arxiv) || child(a, j) || child(b, i) || (whole(&p) && part(&q)) || (whole(&q) && part(&p)) || a.parts.iter().zip(&b.parts).any(|(x, y)| isDifferent(x, y)) || (! a.title.is_empty() && ! b.title.is_empty() && (a.numbers != b.numbers || ! _hasSameWords(&a.title, &b.title)));
+	return isDifferent(&a.doi, &b.doi) || isDifferent(&a.arxiv, &b.arxiv) || child(a, j) || child(b, i) || _isWholeAndPart(&entries[i], &entries[j]) || a.parts.iter().zip(&b.parts).any(|(x, y)| isDifferent(x, y)) || (! a.title.is_empty() && ! b.title.is_empty() && (a.numbers != b.numbers || ! _hasSameWords(&a.title, &b.title)));
 }
 
 

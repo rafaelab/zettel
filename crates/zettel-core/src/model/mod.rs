@@ -9,6 +9,8 @@
 //!
 //! Two further types are read from the fields when you ask for them, and are not stored: [`PartialDate`] (see [`Entry::getDate`]) and [`Identifier`], such as a DOI or an arXiv number (see [`Entry::identifiers`]).
 //!
+//! A [`WorkId`] is an identifier that names one work, in a form that can be compared (see [`Entry::getWorkIds`]).
+//!
 //! Read them in that order, starting at [`Bibliography`].
 //!
 //! Nothing is normalised when you build these values: text stays as you give it, apart from the checks that each constructor states.
@@ -21,6 +23,7 @@ mod entry;
 mod identifier;
 mod person;
 mod value;
+mod workId;
 
 pub(crate) use bibliography::Expansion;
 pub use bibliography::{Bibliography, LookupError, StringDefinition};
@@ -30,6 +33,7 @@ pub(crate) use entry::{isBibtexName, isReservedType, repairBibtexName};
 pub use identifier::{Identifier, Scheme};
 pub use person::{LiteralName, NameList, Person, PersonalName};
 pub use value::{Expression, FieldValue, Piece};
+pub use workId::WorkId;
 
 
 // --------------------------------------------------------------------------------------------- //
