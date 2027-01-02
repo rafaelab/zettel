@@ -12,8 +12,11 @@
 //! [`fetch`] runs the three in order, and is what most callers need.
 //! It also warns when the record names another DOI than the one asked for.
 //!
+//! [`lookup()`] does the same for any identifier of a work: a DOI, an arXiv identifier, or a SciX bibcode.
+//! It asks the [`Source`] that holds identifiers of that kind, and also returns the other identifiers that the source names.
+//!
 //! No contact address or other personal data is added to a request, and the crate reads no environment variable.
-//! A caller may add a Crossref Plus token through [`RequestOptions`].
+//! A caller may add a Crossref Plus token through [`RequestOptions`], and gives the token that SciX requires through [`LookupOptions`].
 //!
 //! Text is kept as the provider gives it, apart from trimming spaces and decoding XML character references such as `&amp;`.
 //! Journal names, months, and field order are therefore not made uniform; `zettel normalise` can tidy months and field order afterwards.
@@ -21,9 +24,12 @@
 
 #![forbid(unsafe_code)]
 
+mod arxiv;
 mod crossref;
 mod datacite;
+mod lookup;
 mod record;
+mod scix;
 mod request;
 
 use std::str::FromStr;
@@ -31,6 +37,7 @@ use std::str::FromStr;
 use thiserror::Error;
 use zettel_core::{Diagnostic, Entry, Failure, ModelError, Parsed, Severity};
 
+pub use lookup::{LookupError, LookupOptions, Record, Source, buildLookup, lookup, parseLookup};
 pub use request::{HttpRequest, HttpResponse, RequestOptions, Transport, TransportError, buildRequest, cleanDoi};
 
 

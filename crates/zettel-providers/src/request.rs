@@ -27,7 +27,7 @@ const dataCiteApi: &str = "https://api.datacite.org/dois/";
 /// The `User-Agent` sent by default.
 ///
 /// It names the program only.
-const defaultUserAgent: &str = concat!("zettel/", env!("CARGO_PKG_VERSION"));
+pub(crate) const defaultUserAgent: &str = concat!("zettel/", env!("CARGO_PKG_VERSION"));
 
 
 // --------------------------------------------------------------------------------------------- //
@@ -183,18 +183,18 @@ pub fn cleanDoi(text: &str) -> Result<&str, ProviderError> {
 pub fn buildRequest(provider: Provider, doi: &str, options: &RequestOptions) -> Result<HttpRequest, ProviderError> {
 	let doi = cleanDoi(doi)?;
 	let url = match provider {
-		Provider::Crossref => format!("{crossrefApi}{}", _percentEncode(doi, b"")),
+		Provider::Crossref => format!("{crossrefApi}{}", percentEncode(doi, b"")),
 		Provider::DataCite => {
 			let dotSegment = doi.split('/').any(|segment| segment == "." || segment == "..");
 			let keep: &[u8] = if dotSegment { b"" } else { b"/" };
-			format!("{dataCiteApi}{}", _percentEncode(doi, keep))
+			format!("{dataCiteApi}{}", percentEncode(doi, keep))
 		}
 	};
 
-	let userAgent = _checkHeaderValue("User-Agent", options.userAgent.as_deref())?.unwrap_or(defaultUserAgent);
+	let userAgent = checkHeaderValue("User-Agent", options.userAgent.as_deref())?.unwrap_or(defaultUserAgent);
 	let mut headers = vec![("User-Agent", userAgent.to_owned()), ("Accept", "application/json".to_owned())];
 	if provider == Provider::Crossref
-		&& let Some(token) = _checkHeaderValue("Crossref-Plus-API-Token", options.plusToken.as_deref())?
+		&& let Some(token) = checkHeaderValue("Crossref-Plus-API-Token", options.plusToken.as_deref())?
 	{
 		// Zettel.jl sends the second name too, for compatibility.
 		headers.push(("Crossref-Plus-API-Token", format!("Bearer {token}")));
@@ -212,7 +212,7 @@ pub fn buildRequest(provider: Provider, doi: &str, options: &RequestOptions) -> 
 ///
 /// # Output
 /// Returns the encoded text.
-fn _percentEncode(text: &str, keep: &[u8]) -> String {
+pub(crate) fn percentEncode(text: &str, keep: &[u8]) -> String {
 	let mut out = String::with_capacity(text.len());
 	for byte in text.bytes() {
 		if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) || keep.contains(&byte) {
@@ -236,7 +236,7 @@ fn _percentEncode(text: &str, keep: &[u8]) -> String {
 ///
 /// # Errors
 /// Returns [`ProviderError::InvalidHeader`] when the value is not printable ASCII, so that it cannot add a header line.
-fn _checkHeaderValue<'a>(name: &'static str, value: Option<&'a str>) -> Result<Option<&'a str>, ProviderError> {
+pub(crate) fn checkHeaderValue<'a>(name: &'static str, value: Option<&'a str>) -> Result<Option<&'a str>, ProviderError> {
 	let Some(value) = value.map(str::trim).filter(|v| ! v.is_empty()) else {
 		return Ok(None);
 	};

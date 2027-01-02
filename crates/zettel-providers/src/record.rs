@@ -1,4 +1,4 @@
-//! What the two providers share: reading JSON members, building names, and collecting an entry.
+//! What the providers share: reading JSON members, building names, and collecting an entry.
 
 use serde_json::{Map, Value};
 use zettel_core::names::{NameOptions, parseNameList};
@@ -106,7 +106,7 @@ pub(crate) fn getArray<'a>(object: &'a Object, name: &str) -> &'a [Value] {
 /// Returns `None` when there is no text.
 pub(crate) fn getProse(value: Option<&Value>, field: &str, report: &mut Report) -> Option<String> {
 	let raw = getScalar(value)?;
-	let text = _decodeReferences(&raw);
+	let text = decodeReferences(&raw);
 	if text != raw {
 		report.add(Severity::Info, "provider.decodedReference", field, "XML character references were decoded");
 	}
@@ -129,7 +129,7 @@ pub(crate) fn getProse(value: Option<&Value>, field: &str, report: &mut Report) 
 ///
 /// # Output
 /// Returns the decoded text.
-fn _decodeReferences(text: &str) -> String {
+pub(crate) fn decodeReferences(text: &str) -> String {
 	let mut out = String::with_capacity(text.len());
 	let mut rest = text;
 	while let Some(start) = rest.find('&') {
@@ -249,9 +249,7 @@ pub(crate) fn buildLiteral(name: String, field: &str, report: &mut Report) -> Op
 /// # Output
 /// Returns the person, or `None` when no name can be made.
 pub(crate) fn parsedName(name: String, field: &str, report: &mut Report) -> Option<Person> {
-	let options = NameOptions { permissive: true, warnAmbiguous: false };
-	let list = parseNameList(field, &name, options, |_, _, _| {});
-	let Some(([person], false)) = list.as_ref().map(|l| (l.getNames(), l.isTruncated())) else {
+	let Some(person) = splitName(&name, field) else {
 		return buildLiteral(name, field, report);
 	};
 	// A collaboration is kept whole, so nothing was split.
@@ -260,7 +258,27 @@ pub(crate) fn parsedName(name: String, field: &str, report: &mut Report) -> Opti
 	} else {
 		report.add(Severity::Warning, "provider.parsedName", field, format!("{name:?} was split into parts by the rules of BibTeX"));
 	}
-	return Some(person.clone());
+	return Some(person);
+}
+
+
+// --------------------------------------------------------------------------------------------- //
+//
+/// Splits a name given as one string, as BibTeX does, without reporting it.
+///
+/// # Inputs
+/// - `name`: the string.
+/// - `field`: the field of the name.
+///
+/// # Output
+/// Returns the person, which is a literal name for a collaboration, or `None` when the string does not read as one name.
+pub(crate) fn splitName(name: &str, field: &str) -> Option<Person> {
+	let options = NameOptions { permissive: true, warnAmbiguous: false };
+	let list = parseNameList(field, name, options, |_, _, _| {})?;
+	return match (list.getNames(), list.isTruncated()) {
+		([person], false) => Some(person.clone()),
+		_ => None,
+	};
 }
 
 
@@ -372,8 +390,22 @@ impl Draft {
 	///
 	/// # Errors
 	/// Returns [`ProviderError::Model`] if the model refuses the entry.
-	pub(crate) fn finish(mut self) -> Result<Parsed<Entry>, ProviderError> {
-		let mut required = vec!["title", "year", "doi"];
+	pub(crate) fn finish(self) -> Result<Parsed<Entry>, ProviderError> {
+		return self.finishWith(&["title", "year", "doi"]);
+	}
+
+	/// Makes the entry as [`Draft::finish`] does, for a provider that does not always give a DOI.
+	///
+	/// # Inputs
+	/// - `expected`: the fields whose absence is reported, besides the author, and the journal of an article.
+	///
+	/// # Output
+	/// Returns the entry with the diagnostics.
+	///
+	/// # Errors
+	/// Returns [`ProviderError::Model`] if the model refuses the entry.
+	pub(crate) fn finishWith(mut self, expected: &[&'static str]) -> Result<Parsed<Entry>, ProviderError> {
+		let mut required = expected.to_vec();
 		if ! self.has("editor") {
 			required.push("author");
 		}
