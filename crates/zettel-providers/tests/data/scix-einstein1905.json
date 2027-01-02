@@ -1,0 +1,54 @@
+{
+ "responseHeader": {
+  "status": 0,
+  "QTime": 47,
+  "params": {
+   "q": "bibcode:\"1905AnP...322..891E\"",
+   "fl": "bibcode,alternate_bibcode,identifier,doctype,title,author,editor,pub,year,volume,issue,page,eid,doi,isbn,issn,arxiv_class,publisher",
+   "start": "0",
+   "rows": "2",
+   "wt": "json"
+  }
+ },
+ "response": {
+  "numFound": 1,
+  "start": 0,
+  "numFoundExact": true,
+  "docs": [
+   {
+    "bibcode": "1905AnP...322..891E",
+    "alternate_bibcode": [
+     "1905AnP....17..891E"
+    ],
+    "author": [
+     "Einstein, A."
+    ],
+    "doctype": "article",
+    "doi": [
+     "10.1002/andp.19053221004"
+    ],
+    "identifier": [
+     "1905AnP...322..891E",
+     "1905AnP....17..891E",
+     "10.1002/andp.19053221004"
+    ],
+    "issn": [
+     "0003-3804"
+    ],
+    "issue": "10",
+    "page": [
+     "891"
+    ],
+    "pub": "Annalen der Physik",
+    "title": [
+     "Zur Elektrodynamik bewegter Körper"
+    ],
+    "volume": "322",
+    "year": "1905"
+   }
+  ]
+ },
+ "allocatedBytes": 1621656,
+ "filtered": "true",
+ "access_modality": "api"
+}

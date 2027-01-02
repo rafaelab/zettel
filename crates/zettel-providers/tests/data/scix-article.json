@@ -1,0 +1,16 @@
+{"responseHeader": {"status": 0, "QTime": 5, "params": {"q": "bibcode:\"2024JTst....7..123D\"", "rows": "2", "start": "0", "wt": "json"}},
+"response": {"numFound": 1, "start": 0, "docs": [{
+	"bibcode": "2024JTst....7..123D",
+	"alternate_bibcode": ["2023arXiv230100001D"],
+	"doctype": "article",
+	"title": ["A Sample Entry with H<SUB>2</SUB>O"],
+	"author": ["Doe, Jane", "Pérez Rojas, Hugo", "Sample Collaboration"],
+	"pub": "Journal of Testing",
+	"year": "2024",
+	"volume": "7",
+	"issue": "2",
+	"page": ["123"],
+	"doi": ["10.48550/arXiv.2301.00001", "10.5555/sample"],
+	"issn": ["0000-0000"],
+	"arxiv_class": ["astro-ph.HE", "hep-ph"]
+}]}}
